@@ -2,10 +2,7 @@
 
 lil.tech was wound down on 2026-11-25. lil health and lil messages are discontinued: their apps, Swift package, API, sync service and Pixelbook were deleted from this repo, and every deployed service was destroyed, with every account's synced data. The history before that day has the code.
 
-What's left:
-
-- **The site** (`Web/site`): lil.tech's static pages, which say the apps are discontinued, and its small Alchemy stack.
-- **The `effect-ts` skill** (`.claude/skills/effect-ts`, pinned in `skills-lock.json`).
+What's left of it is **the site** (`Web/site`): lil.tech's static pages, which say the apps are discontinued, and its small Alchemy stack.
 
 **The next version of lil.tech is being built on [GPUI](https://www.gpui.rs),** in Rust, in `Rust/`. Its first step is there: a window manager (tabs, each divided into panes by splits) where everything that changes is animated and every animation can be interrupted. It's a prototype with stand-in content: nothing runs in a pane yet.
 
@@ -24,9 +21,9 @@ What's left:
 
 - The repo root is a pnpm workspace managed by [Vite+](https://viteplus.dev/guide/), with web projects in `Web/` (the site, `Web/site`). Install the `vp` CLI (`brew install vite-plus`), then run `vp install` at the root.
 - Node is pinned in `.node-version`, and pnpm in `package.json`, both at the root.
-- Dependency versions live only in the catalog in `pnpm-workspace.yaml`. Packages refer to them as `catalog:`. Add dependencies with `vp add <pkg>@catalog:` after adding them to the catalog, and never install `@latest` (even where the `effect-ts` skill's setup steps say to).
+- Dependency versions live only in the catalog in `pnpm-workspace.yaml`. Packages refer to them as `catalog:`. Add dependencies with `vp add <pkg>@catalog:` after adding them to the catalog, and never install `@latest`.
 - `vp check`: format, lint and type check. There are no tests, and the site has no build: its pages are deployed as they are.
-- Lint and format settings live only in the root `vite.config.ts`. Vite+ doesn't apply per-package lint or format configs. The formatter ignores everything outside the workspace (`.github/`, `.claude/`, `Rust/`, the root's Markdown).
+- Lint and format settings live only in the root `vite.config.ts`. Vite+ doesn't apply per-package lint or format configs. The formatter ignores everything outside the workspace (`.github/`, `Rust/`, the root's Markdown).
 - Vite+'s own docs ship in `node_modules/vite-plus/docs`.
 
 ## Rust (Rust/)
@@ -90,7 +87,7 @@ Its behaviour follows Superlogical's Rex terminal multiplexer: tabs (Rex's windo
 
 ### Learning more about Effect
 
-This repository uses the Effect TypeScript library. The `effect-ts` skill (`.claude/skills/effect-ts`) sets this up.
+This repository uses the Effect TypeScript library.
 
 Before writing any Effect code, first read `node_modules/effect/AGENTS.md` **completely**, and follow the links in the file when required.
 

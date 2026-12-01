@@ -15,7 +15,7 @@
 # The commit a deploy serves, written before each deploy (`pnpm run version` in Web/site)
 /Web/site/public/version.txt
 
-# Claude Code local state (project skills in .claude/skills are committed)
+# Claude Code local state (nothing in .claude is committed)
 .claude/settings.local.json
 .claude/worktrees/
 
