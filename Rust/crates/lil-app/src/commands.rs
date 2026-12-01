@@ -37,6 +37,51 @@ pub enum Command {
     PlayDemo,
 }
 
+/// What a command does when its key is held down and repeats.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Held {
+    /// Nothing more: it ran when the key went down.
+    Once,
+    /// It runs again on every repeat.
+    Again,
+    /// It runs again once the active tab's panes are mostly in view.
+    WhenTabsCatchUp,
+    /// It runs again once the focus ring is mostly on its pane.
+    WhenRingCatchesUp,
+}
+
+impl Command {
+    /// A key repeats about 30 times a second, and a spring takes half a second to show one
+    /// step. So what repeats does depends on where the steps lead.
+    pub fn held(self) -> Held {
+        match self {
+            // On and off 30 times a second is half on, for as long as the key is down. And
+            // going to the tab that's already active is nothing to do again.
+            Command::ToggleZoom
+            | Command::ToggleSlowMotion
+            | Command::PlayDemo
+            | Command::GoToTab(_) => Held::Once,
+            // Each of these slides the row of tabs by one, and stepping through the tabs
+            // wraps round. Taken faster than the row slides, the view stops following: it
+            // shows the average of where it's been sent, which is the middle of the tab bar.
+            // So these wait for the view, and it passes every tab in turn.
+            Command::NextTab { .. } | Command::NewTab | Command::CloseTab | Command::ClosePane => {
+                Held::WhenTabsCatchUp
+            }
+            // The same, for the focus ring going round the panes.
+            Command::FocusNext { .. } => Held::WhenRingCatchesUp,
+            // These run into an end (the edge of the tab, the smallest a pane gets, the end of
+            // the tab bar) or add up (splits), and the springs follow at their own pace.
+            Command::Split(_)
+            | Command::Focus(_)
+            | Command::Resize(_)
+            | Command::Swap(_)
+            | Command::MoveToEdge(_)
+            | Command::MoveTab { .. } => Held::Again,
+        }
+    }
+}
+
 /// Declares a GPUI action per command, with its keys. From one table come the actions, the key
 /// bindings, and the listeners that turn an action into its command.
 macro_rules! commands {
@@ -47,9 +92,9 @@ macro_rules! commands {
             vec![$($(KeyBinding::new($keys, $action, Some(KEY_CONTEXT))),+),*]
         }
 
-        /// Makes `element` run each action's command on the view.
+        /// Makes `element` hand each action's command to the view, as one that a key asked for.
         pub fn on_actions<E: InteractiveElement>(mut element: E, cx: &mut Context<WorkspaceView>) -> E {
-            $(element = element.on_action(cx.listener(|view, _: &$action, _, cx| view.run($command, cx)));)*
+            $(element = element.on_action(cx.listener(|view, _: &$action, window, cx| view.key_asked_for($command, window, cx)));)*
             element
         }
     };

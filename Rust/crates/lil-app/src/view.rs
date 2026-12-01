@@ -7,13 +7,13 @@
 use std::time::Instant;
 
 use gpui::{
-    Context, DispatchPhase, Div, FocusHandle, FontWeight, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Rgba, Window, canvas, div, prelude::*, px, rgb,
+    Context, DispatchPhase, Div, FocusHandle, FontWeight, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Rgba, Window, canvas, div, prelude::*, px, rgb,
 };
 use lil_layout::{Axis, DividerFrame, DividerId, PaneFrame, Rect, TabFrame, TabId, Workspace};
 use lil_motion::{Spring, SpringParams};
 
-use crate::commands::{self, Command, KEY_CONTEXT};
+use crate::commands::{self, Command, Held, KEY_CONTEXT};
 use crate::{demo, theme};
 
 /// The height of the tab bar, which is also the window's title bar.
@@ -77,6 +77,10 @@ pub struct WorkspaceView {
     /// A pointer to draw: where it is, and whether its button is down. A frame rendered
     /// offscreen has no cursor in it, so `offscreen.rs` has its pointer drawn.
     drawn_pointer: Option<(f32, f32, bool)>,
+    /// What a frame rendered offscreen says is going on, such as which key is held.
+    drawn_caption: Option<String>,
+    /// The command of the key binding that just matched, until its key event comes by.
+    key_command: Option<Command>,
 }
 
 impl WorkspaceView {
@@ -95,6 +99,8 @@ impl WorkspaceView {
             demo: None,
             fixed_step: None,
             drawn_pointer: None,
+            drawn_caption: None,
+            key_command: None,
         };
         if let Some(lead_in) = demo_after {
             view.play_demo(lead_in);
@@ -102,7 +108,42 @@ impl WorkspaceView {
         view
     }
 
-    /// Does what a key press or a click asks for.
+    /// A key binding matched, and this is its command. Whether the key was pressed just now or
+    /// is being held down decides what happens, and that isn't known yet: GPUI runs a binding's
+    /// action before it shows anyone the key event. So the command waits here, and the event is
+    /// let through to [`Self::key_went_down`], which is next.
+    pub fn key_asked_for(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        self.key_command = Some(command);
+        cx.propagate();
+        // An action that didn't come from a key has no key event behind it.
+        cx.defer_in(window, |view, _, cx| {
+            if let Some(command) = view.key_command.take() {
+                view.run(command, cx);
+            }
+        });
+    }
+
+    /// The key event of the binding that just matched. A press runs its command. A repeat, from
+    /// a key that's held down, runs it only if the command is one that repeats, and if what it
+    /// did last time has had time to show: see [`Command::held`].
+    fn key_went_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let Some(command) = self.key_command.take() else {
+            return;
+        };
+        cx.stop_propagation();
+        let runs = !event.is_held
+            || match command.held() {
+                Held::Once => false,
+                Held::Again => true,
+                Held::WhenTabsCatchUp => self.workspace.shows_active_tab(),
+                Held::WhenRingCatchesUp => self.workspace.ring_is_on_focused_pane(),
+            };
+        if runs {
+            self.run(command, cx);
+        }
+    }
+
+    /// Does what a key press, a click or a script asks for.
     pub fn run(&mut self, command: Command, cx: &mut Context<Self>) {
         self.apply(command);
         cx.notify();
@@ -438,6 +479,11 @@ impl WorkspaceView {
         &self.workspace
     }
 
+    /// Draws a line of text at the bottom of the window, or takes it away.
+    pub fn draw_caption(&mut self, caption: Option<String>) {
+        self.drawn_caption = caption;
+    }
+
     /// Draws a pointer at a point of the window, as one with its button down or up.
     pub fn draw_pointer(&mut self, x: f32, y: f32, pressed: bool) {
         self.drawn_pointer = Some((x, y, pressed));
@@ -540,7 +586,28 @@ impl Render for WorkspaceView {
             .overflow_hidden()
             .bg(rgb(theme::WINDOW))
             .text_color(rgb(theme::TEXT))
+            .on_key_down(cx.listener(|view, event, _, cx| view.key_went_down(event, cx)))
             .child(self.pointer_listeners(cx));
+        let caption = self.drawn_caption.clone().map(|caption| {
+            div()
+                .absolute()
+                .bottom(px(16.))
+                .left_0()
+                .w_full()
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .px(px(12.))
+                        .py(px(5.))
+                        .rounded(px(9.))
+                        .bg(rgb(theme::TAB_ACTIVE))
+                        .border_1()
+                        .border_color(rgb(theme::BORDER))
+                        .text_size(px(14.))
+                        .child(caption),
+                )
+        });
         let pointer = self.drawn_pointer.map(|(x, y, pressed)| {
             let size = if pressed { 12.0 } else { 15.0 };
             div()
@@ -564,6 +631,7 @@ impl Render for WorkspaceView {
             .children(panes)
             .children(dividers)
             .children(pointer)
+            .children(caption)
     }
 }
 

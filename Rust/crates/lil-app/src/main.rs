@@ -30,7 +30,7 @@ fn main() {
         at.map(|at| {
             let name = arguments.get(at + 1).map(String::as_str);
             offscreen::Scene::named(name).unwrap_or_else(|| {
-                eprintln!("lil: --render plays `demo` or `tabs`");
+                eprintln!("lil: --render plays `demo`, `tabs` or `hold`");
                 std::process::exit(2);
             })
         })
