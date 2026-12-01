@@ -10,7 +10,8 @@
 //! it's the next ticks that move things, starting from wherever they are and at whatever speed
 //! they have. Operations that have to rearrange the layout at once (swapping panes, switching
 //! the active tab, reordering tabs) measure what's on screen before and after, and put the
-//! difference into offset springs that then run down to zero.
+//! difference into offset springs that then run down to zero. That's for what's on screen:
+//! a tab's panes that are out of view before and after just are where they belong.
 //!
 //! Two things are moved by hand, and so do move at once: a divider that's dragged, and a tab
 //! that's dragged along the tab bar. Both stay under the pointer. Everything around them still
@@ -167,6 +168,11 @@ pub struct DividerFrame {
     /// The axis of the split it's in: a horizontal split's divider is dragged sideways.
     pub axis: Axis,
     pub rect: Rect,
+}
+
+/// Whether panes this many pages from the content area show in it at all.
+fn in_view(page: f32) -> bool {
+    page.abs() < 1.0
 }
 
 /// A rectangle with no negative size. Offsets are added to sizes unclamped, so that making up
@@ -554,7 +560,7 @@ impl Workspace {
             .map(|(index, tab)| {
                 let presence = tab.presence.value().clamp(0.0, 1.0);
                 let active = tab.id == self.active;
-                let in_view = pages[index].abs() < 1.0 && presence > 0.0;
+                let in_view = in_view(pages[index]) && presence > 0.0;
                 TabFrame {
                     id: tab.id,
                     active,
@@ -811,7 +817,12 @@ impl Workspace {
                 continue;
             };
             tab.bar_shift.shift(old_home.x - homes[index].x);
-            tab.page_shift.shift(old_page - pages[index]);
+            // Panes that were out of view, and still are, were nowhere to be seen sliding from:
+            // they're in their new place at once. Sliding there could take them right across
+            // the view, behind the active tab's panes, when a tab trades places with it.
+            if in_view(*old_page) || in_view(pages[index]) {
+                tab.page_shift.shift(old_page - pages[index]);
+            }
         }
         // The highlight stays where it was too, and heads for the active tab.
         let indicator = self.indicator_rect();
@@ -1110,6 +1121,52 @@ mod tests {
         }
     }
 
+    /// For each tab with panes in view, how far its focus ring is from its focused pane.
+    fn rings_off_their_panes(workspace: &Workspace) -> HashMap<u32, [f32; 4]> {
+        let frame = workspace.frame();
+        let mut rings = HashMap::new();
+        for tab in &frame.tabs {
+            let Some(content) = &tab.content else {
+                continue;
+            };
+            let focused = workspace
+                .tabs
+                .iter()
+                .find(|other| other.id == tab.id)
+                .unwrap()
+                .focused();
+            let pane = content
+                .panes
+                .iter()
+                .find(|pane| pane.id == focused)
+                .unwrap()
+                .rect;
+            let (ring, pane) = (content.ring.components(), pane.components());
+            rings.insert(tab.id.0, [0, 1, 2, 3].map(|side| ring[side] - pane[side]));
+        }
+        rings
+    }
+
+    /// The tabs with panes in view, in tab bar order.
+    fn tabs_in_view(workspace: &Workspace) -> Vec<TabId> {
+        let frame = workspace.frame();
+        frame
+            .tabs
+            .iter()
+            .filter(|tab| tab.content.is_some())
+            .map(|tab| tab.id)
+            .collect()
+    }
+
+    /// No tab is on its way in or out, and the row of tabs' panes isn't sliding.
+    fn tabs_are_at_rest(workspace: &Workspace) -> bool {
+        workspace.camera.is_settled()
+            && workspace
+                .tabs
+                .iter()
+                .all(|tab| !tab.exiting && tab.presence.is_settled() && tab.page_shift.is_settled())
+    }
+
     struct Random(u64);
 
     impl Random {
@@ -1267,10 +1324,44 @@ mod tests {
             let mut workspace = workspace();
             for _ in 0..300 {
                 let mut before = drawn(&workspace);
+                let rings_before = rings_off_their_panes(&workspace);
+                let quiet = tabs_are_at_rest(&workspace);
                 let what = random_operation(&mut workspace, &mut random);
+                let what = format!("seed {seed}, {what}");
+                let after = |name: &str| what.contains(&format!(", {name}"));
+                // Nothing that happens to tabs moves a focus ring against its pane.
+                let tabs = ["new", "close", "next", "move", "grab", "drag", "release"];
+                if tabs.iter().any(|verb| after(&format!("{verb} tab"))) {
+                    let rings = rings_off_their_panes(&workspace);
+                    for (tab, old) in &rings_before {
+                        let Some(new) = rings.get(tab) else { continue };
+                        for (old, new) in old.iter().zip(new) {
+                            assert!(
+                                (old - new).abs() < 0.05,
+                                "{what}: tab {tab}'s ring moved against its pane, from {old} to {new}"
+                            );
+                        }
+                    }
+                }
+                // Tabs trading places, with only the active tab's panes in view and nothing at
+                // tab level moving, is no reason for another tab's panes to come into view.
+                let only_trading = quiet
+                    && ["move tab", "grab tab", "drag tab", "release tab"]
+                        .iter()
+                        .any(|name| after(name));
+                let assert_alone = |workspace: &Workspace| {
+                    if only_trading {
+                        assert_eq!(
+                            tabs_in_view(workspace),
+                            [workspace.active_tab()],
+                            "{what}: other tabs' panes came into view"
+                        );
+                    }
+                };
+                assert_alone(&workspace);
                 // A dragged tab is the exception: it goes where the pointer goes, and the
                 // highlight goes with it if it's the active tab.
-                if what.starts_with("drag tab")
+                if after("drag tab")
                     && let Some(held) = workspace.held_tab()
                 {
                     before.remove(&format!("pill {}", held.0));
@@ -1278,7 +1369,7 @@ mod tests {
                         before.remove("indicator");
                     }
                 }
-                assert_continuous(&before, &drawn(&workspace), &format!("seed {seed}, {what}"));
+                assert_continuous(&before, &drawn(&workspace), &what);
                 // Often no time at all passes before the next operation, sometimes a lot.
                 for _ in 0..random.below(4) * random.below(12) {
                     // A tick of no time only tidies the tree, and lands springs that are within
@@ -1289,9 +1380,11 @@ mod tests {
                         &before,
                         &drawn(&workspace),
                         0.25,
-                        &format!("seed {seed}, tidying after {what}"),
+                        &format!("tidying after {what}"),
                     );
+                    assert_alone(&workspace);
                     workspace.tick(1.0 / 120.0);
+                    assert_alone(&workspace);
                 }
             }
             workspace.release_tab();
@@ -1719,6 +1812,79 @@ mod tests {
         workspace.drag_tab(0.0);
         settle(&mut workspace);
         assert_eq!(order(&workspace), [1, 2]);
+        assert_at_rest(&workspace);
+    }
+
+    #[test]
+    fn a_ring_stays_on_its_pane_whatever_tabs_do() {
+        // Four tabs. The first has two panes, with the ring on the left one.
+        let mut workspace = workspace();
+        workspace.split(Direction::Right);
+        workspace.focus(Direction::Left);
+        for _ in 0..3 {
+            workspace.new_tab();
+        }
+        workspace.activate_tab(TabId(1));
+        settle(&mut workspace);
+        let ring = workspace.frame().tabs[0].content.as_ref().unwrap().ring;
+        assert_eq!(
+            ring,
+            Rect::new(CONTENT.x, CONTENT.y, CONTENT.w / 2.0, CONTENT.h).inset(4.0)
+        );
+
+        // While tabs trade places, nothing happens below the tab bar: the active tab's ring
+        // stays where it is, and no other tab's panes or ring pass through.
+        let still = |workspace: &mut Workspace, what: &str| {
+            for _ in 0..240 {
+                workspace.tick(1.0 / 120.0);
+                assert_eq!(tabs_in_view(workspace), [TabId(1)], "{what}");
+                let frame = workspace.frame();
+                let tab = frame.tabs.iter().find(|tab| tab.active).unwrap();
+                assert_eq!(tab.content.as_ref().unwrap().ring, ring, "{what}");
+            }
+        };
+        let place = pill(&workspace, 1);
+        let step = pill(&workspace, 2).x - place.x;
+        workspace.grab_tab(TabId(1), place.x + 20.0);
+        workspace.drag_tab(place.x + 20.0 + step * 0.7);
+        assert_eq!(order(&workspace), [2, 1, 3, 4]);
+        still(&mut workspace, "dragged past a tab");
+        workspace.drag_tab(place.x + 20.0 + step * 2.7);
+        assert_eq!(order(&workspace), [2, 3, 4, 1]);
+        still(&mut workspace, "dragged to the end");
+        workspace.drag_tab(place.x + 20.0);
+        workspace.release_tab();
+        assert_eq!(order(&workspace), [1, 2, 3, 4]);
+        still(&mut workspace, "dragged back");
+        workspace.move_tab(true);
+        still(&mut workspace, "moved by a key");
+        workspace.move_tab(false);
+        still(&mut workspace, "moved back by a key");
+
+        // When the active tab changes, the row of tabs slides, and each ring goes with its panes.
+        let mut seen_together = 0;
+        let mut travels = |workspace: &mut Workspace, what: &str| {
+            for _ in 0..240 {
+                workspace.tick(1.0 / 120.0);
+                let rings = rings_off_their_panes(workspace);
+                seen_together = seen_together.max(rings.len());
+                for (tab, off) in rings {
+                    assert_eq!(off, [0.0; 4], "{what}: tab {tab}'s ring is off its pane");
+                }
+            }
+        };
+        workspace.next_tab(true);
+        travels(&mut workspace, "the next tab");
+        workspace.activate_tab(TabId(4));
+        travels(&mut workspace, "a tab two along");
+        workspace.next_tab(true);
+        workspace.next_tab(false);
+        workspace.move_tab(false);
+        travels(&mut workspace, "switched and moved at once");
+        assert!(
+            seen_together > 1,
+            "tabs slide past each other when the active one changes"
+        );
         assert_at_rest(&workspace);
     }
 }

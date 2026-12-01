@@ -493,8 +493,9 @@ impl Render for WorkspaceView {
             .text_color(rgb(theme::ACCENT))
             .child("slow motion ¼×");
 
-        // Tabs' panes, then what belongs on top of them. While tabs slide past each other, the
-        // active one is on top, and one that's fading out is underneath.
+        // Tabs' panes, each tab's with its focus ring over them, then the dividers over
+        // everything. While tabs slide past each other, the active one is on top, and one that's
+        // fading out is underneath: its ring is under whatever its panes are under.
         let mut back_to_front: Vec<&TabFrame> = frame.tabs.iter().collect();
         back_to_front.sort_by(|a, b| {
             a.active
@@ -502,7 +503,6 @@ impl Render for WorkspaceView {
                 .then(a.presence.total_cmp(&b.presence))
         });
         let mut panes = Vec::new();
-        let mut rings = Vec::new();
         let mut dividers = Vec::new();
         for tab in back_to_front {
             let Some(content) = &tab.content else {
@@ -516,7 +516,7 @@ impl Render for WorkspaceView {
             }
             if content.ring.w >= 1.0 && content.ring.h >= 1.0 {
                 let radius = 10f32.min(content.ring.w / 2.0).min(content.ring.h / 2.0);
-                rings.push(
+                panes.push(
                     place(content.ring)
                         .opacity(tab.presence)
                         .rounded(px(radius))
@@ -562,7 +562,6 @@ impl Render for WorkspaceView {
             .children(pills)
             .child(slow_motion)
             .children(panes)
-            .children(rings)
             .children(dividers)
             .children(pointer)
     }
