@@ -11,6 +11,10 @@
 //! they have. Operations that have to rearrange the layout at once (swapping panes, switching
 //! the active tab, reordering tabs) measure what's on screen before and after, and put the
 //! difference into offset springs that then run down to zero.
+//!
+//! Two things are moved by hand, and so do move at once: a divider that's dragged, and a tab
+//! that's dragged along the tab bar. Both stay under the pointer. Everything around them still
+//! moves on springs.
 
 use lil_motion::{Spring, SpringParams};
 
@@ -64,12 +68,32 @@ struct Tab {
     zoomed: Option<PaneId>,
     presence: Spring,
     exiting: bool,
-    /// How far the tab's pill is from its place in the tab bar, in points.
+    /// How far the tab's pill is from its home, in points. Its home is its place in the tab bar,
+    /// or under the pointer while it's dragged.
     bar_shift: Spring,
+    /// 1 while it's the active tab.
+    selected: Spring,
+    /// 1 while it's dragged: it's drawn over the other tabs.
+    lift: Spring,
     /// How far the tab's panes are from their place in the row of tabs, in pages.
     page_shift: Spring,
     /// How far the focus ring is from the focused pane: x, y, width, height.
     ring: [Spring; 4],
+}
+
+/// A tab that's being dragged along the tab bar.
+#[derive(Debug)]
+struct TabDrag {
+    tab: TabId,
+    /// From the pill's left edge to the pointer.
+    grab: f32,
+    /// Where the pointer is, along the tab bar.
+    pointer: f32,
+    /// Where the pill's home was at the last tick.
+    last_x: f32,
+    /// How fast the pill's home is moving, in points a second, over the last few frames. The
+    /// pill keeps it when it's let go.
+    velocity: f32,
 }
 
 /// Tabs of panes in splits, with their motion.
@@ -82,6 +106,7 @@ pub struct Workspace {
     camera: Spring,
     /// How far the tab bar's highlight is from the active tab's pill: x and width.
     indicator: [Spring; 2],
+    tab_drag: Option<TabDrag>,
     bar: Rect,
     content: Rect,
     ids: Ids,
@@ -106,6 +131,11 @@ pub struct TabFrame {
     pub pill: Rect,
     /// 0 when it isn't there, 1 when it is.
     pub presence: f32,
+    /// 1 when it's the active tab. It follows `active` on a spring.
+    pub selected: f32,
+    /// 1 while it's dragged, and on its way back to 0 while it settles after. A tab with more
+    /// lift is drawn over one with less.
+    pub lift: f32,
     /// Its panes, while any of them are in view.
     pub content: Option<ContentFrame>,
 }
@@ -155,6 +185,8 @@ impl Tab {
             presence,
             exiting: false,
             bar_shift: Spring::at(0.0),
+            selected: Spring::at(0.0),
+            lift: Spring::at(0.0),
             page_shift: Spring::at(0.0),
             ring: [Spring::at(0.0); 4],
         };
@@ -260,6 +292,8 @@ impl Tab {
     fn step(&mut self, dt: f32, config: &Config) -> bool {
         let mut moving = self.presence.step(dt, config.tabs, UNIT_PRECISION);
         moving |= self.bar_shift.step(dt, config.tabs, POINT_PRECISION);
+        moving |= self.selected.step(dt, config.tabs, UNIT_PRECISION * 10.0);
+        moving |= self.lift.step(dt, config.tabs, UNIT_PRECISION * 10.0);
         moving |= self.page_shift.step(dt, config.tabs, UNIT_PRECISION);
         for spring in &mut self.ring {
             moving |= spring.step(dt, config.panes, POINT_PRECISION);
@@ -346,12 +380,15 @@ impl Default for Workspace {
 impl Workspace {
     /// A workspace with one tab holding one pane, at rest.
     pub fn new(config: Config) -> Self {
+        let mut first = Tab::new(TabId(1), PaneId(1), Spring::at(1.0));
+        first.selected.jump(1.0);
         Self {
             config,
-            tabs: vec![Tab::new(TabId(1), PaneId(1), Spring::at(1.0))],
+            tabs: vec![first],
             active: TabId(1),
             camera: Spring::at(0.0),
             indicator: [Spring::at(0.0); 2],
+            tab_drag: None,
             bar: Rect::default(),
             content: Rect::default(),
             ids: Ids::default(),
@@ -368,6 +405,11 @@ impl Workspace {
 
     pub fn config(&self) -> &Config {
         &self.config
+    }
+
+    /// Where the tab bar's tabs go.
+    pub fn bar(&self) -> Rect {
+        self.bar
     }
 
     // Reading
@@ -391,6 +433,11 @@ impl Workspace {
             .filter(|tab| !tab.exiting)
             .map(|tab| tab.id)
             .collect()
+    }
+
+    /// The tab that's being dragged.
+    pub fn held_tab(&self) -> Option<TabId> {
+        self.tab_drag.as_ref().map(|drag| drag.tab)
     }
 
     /// The active tab's panes that are staying, in layout order.
@@ -454,12 +501,36 @@ impl Workspace {
             .collect()
     }
 
-    /// Where each tab's pill is drawn.
+    /// Where a dragged tab's pill belongs: under the pointer, as far as the tab bar goes.
+    fn held_x(&self, drag: &TabDrag, width: f32) -> f32 {
+        let least = self.bar.x;
+        let most = (self.bar.right() - width).max(least);
+        (drag.pointer - drag.grab).clamp(least, most)
+    }
+
+    /// Where each tab's pill belongs: its place in the tab bar, unless it's being dragged.
+    fn homes(&self) -> Vec<Rect> {
+        let mut homes = self.pills();
+        if let Some(drag) = &self.tab_drag
+            && let Some(index) = self.tabs.iter().position(|tab| tab.id == drag.tab)
+        {
+            homes[index].x = self.held_x(drag, homes[index].w);
+        }
+        homes
+    }
+
+    /// Where each tab's pill is drawn: no further than the ends of the tab bar, however hard it
+    /// was thrown.
     fn shown_pills(&self) -> Vec<Rect> {
-        self.pills()
+        let least = self.bar.x;
+        self.homes()
             .iter()
             .zip(&self.tabs)
-            .map(|(pill, tab)| pill.translated(tab.bar_shift.value(), 0.0))
+            .map(|(pill, tab)| {
+                let most = (self.bar.right() - pill.w).max(least);
+                let x = (pill.x + tab.bar_shift.value()).clamp(least, most);
+                Rect::new(x, pill.y, pill.w, pill.h)
+            })
             .collect()
     }
 
@@ -489,6 +560,8 @@ impl Workspace {
                     active,
                     pill: pills[index],
                     presence,
+                    selected: tab.selected.value().clamp(0.0, 1.0),
+                    lift: tab.lift.value().clamp(0.0, 1.0),
                     content: in_view.then(|| {
                         tab.content_frame(
                             self.content,
@@ -521,7 +594,7 @@ impl Workspace {
         // Tabs that have finished leaving take no room any more.
         self.tabs
             .retain(|tab| !(tab.exiting && tab.presence.is_settled()));
-        moving
+        moving | self.step_tab_drag(dt)
     }
 
     // Operations on the active tab's panes
@@ -713,7 +786,7 @@ impl Workspace {
         let old_active = self.active;
         let before: Vec<(TabId, Rect, f32)> = ids(self)
             .into_iter()
-            .zip(self.pills())
+            .zip(self.homes())
             .zip(self.pages())
             .map(|((id, pill), page)| (id, pill, page))
             .collect();
@@ -730,12 +803,14 @@ impl Workspace {
             self.camera.shift(slots[self.active_index()] - slots[old]);
         }
         // Tabs that changed places stay where they were: in the tab bar, and in the row.
-        let (pills, pages) = (self.pills(), self.pages());
+        let (homes, pages, active) = (self.homes(), self.pages(), self.active);
         for (index, tab) in self.tabs.iter_mut().enumerate() {
-            let Some((_, old_pill, old_page)) = before.iter().find(|(id, ..)| *id == tab.id) else {
+            tab.selected
+                .set_target(if tab.id == active { 1.0 } else { 0.0 });
+            let Some((_, old_home, old_page)) = before.iter().find(|(id, ..)| *id == tab.id) else {
                 continue;
             };
-            tab.bar_shift.shift(old_pill.x - pills[index].x);
+            tab.bar_shift.shift(old_home.x - homes[index].x);
             tab.page_shift.shift(old_page - pages[index]);
         }
         // The highlight stays where it was too, and heads for the active tab.
@@ -768,6 +843,10 @@ impl Workspace {
     /// Closes the active tab. The next tab becomes the active one, or the previous one if it was
     /// the last. Closing the only tab opens a new one in its place.
     pub fn close_tab(&mut self) {
+        // A tab that closes while it's dragged is let go of first.
+        if self.held_tab() == Some(self.active) {
+            self.release_tab();
+        }
         let replacement = (self.tab_ids().len() == 1).then(|| self.make_tab());
         self.edit_tabs(|workspace| {
             let index = workspace.active_index();
@@ -834,6 +913,121 @@ impl Workspace {
                 workspace.tabs.insert(other, tab);
             });
         }
+    }
+
+    // Dragging a tab along the tab bar
+
+    /// Takes hold of a tab's pill, with the pointer at `pointer` along the tab bar. The pill
+    /// stops where it is, even if it was on its way somewhere.
+    pub fn grab_tab(&mut self, id: TabId, pointer: f32) {
+        self.release_tab();
+        let Some(index) = self
+            .tabs
+            .iter()
+            .position(|tab| tab.id == id && !tab.exiting)
+        else {
+            return;
+        };
+        let shown = self.shown_pills()[index];
+        let drag = TabDrag {
+            tab: id,
+            grab: pointer - shown.x,
+            pointer,
+            last_x: shown.x,
+            velocity: 0.0,
+        };
+        // Its home is under the pointer now. If that's not quite where it is (it was past the
+        // end of the bar, say), it closes the difference on its spring.
+        let home = self.held_x(&drag, shown.w);
+        self.tab_drag = Some(drag);
+        let tab = &mut self.tabs[index];
+        tab.bar_shift = Spring::from_to(shown.x - home, 0.0);
+        tab.lift.set_target(1.0);
+    }
+
+    /// Moves the pointer that holds a tab to `pointer` along the tab bar. The tab's pill goes
+    /// with it at once, as far as the bar goes, and the tabs it passes make way on their springs.
+    pub fn drag_tab(&mut self, pointer: f32) {
+        if let Some(drag) = &mut self.tab_drag {
+            drag.pointer = pointer;
+            self.reorder_around_held_tab();
+        }
+    }
+
+    /// Lets go of the tab. It settles into its place from where it is, at the speed it had.
+    pub fn release_tab(&mut self) {
+        let Some(drag) = self.tab_drag.take() else {
+            return;
+        };
+        let Some(index) = self.tabs.iter().position(|tab| tab.id == drag.tab) else {
+            return;
+        };
+        let place = self.pills()[index];
+        let held = self.held_x(&drag, place.w);
+        let tab = &mut self.tabs[index];
+        // Its home is its place in the bar again: the difference goes into its offset.
+        tab.bar_shift.shift(held - place.x);
+        tab.bar_shift
+            .set_velocity(tab.bar_shift.velocity() + drag.velocity);
+        tab.lift.set_target(0.0);
+    }
+
+    /// Puts the dragged tab in the place nearest to where it's held. A tab it passes trades
+    /// places with it once it's half way across that tab.
+    fn reorder_around_held_tab(&mut self) {
+        for _ in 0..self.tabs.len() {
+            let Some(drag) = &self.tab_drag else { return };
+            let Some(index) = self.tabs.iter().position(|tab| tab.id == drag.tab) else {
+                return;
+            };
+            let pills = self.pills();
+            let x = self.held_x(drag, pills[index].w);
+            // The room a tab takes in the bar: its pill and the gap after it.
+            let room = |index: usize| {
+                let presence = self.tabs[index].presence.value().clamp(0.0, 1.0);
+                pills[index].w + self.config.tab_gap * presence
+            };
+            let other = if index > 0 && x < pills[index - 1].x + room(index - 1) / 2.0 {
+                index - 1
+            } else if index + 1 < pills.len() && x > pills[index].x + room(index + 1) / 2.0 {
+                index + 1
+            } else {
+                return;
+            };
+            self.edit_tabs(|workspace| workspace.tabs.swap(index, other));
+        }
+    }
+
+    /// Keeps up with a dragged tab as time passes: how fast it's going, and where it belongs
+    /// among tabs that are themselves moving.
+    fn step_tab_drag(&mut self, dt: f32) -> bool {
+        /// How long the speed is averaged over, in seconds.
+        const SMOOTHING: f32 = 0.06;
+        /// The most a let-go tab is thrown with, in points a second.
+        const FASTEST: f32 = 4000.0;
+        let Some(drag) = &self.tab_drag else {
+            return false;
+        };
+        let held = self
+            .tabs
+            .iter()
+            .position(|tab| tab.id == drag.tab && !tab.exiting);
+        let Some(index) = held else {
+            // The tab closed under the pointer.
+            self.release_tab();
+            return true;
+        };
+        let x = self.held_x(drag, self.pills()[index].w);
+        if let Some(drag) = &mut self.tab_drag {
+            if dt > 0.0 {
+                let sample = ((x - drag.last_x) / dt).clamp(-FASTEST, FASTEST);
+                drag.velocity += (sample - drag.velocity) * (1.0 - (-dt / SMOOTHING).exp());
+            }
+            drag.last_x = x;
+        }
+        self.reorder_around_held_tab();
+        // A held tab keeps the frames coming: its speed is measured between them.
+        true
     }
 }
 
@@ -935,7 +1129,24 @@ mod tests {
     fn random_operation(workspace: &mut Workspace, random: &mut Random) -> String {
         let direction = random.direction();
         let forward = random.below(2) == 0;
-        match random.below(17) {
+        match random.below(23) {
+            17..=18 => {
+                let tabs = workspace.frame().tabs;
+                let tab = &tabs[random.below(tabs.len() as u32) as usize];
+                let pointer = tab.pill.x + tab.pill.w * random.below(101) as f32 / 100.0;
+                workspace.grab_tab(tab.id, pointer);
+                format!("grab tab {}", tab.id.0)
+            }
+            19..=21 => {
+                // Anywhere along the tab bar, and some way past its ends.
+                let pointer = BAR.x - 150.0 + random.below(BAR.w as u32 + 300) as f32;
+                workspace.drag_tab(pointer);
+                format!("drag tab to {pointer}")
+            }
+            22 => {
+                workspace.release_tab();
+                "release tab".into()
+            }
             0..=3 => {
                 workspace.split(direction);
                 format!("split {direction:?}")
@@ -997,6 +1208,16 @@ mod tests {
     /// Once everything is at rest, the panes tile the tab exactly and the tree is tidy.
     fn assert_at_rest(workspace: &Workspace) {
         assert!(workspace.camera.is_settled());
+        // Every tab's pill is in its place in the tab bar, with the highlight on the active one.
+        let frame = workspace.frame();
+        for (tab, place) in frame.tabs.iter().zip(workspace.pills()) {
+            assert_eq!(tab.pill, place, "tab {:?}", tab.id);
+            assert_eq!(tab.lift, 0.0);
+            assert_eq!(tab.selected, if tab.active { 1.0 } else { 0.0 });
+            if tab.active {
+                assert_eq!(frame.indicator, tab.pill);
+            }
+        }
         for tab in &workspace.tabs {
             assert!(!tab.exiting);
             tab.root.assert_tidy(None);
@@ -1045,8 +1266,18 @@ mod tests {
             let mut random = Random(seed);
             let mut workspace = workspace();
             for _ in 0..300 {
-                let before = drawn(&workspace);
+                let mut before = drawn(&workspace);
                 let what = random_operation(&mut workspace, &mut random);
+                // A dragged tab is the exception: it goes where the pointer goes, and the
+                // highlight goes with it if it's the active tab.
+                if what.starts_with("drag tab")
+                    && let Some(held) = workspace.held_tab()
+                {
+                    before.remove(&format!("pill {}", held.0));
+                    if held == workspace.active_tab() {
+                        before.remove("indicator");
+                    }
+                }
                 assert_continuous(&before, &drawn(&workspace), &format!("seed {seed}, {what}"));
                 // Often no time at all passes before the next operation, sometimes a lot.
                 for _ in 0..random.below(4) * random.below(12) {
@@ -1063,6 +1294,7 @@ mod tests {
                     workspace.tick(1.0 / 120.0);
                 }
             }
+            workspace.release_tab();
             settle(&mut workspace);
             assert_at_rest(&workspace);
         }
@@ -1339,6 +1571,154 @@ mod tests {
         assert_eq!(workspace.pane_ids()[0], third);
         let tiles = workspace.tabs[0].root.tiles(CONTENT, Mode::Live);
         assert!((tiles[0].rect.w - CONTENT.w / 3.0).abs() < 0.01);
+        assert_at_rest(&workspace);
+    }
+
+    /// Three tabs at rest, with the last one active.
+    fn three_tabs() -> Workspace {
+        let mut workspace = workspace();
+        workspace.new_tab();
+        workspace.new_tab();
+        settle(&mut workspace);
+        workspace
+    }
+
+    fn pill(workspace: &Workspace, id: u32) -> Rect {
+        let frame = workspace.frame();
+        frame
+            .tabs
+            .iter()
+            .find(|tab| tab.id == TabId(id))
+            .unwrap()
+            .pill
+    }
+
+    fn order(workspace: &Workspace) -> Vec<u32> {
+        workspace.tab_ids().iter().map(|id| id.0).collect()
+    }
+
+    #[test]
+    fn a_dragged_tab_is_under_the_pointer_and_the_others_make_way() {
+        let mut workspace = three_tabs();
+        let places: Vec<Rect> = (1..=3).map(|id| pill(&workspace, id)).collect();
+        let step = places[1].x - places[0].x;
+        // Taking hold of it moves nothing.
+        let pointer = places[2].x + 30.0;
+        workspace.grab_tab(TabId(3), pointer);
+        assert_eq!(pill(&workspace, 3), places[2]);
+        // Less than half way across its neighbour, the order stays.
+        workspace.drag_tab(pointer - step * 0.4);
+        assert_eq!(pill(&workspace, 3).x, places[2].x - step * 0.4);
+        assert_eq!(order(&workspace), [1, 2, 3]);
+        // Past half way, they trade places, and the neighbour hasn't moved yet.
+        workspace.drag_tab(pointer - step * 0.6);
+        assert_eq!(order(&workspace), [1, 3, 2]);
+        assert_eq!(pill(&workspace, 2), places[1]);
+        assert_eq!(pill(&workspace, 1), places[0]);
+        // Then it slides into the place the dragged tab left, while that one stays held.
+        workspace.tick(1.0 / 120.0);
+        assert!(pill(&workspace, 2).x > places[1].x);
+        for _ in 0..600 {
+            workspace.tick(1.0 / 120.0);
+        }
+        assert_eq!(pill(&workspace, 2), places[2]);
+        assert_eq!(pill(&workspace, 3).x, places[2].x - step * 0.6);
+        // It goes as far as the tab bar does, and no further.
+        workspace.drag_tab(-500.0);
+        assert_eq!(pill(&workspace, 3).x, BAR.x);
+        assert_eq!(order(&workspace), [3, 1, 2]);
+        workspace.drag_tab(5000.0);
+        assert_eq!(pill(&workspace, 3).right(), BAR.right());
+        assert_eq!(order(&workspace), [1, 2, 3]);
+        // The highlight is on it the whole time: it's the active tab.
+        assert_eq!(workspace.frame().indicator, pill(&workspace, 3));
+        workspace.release_tab();
+        settle(&mut workspace);
+        assert_at_rest(&workspace);
+    }
+
+    #[test]
+    fn a_tab_that_is_let_go_keeps_its_speed() {
+        let mut workspace = three_tabs();
+        let place = pill(&workspace, 1);
+        workspace.activate_tab(TabId(1));
+        settle(&mut workspace);
+        // Dragged to the right at 600 points a second, but not far enough to pass a tab.
+        let pointer = place.x + 20.0;
+        workspace.grab_tab(TabId(1), pointer);
+        for frame in 1..=12 {
+            workspace.drag_tab(pointer + 5.0 * frame as f32);
+            workspace.tick(1.0 / 120.0);
+        }
+        let held = pill(&workspace, 1).x;
+        assert_eq!(held, place.x + 60.0);
+        workspace.release_tab();
+        // Nothing moves at the moment it's let go.
+        assert_eq!(pill(&workspace, 1).x, held);
+        assert_eq!(order(&workspace), [1, 2, 3]);
+        // Its place is behind it, but it carries on the way it was going before it turns back.
+        workspace.tick(1.0 / 120.0);
+        assert!(pill(&workspace, 1).x > held + 1.0);
+        settle(&mut workspace);
+        assert_eq!(pill(&workspace, 1), place);
+        assert_at_rest(&workspace);
+    }
+
+    #[test]
+    fn a_tab_can_be_caught_while_it_slides() {
+        let mut workspace = three_tabs();
+        let place = pill(&workspace, 3);
+        workspace.grab_tab(TabId(3), place.x + 10.0);
+        workspace.drag_tab(place.x - 250.0);
+        workspace.release_tab();
+        for _ in 0..8 {
+            workspace.tick(1.0 / 120.0);
+        }
+        // Part of the way to its place, it's caught: it stops there, under the pointer.
+        let sliding = pill(&workspace, 3);
+        workspace.grab_tab(TabId(3), sliding.x + 40.0);
+        assert_eq!(pill(&workspace, 3), sliding);
+        workspace.tick(1.0 / 120.0);
+        assert_eq!(pill(&workspace, 3), sliding);
+        workspace.drag_tab(sliding.x + 40.0 + 7.0);
+        assert_eq!(pill(&workspace, 3).x, sliding.x + 7.0);
+    }
+
+    #[test]
+    fn a_drag_goes_on_while_tabs_open_close_and_switch() {
+        let mut workspace = three_tabs();
+        let place = pill(&workspace, 3);
+        let pointer = place.x + 10.0;
+        workspace.grab_tab(TabId(3), pointer);
+        workspace.drag_tab(pointer - 40.0);
+        let held = pill(&workspace, 3).x;
+        // A new tab opens beside it and becomes the active one. The dragged tab stays put, even
+        // as the tabs get narrower to fit a fourth.
+        let fourth = workspace.new_tab();
+        assert_eq!(workspace.held_tab(), Some(TabId(3)));
+        for _ in 0..40 {
+            workspace.tick(1.0 / 120.0);
+            assert_eq!(pill(&workspace, 3).x, held);
+        }
+        // Switching tabs from the keyboard moves the highlight, not the dragged tab.
+        workspace.next_tab(false);
+        assert_ne!(workspace.active_tab(), fourth);
+        assert_eq!(pill(&workspace, 3).x, held);
+        // Another tab closing doesn't let go of it.
+        workspace.activate_tab(fourth);
+        workspace.close_tab();
+        assert_eq!(workspace.held_tab(), Some(TabId(3)));
+        for _ in 0..600 {
+            workspace.tick(1.0 / 120.0);
+        }
+        assert_eq!(pill(&workspace, 3).x, held);
+        // Closing the dragged tab itself does.
+        workspace.activate_tab(TabId(3));
+        workspace.close_tab();
+        assert_eq!(workspace.held_tab(), None);
+        workspace.drag_tab(0.0);
+        settle(&mut workspace);
+        assert_eq!(order(&workspace), [1, 2]);
         assert_at_rest(&workspace);
     }
 }

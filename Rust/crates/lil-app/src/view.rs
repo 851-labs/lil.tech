@@ -7,10 +7,10 @@
 use std::time::Instant;
 
 use gpui::{
-    Context, Div, FocusHandle, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, Window,
-    div, prelude::*, px, rgb,
+    Context, DispatchPhase, Div, FocusHandle, FontWeight, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Rgba, Window, canvas, div, prelude::*, px, rgb,
 };
-use lil_layout::{Axis, DividerFrame, DividerId, PaneFrame, Rect, TabFrame, Workspace};
+use lil_layout::{Axis, DividerFrame, DividerId, PaneFrame, Rect, TabFrame, TabId, Workspace};
 use lil_motion::{Spring, SpringParams};
 
 use crate::commands::{self, Command, KEY_CONTEXT};
@@ -31,6 +31,9 @@ const SLOW: f32 = 0.25;
 const LONGEST_STEP: f32 = 0.05;
 /// How far a resize key moves a divider, in points.
 const RESIZE_STEP: f32 = 48.0;
+/// How far the pointer has to move with a tab pressed before it drags the tab, in points.
+/// Short of that, the press is a click.
+const DRAG_THRESHOLD: f32 = 4.0;
 
 /// A divider being dragged.
 struct Drag {
@@ -38,6 +41,15 @@ struct Drag {
     axis: Axis,
     /// From the divider's centre to where the pointer took hold of it.
     grab: f32,
+}
+
+/// A tab with the mouse button down on it.
+struct TabPress {
+    tab: TabId,
+    /// Where the pointer was when the button went down, along the tab bar.
+    x: f32,
+    /// The pointer has moved far enough since for this to be a drag.
+    dragging: bool,
 }
 
 /// The scripted demo, part way through.
@@ -57,10 +69,14 @@ pub struct WorkspaceView {
     /// 1 in slow motion. Time itself eases into it and out of it.
     slowness: Spring,
     drag: Option<Drag>,
+    tab_press: Option<TabPress>,
     demo: Option<Demo>,
     /// The time every frame advances by, when it isn't the time since the last one: see
     /// `offscreen.rs`.
     fixed_step: Option<f32>,
+    /// A pointer to draw: where it is, and whether its button is down. A frame rendered
+    /// offscreen has no cursor in it, so `offscreen.rs` has its pointer drawn.
+    drawn_pointer: Option<(f32, f32, bool)>,
 }
 
 impl WorkspaceView {
@@ -75,8 +91,10 @@ impl WorkspaceView {
             slow_motion: false,
             slowness: Spring::at(0.0),
             drag: None,
+            tab_press: None,
             demo: None,
             fixed_step: None,
+            drawn_pointer: None,
         };
         if let Some(lead_in) = demo_after {
             view.play_demo(lead_in);
@@ -173,17 +191,87 @@ impl WorkspaceView {
         cx.notify();
     }
 
-    fn pointer_moved(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let Some(drag) = &self.drag else { return };
-        if event.pressed_button != Some(MouseButton::Left) {
-            self.drag = None;
-            return;
-        }
-        self.workspace
-            .drag_divider(drag.divider, along(drag.axis, event.position) - drag.grab);
+    // Dragging a tab
+
+    /// The button went down on a tab: that selects it. If the pointer then moves far enough
+    /// before the button comes up, it drags the tab along the tab bar.
+    fn press_tab(&mut self, tab: TabId, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        self.workspace.activate_tab(tab);
+        self.tab_press = Some(TabPress {
+            tab,
+            x: event.position.x.as_f32(),
+            dragging: false,
+        });
         cx.notify();
     }
 
+    // The pointer, wherever it is
+
+    fn pointer_moved(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if event.pressed_button != Some(MouseButton::Left) {
+            // The button came up somewhere the window didn't hear of.
+            self.pointer_released(cx);
+            return;
+        }
+        if let Some(drag) = &self.drag {
+            self.workspace
+                .drag_divider(drag.divider, along(drag.axis, event.position) - drag.grab);
+            cx.notify();
+        }
+        if let Some(press) = &mut self.tab_press {
+            let x = event.position.x.as_f32();
+            if !press.dragging && (x - press.x).abs() > DRAG_THRESHOLD {
+                // The tab is taken hold of where the pointer is now, not where it was pressed,
+                // so it doesn't jump the threshold's width to catch up.
+                press.dragging = true;
+                self.workspace.grab_tab(press.tab, x);
+            }
+            if press.dragging {
+                self.workspace.drag_tab(x);
+                cx.notify();
+            }
+        }
+    }
+
+    fn pointer_released(&mut self, cx: &mut Context<Self>) {
+        let divider = self.drag.take().is_some();
+        let tab = self.tab_press.take().is_some_and(|press| press.dragging);
+        if tab {
+            self.workspace.release_tab();
+        }
+        if divider || tab {
+            cx.notify();
+        }
+    }
+
+    /// Hears of the pointer moving and its button coming up wherever that happens, even outside
+    /// the window, which is where a drag often ends up. Elements only hear of the pointer while
+    /// it's over them.
+    fn pointer_listeners(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let view = cx.entity().downgrade();
+        canvas(
+            |_, _, _| (),
+            move |_, _, window, _| {
+                let moved = view.clone();
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Capture {
+                        moved
+                            .update(cx, |view, cx| view.pointer_moved(event, cx))
+                            .ok();
+                    }
+                });
+                window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
+                        view.update(cx, |view, cx| view.pointer_released(cx)).ok();
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_full()
+    }
+
+    // Drawing
     // Drawing
 
     /// Advances everything that moves by the time since the last frame, and asks for another
@@ -209,6 +297,12 @@ impl WorkspaceView {
 
     fn tab_pill(&self, tab: &TabFrame, cx: &Context<Self>) -> Div {
         let id = tab.id;
+        // A tab that's dragged is lifted over the others: it gets a plate of its own to cover
+        // them, in the highlight's colour if it's the active tab.
+        let plate = Rgba {
+            a: tab.lift,
+            ..theme::mix(theme::TAB_HOVER, theme::TAB_ACTIVE, tab.selected)
+        };
         place(tab.pill)
             .opacity(tab.presence)
             .rounded(px(8.))
@@ -218,22 +312,21 @@ impl WorkspaceView {
             .justify_center()
             .whitespace_nowrap()
             .text_size(px(13.))
-            .text_color(rgb(if tab.active {
-                theme::TEXT
-            } else {
-                theme::MUTED
-            }))
-            .when(!tab.active, |pill| {
+            .text_color(theme::mix(theme::MUTED, theme::TEXT, tab.selected))
+            .bg(plate)
+            .border_1()
+            .border_color(Rgba {
+                a: tab.lift,
+                ..rgb(theme::BORDER)
+            })
+            .when(!tab.active && tab.lift == 0.0, |pill| {
                 pill.hover(|style| style.bg(rgb(theme::TAB_HOVER)))
             })
-            // A click on a tab isn't a click on the title bar behind it.
+            // A press on a tab isn't a press on the title bar behind it.
             .occlude()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |view, _, _, cx| {
-                    view.workspace.activate_tab(id);
-                    cx.notify();
-                }),
+                cx.listener(move |view, event, _, cx| view.press_tab(id, event, cx)),
             )
             .child(format!("tab {}", id.0))
     }
@@ -340,6 +433,15 @@ impl WorkspaceView {
     pub fn is_at_rest(&self) -> bool {
         self.last_frame.is_none()
     }
+
+    pub fn workspace(&self) -> &Workspace {
+        &self.workspace
+    }
+
+    /// Draws a pointer at a point of the window, as one with its button down or up.
+    pub fn draw_pointer(&mut self, x: f32, y: f32, pressed: bool) {
+        self.drawn_pointer = Some((x, y, pressed));
+    }
 }
 
 impl Render for WorkspaceView {
@@ -378,12 +480,10 @@ impl Render for WorkspaceView {
         let indicator = place(frame.indicator)
             .rounded(px(8.))
             .bg(rgb(theme::TAB_ACTIVE));
-        let pills: Vec<Div> = frame
-            .tabs
-            .iter()
-            .filter(|tab| tab.pill.w >= 1.0)
-            .map(|tab| self.tab_pill(tab, cx))
-            .collect();
+        // A tab with more lift is over one with less.
+        let mut tabs: Vec<&TabFrame> = frame.tabs.iter().filter(|tab| tab.pill.w >= 1.0).collect();
+        tabs.sort_by(|a, b| a.lift.total_cmp(&b.lift));
+        let pills: Vec<Div> = tabs.into_iter().map(|tab| self.tab_pill(tab, cx)).collect();
         let slow_motion = div()
             .absolute()
             .top(px(13.))
@@ -440,15 +540,22 @@ impl Render for WorkspaceView {
             .overflow_hidden()
             .bg(rgb(theme::WINDOW))
             .text_color(rgb(theme::TEXT))
-            .on_mouse_move(cx.listener(|view, event, _, cx| view.pointer_moved(event, cx)))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|view, _, _, cx| {
-                    if view.drag.take().is_some() {
-                        cx.notify();
-                    }
-                }),
-            );
+            .child(self.pointer_listeners(cx));
+        let pointer = self.drawn_pointer.map(|(x, y, pressed)| {
+            let size = if pressed { 12.0 } else { 15.0 };
+            div()
+                .absolute()
+                .left(px(x - size / 2.0))
+                .top(px(y - size / 2.0))
+                .size(px(size))
+                .rounded_full()
+                .border_2()
+                .border_color(rgb(theme::TEXT))
+                .bg(Rgba {
+                    a: if pressed { 0.9 } else { 0.25 },
+                    ..rgb(theme::TEXT)
+                })
+        });
         commands::on_actions(root, cx)
             .child(title_bar)
             .child(indicator)
@@ -457,6 +564,7 @@ impl Render for WorkspaceView {
             .children(panes)
             .children(rings)
             .children(dividers)
+            .children(pointer)
     }
 }
 

@@ -22,19 +22,35 @@ fn main() {
     // `--demo` plays the scripted demo a few seconds after launch (time to start a recording), in
     // a smaller window, so that what's in it is larger in a video.
     let demo = std::env::args().any(|argument| argument == "--demo");
-    // `--render` plays it without a screen, and writes the frames to standard output.
-    let render =
-        cfg!(feature = "offscreen") && std::env::args().any(|argument| argument == "--render");
+    // `--render` plays a scene without a screen, and writes the frames to standard output.
+    #[cfg(feature = "offscreen")]
+    let scene = {
+        let arguments: Vec<String> = std::env::args().collect();
+        let at = arguments.iter().position(|argument| argument == "--render");
+        at.map(|at| {
+            let name = arguments.get(at + 1).map(String::as_str);
+            offscreen::Scene::named(name).unwrap_or_else(|| {
+                eprintln!("lil: --render plays `demo` or `tabs`");
+                std::process::exit(2);
+            })
+        })
+    };
+    #[cfg(not(feature = "offscreen"))]
+    let scene: Option<()> = None;
+    let render = scene.is_some();
     let window_size = if demo || render {
         size(px(820.), px(560.))
     } else {
         size(px(1040.), px(680.))
     };
-    let demo_after = if render {
-        Some(0.5)
-    } else {
-        demo.then_some(4.0)
+    #[cfg(feature = "offscreen")]
+    let demo_after = match scene {
+        Some(offscreen::Scene::Demo) => Some(0.5),
+        Some(_) => None,
+        None => demo.then_some(4.0),
     };
+    #[cfg(not(feature = "offscreen"))]
+    let demo_after = demo.then_some(4.0);
 
     gpui_platform::application().run(move |cx: &mut App| {
         cx.bind_keys(commands::key_bindings());
@@ -78,13 +94,14 @@ fn main() {
                 cx.new(|cx| WorkspaceView::new(demo_after, window, cx))
             })
             .expect("the window opens");
-        if render {
-            #[cfg(feature = "offscreen")]
-            offscreen::render(window, cx);
-        } else {
-            cx.activate(true);
+        #[cfg(feature = "offscreen")]
+        if let Some(scene) = scene {
+            offscreen::render(scene, window, cx);
         }
         // Only a build that can render offscreen has a use for the handle.
         let _ = window;
+        if !render {
+            cx.activate(true);
+        }
     });
 }

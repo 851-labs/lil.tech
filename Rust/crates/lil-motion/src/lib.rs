@@ -97,6 +97,12 @@ impl Spring {
         self.value += delta;
     }
 
+    /// Gives it a velocity and keeps the value and the target. For letting go of something that
+    /// was moved by hand: the spring carries on at the speed the hand had.
+    pub fn set_velocity(&mut self, velocity: f32) {
+        self.velocity = velocity;
+    }
+
     /// The same motion, scaled by `factor`.
     pub fn scaled(&self, factor: f32) -> Self {
         Self {
