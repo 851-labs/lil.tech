@@ -1,0 +1,5 @@
+# The toolchain Zed v1.30.2 builds GPUI with (see the `gpui` pin in Cargo.toml).
+[toolchain]
+channel = "1.98.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
