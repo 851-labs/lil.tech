@@ -1,0 +1,262 @@
+//! Springs that can be given a new target while they move.
+//!
+//! A [`Spring`] is a value, its velocity and the target it's heading for. Changing the target
+//! leaves the value and the velocity alone, so motion carries on from wherever it is: nothing
+//! snaps, and nothing restarts. That's the whole trick behind interruptible animation.
+//!
+//! Stepping uses the closed-form solution of the damped spring, not numeric integration, so a
+//! step is exact for any time step: a slow frame can't make a spring unstable, and one step of
+//! `a + b` seconds lands where a step of `a` then a step of `b` does.
+
+/// How a spring feels: how fast it is, and how much it bounces.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpringParams {
+    /// Undamped angular frequency, in radians per second.
+    omega: f32,
+    /// Damping ratio: 1 is critically damped (no overshoot), less than 1 bounces.
+    zeta: f32,
+}
+
+impl SpringParams {
+    /// A spring that takes about `duration` seconds to look settled.
+    ///
+    /// `bounce` is 0 for no overshoot (critically damped), and approaches 1 for more and more
+    /// bounce. A negative `bounce` is overdamped: slower to arrive than no bounce at all.
+    pub fn new(duration: f32, bounce: f32) -> Self {
+        let bounce = bounce.clamp(-0.9, 0.95);
+        Self {
+            omega: std::f32::consts::TAU / duration.max(1e-3),
+            zeta: if bounce >= 0.0 {
+                1.0 - bounce
+            } else {
+                1.0 / (1.0 + bounce)
+            },
+        }
+    }
+}
+
+/// A value on a spring.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spring {
+    value: f32,
+    velocity: f32,
+    target: f32,
+}
+
+impl Spring {
+    /// A spring at rest at `value`.
+    pub const fn at(value: f32) -> Self {
+        Self {
+            value,
+            velocity: 0.0,
+            target: value,
+        }
+    }
+
+    /// A spring at rest at `value` that's about to head for `target`.
+    pub const fn from_to(value: f32, target: f32) -> Self {
+        Self {
+            value,
+            velocity: 0.0,
+            target,
+        }
+    }
+
+    pub fn value(&self) -> f32 {
+        self.value
+    }
+
+    pub fn velocity(&self) -> f32 {
+        self.velocity
+    }
+
+    pub fn target(&self) -> f32 {
+        self.target
+    }
+
+    /// Heads for `target` from here: the value and the velocity are kept.
+    pub fn set_target(&mut self, target: f32) {
+        self.target = target;
+    }
+
+    /// Moves to `value` at once and rests there. For direct manipulation, such as a drag.
+    pub fn jump(&mut self, value: f32) {
+        *self = Self::at(value);
+    }
+
+    /// Stops where it is.
+    pub fn halt(&mut self) {
+        *self = Self::at(self.value);
+    }
+
+    /// Moves the value by `delta` and keeps the velocity and the target.
+    ///
+    /// For a value that's an offset from something that just jumped: shifting the offset the
+    /// other way keeps what's on screen where it was, and the spring then closes the gap.
+    pub fn shift(&mut self, delta: f32) {
+        self.value += delta;
+    }
+
+    /// Gives it a velocity and keeps the value and the target. For letting go of something that
+    /// was moved by hand: the spring carries on at the speed the hand had.
+    pub fn set_velocity(&mut self, velocity: f32) {
+        self.velocity = velocity;
+    }
+
+    /// The same motion, scaled by `factor`.
+    pub fn scaled(&self, factor: f32) -> Self {
+        Self {
+            value: self.value * factor,
+            velocity: self.velocity * factor,
+            target: self.target * factor,
+        }
+    }
+
+    /// At rest on its target.
+    pub fn is_settled(&self) -> bool {
+        self.value == self.target && self.velocity == 0.0
+    }
+
+    /// Advances by `dt` seconds. Returns whether it's still moving.
+    ///
+    /// The spring lands on its target, exactly, once it's within `precision` of it and barely
+    /// moving. `precision` is in the value's own unit: half a pixel for a position, far less for
+    /// a fraction that gets multiplied by a width.
+    pub fn step(&mut self, dt: f32, params: SpringParams, precision: f32) -> bool {
+        if self.is_settled() {
+            return false;
+        }
+        if dt > 0.0 {
+            let SpringParams { omega, zeta } = params;
+            let x0 = self.value - self.target;
+            let v0 = self.velocity;
+            let (x, v) = if (zeta - 1.0).abs() < 1e-4 {
+                // Critically damped: x(t) = (x0 + c·t)·e^(-ωt)
+                let c = v0 + omega * x0;
+                let decay = (-omega * dt).exp();
+                ((x0 + c * dt) * decay, (v0 - omega * c * dt) * decay)
+            } else if zeta < 1.0 {
+                // Underdamped: x(t) = e^(-ζωt)·(a·cos(ωd·t) + b·sin(ωd·t))
+                let omega_d = omega * (1.0 - zeta * zeta).sqrt();
+                let a = x0;
+                let b = (v0 + zeta * omega * x0) / omega_d;
+                let decay = (-zeta * omega * dt).exp();
+                let (sin, cos) = (omega_d * dt).sin_cos();
+                (
+                    decay * (a * cos + b * sin),
+                    decay
+                        * ((b * omega_d - zeta * omega * a) * cos
+                            - (a * omega_d + zeta * omega * b) * sin),
+                )
+            } else {
+                // Overdamped: x(t) = c1·e^(r1·t) + c2·e^(r2·t)
+                let s = omega * (zeta * zeta - 1.0).sqrt();
+                let r1 = -zeta * omega + s;
+                let r2 = -zeta * omega - s;
+                let c2 = (v0 - r1 * x0) / (r2 - r1);
+                let c1 = x0 - c2;
+                let (e1, e2) = ((r1 * dt).exp(), (r2 * dt).exp());
+                (c1 * e1 + c2 * e2, c1 * r1 * e1 + c2 * r2 * e2)
+            };
+            self.value = self.target + x;
+            self.velocity = v;
+        }
+        // "Barely moving" is relative to the spring's own speed: ω converts a distance into the
+        // velocity a spring that far from rest would have.
+        if (self.value - self.target).abs() < precision
+            && self.velocity.abs() < precision * params.omega
+        {
+            self.value = self.target;
+            self.velocity = 0.0;
+            return false;
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KINDS: [(f32, f32); 3] = [(0.35, 0.0), (0.4, 0.3), (0.5, -0.4)];
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-3
+    }
+
+    #[test]
+    fn one_step_equals_many() {
+        for (duration, bounce) in KINDS {
+            let params = SpringParams::new(duration, bounce);
+            let mut whole = Spring::from_to(0.0, 100.0);
+            let mut parts = whole;
+            whole.step(0.2, params, 0.0);
+            for _ in 0..200 {
+                parts.step(0.001, params, 0.0);
+            }
+            assert!(close(whole.value(), parts.value()), "{whole:?} {parts:?}");
+            assert!(
+                close(whole.velocity() / 100.0, parts.velocity() / 100.0),
+                "{whole:?} {parts:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_new_target_keeps_value_and_velocity() {
+        let params = SpringParams::new(0.35, 0.0);
+        let mut spring = Spring::from_to(0.0, 100.0);
+        spring.step(0.1, params, 0.0);
+        let before = spring;
+        assert!(before.velocity() > 0.0);
+        spring.set_target(-50.0);
+        assert_eq!(spring.value(), before.value());
+        assert_eq!(spring.velocity(), before.velocity());
+        // It keeps going the way it was going before it turns round.
+        spring.step(0.01, params, 0.0);
+        assert!(spring.value() > before.value());
+    }
+
+    #[test]
+    fn settles_exactly_on_target() {
+        for (duration, bounce) in KINDS {
+            let params = SpringParams::new(duration, bounce);
+            let mut spring = Spring::from_to(0.0, 1.0);
+            let mut frames = 0;
+            while spring.step(1.0 / 120.0, params, 1e-4) {
+                frames += 1;
+                assert!(frames < 2000, "never settled: {spring:?}");
+            }
+            assert!(spring.is_settled());
+            assert_eq!(spring.value(), 1.0);
+        }
+    }
+
+    #[test]
+    fn no_bounce_means_no_overshoot() {
+        let params = SpringParams::new(0.35, 0.0);
+        let mut spring = Spring::from_to(0.0, 1.0);
+        while spring.step(1.0 / 120.0, params, 1e-4) {
+            assert!(spring.value() <= 1.0);
+        }
+        let bouncy = SpringParams::new(0.35, 0.4);
+        let mut spring = Spring::from_to(0.0, 1.0);
+        let mut peak: f32 = 0.0;
+        while spring.step(1.0 / 120.0, bouncy, 1e-4) {
+            peak = peak.max(spring.value());
+        }
+        assert!(peak > 1.0);
+    }
+
+    #[test]
+    fn shift_moves_the_value_only() {
+        let params = SpringParams::new(0.35, 0.0);
+        let mut spring = Spring::from_to(10.0, 0.0);
+        spring.step(0.05, params, 0.0);
+        let before = spring;
+        spring.shift(25.0);
+        assert_eq!(spring.value(), before.value() + 25.0);
+        assert_eq!(spring.velocity(), before.velocity());
+        assert_eq!(spring.target(), 0.0);
+    }
+}

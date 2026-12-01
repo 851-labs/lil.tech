@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+lil-layout = { path = "crates/lil-layout" }
+lil-motion = { path = "crates/lil-motion" }
+
+# GPUI isn't released to crates.io any more (0.2.2 there is from October 2025), so it comes from
+# Zed's repository, pinned to the commit of a stable Zed release: v1.30.2. `gpui` is the framework
+# and `gpui_platform` picks the OS backend. Both must stay on the same commit.
+#
+# `runtime_shaders` compiles GPUI's Metal shaders when the app starts. Without it they're compiled
+# while building, by Xcode's `metal` tool, which is a separate download since Xcode 26
+# (`xcodebuild -downloadComponent MetalToolchain`).
+gpui = { git = "https://github.com/zed-industries/zed", rev = "610ea4b8de1c6e887f03563f067278002f41256e" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "610ea4b8de1c6e887f03563f067278002f41256e", default-features = false, features = ["font-kit", "runtime_shaders"] }
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+
+# Motion is judged by eye, so a debug build has to hold the display's frame rate: the app's own
+# code stays quick to compile, and everything it depends on is optimized (compiled once).
+[profile.dev]
+debug = "limited"
+split-debuginfo = "unpacked"
+
+[profile.dev.package."*"]
+opt-level = 2

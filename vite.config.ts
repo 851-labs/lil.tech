@@ -6,7 +6,7 @@ import { defineConfig } from "vite-plus";
  * formatted. A new top-level folder that isn't TypeScript belongs here. (Oxfmt can't express
  * "only these folders": `/*` with negations also hides the root files.)
  */
-const outsideWorkspace = ["/.github/", "/.claude/", "/*.md", "/skills-lock.json"];
+const outsideWorkspace = ["/.github/", "/.claude/", "/Rust/", "/*.md", "/skills-lock.json"];
 
 export default defineConfig({
   fmt: { ignorePatterns: outsideWorkspace },

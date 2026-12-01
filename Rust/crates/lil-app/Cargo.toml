@@ -1,0 +1,24 @@
+[package]
+name = "lil-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "lil"
+path = "src/main.rs"
+
+[features]
+# Adds `lil --render`, which plays the demo without a screen: see src/offscreen.rs. It turns on
+# GPUI's test support, which is what can render a window to an image.
+offscreen = ["gpui/test-support", "gpui_platform/test-support"]
+
+[dependencies]
+gpui.workspace = true
+gpui_platform.workspace = true
+lil-layout.workspace = true
+lil-motion.workspace = true
