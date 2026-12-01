@@ -10,9 +10,10 @@
 //!     ffmpeg -f image2pipe -c:v pam -framerate 60 -i - -pix_fmt yuv420p demo.mp4
 //! ```
 //!
-//! `--render` plays the demo, and `--render tabs` drags tabs about. That scene has a pointer of
-//! its own: its presses, moves and releases go into the window as mouse events, the way the
-//! system's would, so they go through the same hit testing and the same listeners.
+//! `--render` plays the demo, `--render tabs` drags tabs about, and `--render hold` holds keys
+//! down. Those two scenes have a pointer and a keyboard of their own: presses, moves, releases
+//! and key repeats go into the window as mouse and key events, the way the system's would, so
+//! they go through the same hit testing, key bindings and listeners.
 //!
 //! It shows what the app draws, at exactly 60 frames a second however long a frame took to
 //! draw. It says nothing about how smoothly the app runs on a screen: for that, record the screen.
@@ -21,8 +22,8 @@ use std::io::Write;
 use std::time::Duration;
 
 use gpui::{
-    App, AppContext, Entity, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PlatformInput, Window, WindowHandle, point, px,
+    App, AppContext, Entity, KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, PlatformInput, Window, WindowHandle, point, px,
 };
 use lil_layout::{Direction, TabId};
 
@@ -33,6 +34,10 @@ use crate::view::WorkspaceView;
 const STEP: f32 = 1.0 / 60.0;
 /// How many frames to go on for once everything has come to rest.
 const TAIL: usize = 45;
+/// How long a key is down before it starts to repeat, and how often it repeats then, in
+/// seconds. These are the fastest that macOS's keyboard settings offer.
+const REPEAT_AFTER: f32 = 0.25;
+const REPEAT_EVERY: f32 = 1.0 / 30.0;
 
 /// What to play.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,6 +46,8 @@ pub enum Scene {
     Demo,
     /// Tabs dragged along the tab bar, and interrupted while they are.
     Tabs,
+    /// Keys held down until they repeat.
+    Hold,
 }
 
 impl Scene {
@@ -48,6 +55,7 @@ impl Scene {
         match name {
             None | Some("demo") => Some(Scene::Demo),
             Some("tabs") => Some(Scene::Tabs),
+            Some("hold") => Some(Scene::Hold),
             Some(_) => None,
         }
     }
@@ -56,6 +64,7 @@ impl Scene {
         match self {
             Scene::Demo => &[],
             Scene::Tabs => TABS,
+            Scene::Hold => HOLD,
         }
     }
 }
@@ -72,6 +81,8 @@ enum Step {
     ToBar(f32, f32),
     Press,
     Release,
+    /// Holds a key down for this long: one press, then repeats.
+    Hold(&'static str, f32),
 }
 
 use Step::*;
@@ -126,6 +137,46 @@ const TABS: &[Step] = &[
     Wait(0.5),
 ];
 
+const HOLD: &[Step] = &[
+    // Five tabs that can be told apart, with the first one active.
+    Wait(0.3),
+    Run(Command::NewTab),
+    Wait(0.12),
+    Run(Command::Split(Direction::Down)),
+    Wait(0.12),
+    Run(Command::NewTab),
+    Wait(0.12),
+    Run(Command::NewTab),
+    Wait(0.12),
+    Run(Command::Split(Direction::Right)),
+    Wait(0.12),
+    Run(Command::NewTab),
+    Wait(0.12),
+    Run(Command::GoToTab(0)),
+    Wait(1.0),
+    // Next tab, held: every tab in turn, round the end and on. Then back the other way.
+    Hold("cmd-shift-]", 3.0),
+    Wait(0.9),
+    Hold("cmd-shift-[", 1.6),
+    Wait(0.9),
+    // Four panes, and next pane held: the ring goes round them.
+    Run(Command::Split(Direction::Right)),
+    Wait(0.15),
+    Run(Command::Split(Direction::Down)),
+    Wait(0.15),
+    Run(Command::Focus(Direction::Left)),
+    Wait(0.15),
+    Run(Command::Split(Direction::Down)),
+    Wait(0.9),
+    Hold("cmd-]", 2.0),
+    Wait(0.7),
+    // Zoom, held: it zooms once.
+    Hold("cmd-shift-enter", 1.0),
+    Wait(0.4),
+    Hold("cmd-shift-enter", 0.1),
+    Wait(0.6),
+];
+
 /// A scene part way through, and its pointer.
 struct Play {
     steps: &'static [Step],
@@ -136,6 +187,8 @@ struct Play {
     from: (f32, f32),
     pointer: (f32, f32),
     pressed: bool,
+    /// How many key events the step that's under way has sent.
+    keys_sent: usize,
 }
 
 impl Play {
@@ -153,7 +206,7 @@ impl Play {
     ) -> Result<(), String> {
         while let Some(&step) = self.steps.get(self.next) {
             let seconds = match step {
-                Wait(seconds) | ToTab(_, seconds) | ToBar(_, seconds) => seconds,
+                Wait(seconds) | ToTab(_, seconds) | ToBar(_, seconds) | Hold(_, seconds) => seconds,
                 Run(command) => {
                     view.update(cx, |view, cx| view.run(command, cx));
                     0.0
@@ -195,6 +248,31 @@ impl Play {
                     0.0
                 }
             };
+            if let Hold(key, _) = step {
+                // The press, then a repeat for every interval the key has been down past the
+                // wait before repeating. The key events of a frame arrive before it's drawn.
+                let due = if self.elapsed < REPEAT_AFTER {
+                    1
+                } else {
+                    2 + ((self.elapsed - REPEAT_AFTER) / REPEAT_EVERY) as usize
+                };
+                if self.keys_sent == 0 {
+                    let caption = format!("holding {}", shortcut(key));
+                    view.update(cx, |view, _| view.draw_caption(Some(caption)));
+                }
+                while self.keys_sent < due {
+                    let keystroke = Keystroke::parse(key).map_err(|error| error.to_string())?;
+                    window.dispatch_event(
+                        PlatformInput::KeyDown(KeyDownEvent {
+                            keystroke,
+                            is_held: self.keys_sent > 0,
+                            prefer_character_input: false,
+                        }),
+                        cx,
+                    );
+                    self.keys_sent += 1;
+                }
+            }
             let used = dt.min(seconds - self.elapsed);
             self.elapsed += used;
             dt -= used;
@@ -255,12 +333,18 @@ impl Play {
                 workspace.active_tab().0,
                 workspace.held_tab().map(|id| id.0),
             );
+            if matches!(step, Hold(..)) {
+                view.update(cx, |view, _| view.draw_caption(None));
+            }
             self.next += 1;
             self.elapsed = 0.0;
+            self.keys_sent = 0;
             self.from = self.pointer;
         }
-        let ((x, y), pressed) = (self.pointer, self.pressed);
-        view.update(cx, |view, _| view.draw_pointer(x, y, pressed));
+        if self.steps.iter().any(|step| matches!(step, Press)) {
+            let ((x, y), pressed) = (self.pointer, self.pressed);
+            view.update(cx, |view, _| view.draw_pointer(x, y, pressed));
+        }
         Ok(())
     }
 
@@ -274,6 +358,20 @@ impl Play {
         let position = point(px(self.pointer.0), px(self.pointer.1));
         window.dispatch_event(event(position, Modifiers::default()), cx);
     }
+}
+
+/// A key binding's keys, as macOS writes shortcuts: `⌘⇧]`.
+fn shortcut(keys: &str) -> String {
+    keys.split('-')
+        .map(|key| match key {
+            "cmd" => "⌘".to_string(),
+            "shift" => "⇧".to_string(),
+            "alt" => "⌥".to_string(),
+            "ctrl" => "⌃".to_string(),
+            "enter" => "↩".to_string(),
+            key => key.to_uppercase(),
+        })
+        .collect()
 }
 
 pub fn render(scene: Scene, window: WindowHandle<WorkspaceView>, cx: &mut App) {
@@ -293,6 +391,7 @@ pub fn render(scene: Scene, window: WindowHandle<WorkspaceView>, cx: &mut App) {
             from: (520.0, 150.0),
             pointer: (520.0, 150.0),
             pressed: false,
+            keys_sent: 0,
         };
         let mut output = std::io::stdout().lock();
         let mut at_rest = 0;

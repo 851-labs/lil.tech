@@ -441,6 +441,29 @@ impl Workspace {
             .collect()
     }
 
+    /// Whether the active tab's panes are more than half way into view, with the tab bar's
+    /// highlight as far onto its pill.
+    ///
+    /// It's for a key that's held down. The springs take about half a second to show a step to
+    /// another tab, and a held key asks for 30 steps a second. Taking them all leaves the view
+    /// showing the average of where it's been asked to go, which among tabs that wrap round is
+    /// the middle one. So a key that repeats steps again only when this is true: the view then
+    /// passes every tab in turn, as fast as it can show them, and stops on the one that's active
+    /// when the key comes up. Separate presses aren't held back, however quick.
+    pub fn shows_active_tab(&self) -> bool {
+        self.pages()[self.active_index()].abs() < 0.5
+    }
+
+    /// Whether the focus ring is more than half way onto the focused pane. Like
+    /// [`shows_active_tab`](Self::shows_active_tab), for a held key that steps from pane to pane.
+    pub fn ring_is_on_focused_pane(&self) -> bool {
+        let tab = &self.tabs[self.active_index()];
+        let tiles = tab.root.tiles(self.content, Mode::Live);
+        let pane = tab.shown(&tiles, tab.focused(), self.content);
+        let [x, y, ..] = tab.ring.map(|spring| spring.value());
+        x.abs() < pane.w / 2.0 && y.abs() < pane.h / 2.0
+    }
+
     /// The tab that's being dragged.
     pub fn held_tab(&self) -> Option<TabId> {
         self.tab_drag.as_ref().map(|drag| drag.tab)
@@ -1886,5 +1909,242 @@ mod tests {
             "tabs slide past each other when the active one changes"
         );
         assert_at_rest(&workspace);
+    }
+
+    /// Holds a key down for `seconds`. It repeats `rate` times a second, starting at once, and
+    /// `press` is what each repeat does. `after_frame` sees every frame, 120 of them a second.
+    fn hold(
+        workspace: &mut Workspace,
+        rate: f32,
+        seconds: f32,
+        mut press: impl FnMut(&mut Workspace),
+        mut after_frame: impl FnMut(&Workspace),
+    ) {
+        let (mut time, mut next) = (0.0, 0.0);
+        while time < seconds {
+            while time >= next {
+                press(workspace);
+                next += 1.0 / rate;
+            }
+            workspace.tick(1.0 / 120.0);
+            time += 1.0 / 120.0;
+            after_frame(workspace);
+        }
+    }
+
+    /// Which tab the panes in view belong to, and which tab the tab bar's highlight is on, as
+    /// places along the tab bar: 0 is the first tab, and 1.5 is half way from the second to the
+    /// third.
+    fn looking_at(workspace: &Workspace) -> (f32, f32) {
+        let active = workspace.active_index();
+        let panes = workspace.slots()[active] - workspace.pages()[active];
+        let frame = workspace.frame();
+        let step = frame.tabs[1].pill.x - frame.tabs[0].pill.x;
+        (panes, (frame.indicator.x - frame.tabs[0].pill.x) / step)
+    }
+
+    /// The tab bar keys a held key gets to press again: only once the view has caught up.
+    fn held_next_tab(workspace: &mut Workspace, forward: bool) {
+        if workspace.shows_active_tab() {
+            workspace.next_tab(forward);
+        }
+    }
+
+    #[test]
+    fn a_held_key_steps_through_the_tabs_as_fast_as_they_can_be_shown() {
+        const TABS: u32 = 5;
+        for rate in [8.0, 12.0, 30.0, 60.0, 120.0] {
+            for forward in [true, false] {
+                let what = format!("{rate} repeats a second, forward: {forward}");
+                let mut workspace = workspace();
+                for _ in 1..TABS {
+                    workspace.new_tab();
+                }
+                workspace.activate_tab(TabId(1));
+                settle(&mut workspace);
+
+                // The tabs the view has shown, in turn: the active tab, each time its panes
+                // were more than half way in.
+                let mut shown = vec![1];
+                let mut last = 0.0;
+                hold(
+                    &mut workspace,
+                    rate,
+                    4.0,
+                    |workspace| held_next_tab(workspace, forward),
+                    |workspace| {
+                        // The highlight is on the tab whose panes are in view.
+                        let (panes, highlight) = looking_at(workspace);
+                        assert!(
+                            (panes - highlight).abs() < 0.02,
+                            "{what}: the panes are tab {panes}'s, and the highlight is on {highlight}"
+                        );
+                        let active = workspace.active_tab().0;
+                        if workspace.shows_active_tab() && shown.last() != Some(&active) {
+                            shown.push(active);
+                        }
+                        // In tabs a second. The way the key goes, it's a glide of under twice
+                        // one switch's top speed. The other way is the wrap, from one end of
+                        // the row to the other: as fast as going there in one go, and no faster.
+                        let speed = (panes - last) * 120.0 * if forward { 1.0 } else { -1.0 };
+                        last = panes;
+                        assert!(speed < 10.0, "{what}: gliding at {speed} tabs a second");
+                        assert!(
+                            speed > -6.0 * (TABS - 1) as f32,
+                            "{what}: wrapping at {speed}"
+                        );
+                    },
+                );
+                // It showed every tab in turn, round and round, and kept moving on.
+                for pair in shown.windows(2) {
+                    let next = if forward {
+                        pair[0] % TABS + 1
+                    } else {
+                        (pair[0] + TABS - 2) % TABS + 1
+                    };
+                    assert_eq!(pair[1], next, "{what}: it showed {shown:?}");
+                }
+                assert!(
+                    shown.len() > 2 * TABS as usize,
+                    "{what}: it showed {shown:?}"
+                );
+
+                // Let go, it comes to rest on the tab that was active then.
+                let active = workspace.active_tab();
+                settle(&mut workspace);
+                assert_eq!(workspace.active_tab(), active);
+                let place = workspace
+                    .tab_ids()
+                    .iter()
+                    .position(|id| *id == active)
+                    .unwrap() as f32;
+                assert_eq!(looking_at(&workspace), (place, place), "{what}");
+                assert_at_rest(&workspace);
+            }
+        }
+    }
+
+    #[test]
+    fn a_held_key_steps_through_the_panes_as_fast_as_the_ring_gets_there() {
+        for rate in [12.0, 30.0, 120.0] {
+            for forward in [true, false] {
+                // Four panes in a grid.
+                let mut workspace = workspace();
+                workspace.split(Direction::Right);
+                workspace.split(Direction::Down);
+                workspace.focus(Direction::Left);
+                workspace.split(Direction::Down);
+                settle(&mut workspace);
+                let panes = workspace.pane_ids();
+
+                let mut ringed = vec![workspace.focused_pane()];
+                hold(
+                    &mut workspace,
+                    rate,
+                    3.0,
+                    |workspace| {
+                        if workspace.ring_is_on_focused_pane() {
+                            workspace.focus_next(forward);
+                        }
+                    },
+                    |workspace| {
+                        let focused = workspace.focused_pane();
+                        if workspace.ring_is_on_focused_pane() && ringed.last() != Some(&focused) {
+                            ringed.push(focused);
+                        }
+                    },
+                );
+                // The ring got to every pane in turn.
+                for pair in ringed.windows(2) {
+                    let at = panes.iter().position(|id| *id == pair[0]).unwrap();
+                    let next = if forward { (at + 1) % 4 } else { (at + 3) % 4 };
+                    assert_eq!(
+                        pair[1], panes[next],
+                        "{rate} repeats a second: it ringed {ringed:?}"
+                    );
+                }
+                assert!(
+                    ringed.len() > 8,
+                    "{rate} repeats a second: it ringed {ringed:?}"
+                );
+
+                settle(&mut workspace);
+                assert_eq!(rings_off_their_panes(&workspace)[&1], [0.0; 4]);
+                assert_at_rest(&workspace);
+            }
+        }
+    }
+
+    #[test]
+    fn held_keys_that_run_into_an_end_take_every_repeat() {
+        for rate in [30.0, 120.0] {
+            // Going to a tab over and over is going there once.
+            let mut once = three_tabs();
+            let mut held = three_tabs();
+            once.go_to_tab(0);
+            hold(&mut once, rate, 1.0, |_| {}, |_| {});
+            let mut frames = Vec::new();
+            hold(
+                &mut held,
+                rate,
+                1.0,
+                |held| held.go_to_tab(0),
+                |held| frames.push(drawn(held)),
+            );
+            assert_eq!(drawn(&once), drawn(&held));
+            assert!(!held.tick(0.0), "nothing is left moving");
+
+            // Moving a tab along the bar stops at the end of it, and only ever goes that way.
+            let mut bar = three_tabs();
+            bar.activate_tab(TabId(1));
+            settle(&mut bar);
+            let mut last = pill(&bar, 1).x;
+            hold(
+                &mut bar,
+                rate,
+                1.0,
+                |bar| bar.move_tab(true),
+                |bar| {
+                    let x = pill(bar, 1).x;
+                    // A spring that isn't quite critically damped comes back a little.
+                    assert!(x > last - 2.0, "the tab went back from {last} to {x}");
+                    last = x;
+                    assert_eq!(tabs_in_view(bar), [TabId(1)]);
+                },
+            );
+            settle(&mut bar);
+            assert_eq!(order(&bar), [2, 3, 1]);
+            assert_at_rest(&bar);
+
+            // Resizing stops at the smallest a pane gets, and only ever goes that way.
+            let mut split = workspace();
+            split.split(Direction::Right);
+            settle(&mut split);
+            let width = |workspace: &Workspace| {
+                let frame = workspace.frame();
+                let panes = &frame.tabs[0].content.as_ref().unwrap().panes;
+                panes
+                    .iter()
+                    .find(|pane| pane.id == PaneId(1))
+                    .unwrap()
+                    .rect
+                    .w
+            };
+            let mut last = width(&split);
+            hold(
+                &mut split,
+                rate,
+                1.5,
+                |workspace| workspace.resize(Direction::Left, 48.0),
+                |workspace| {
+                    let now = width(workspace);
+                    assert!(now < last + 2.0, "the pane grew back from {last} to {now}");
+                    last = now;
+                },
+            );
+            settle(&mut split);
+            assert_eq!(width(&split), split.config().min_pane - 8.0);
+            assert_at_rest(&split);
+        }
     }
 }
