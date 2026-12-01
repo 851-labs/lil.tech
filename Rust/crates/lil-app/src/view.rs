@@ -22,8 +22,6 @@ const TITLE_BAR: f32 = 44.0;
 const TABS_LEFT: f32 = 84.0;
 /// The room kept at the tab bar's right for the slow motion badge.
 const TABS_RIGHT: f32 = 150.0;
-/// The height of the band over the panes' bottom edge where the commands that just ran show.
-const ECHO_BAND: f32 = 44.0;
 /// The room around the panes, on top of half the gap between them.
 const MARGIN: f32 = 6.0;
 /// How fast time runs in slow motion.
@@ -40,16 +38,6 @@ struct Drag {
     axis: Axis,
     /// From the divider's centre to where the pointer took hold of it.
     grab: f32,
-}
-
-/// A command that just ran, shown over the bottom of the panes for a moment.
-struct Echo {
-    shortcut: Option<String>,
-    label: String,
-    age: f32,
-    /// How many places it is from the newest: 0 for the newest itself.
-    place: Spring,
-    opacity: Spring,
 }
 
 /// The scripted demo, part way through.
@@ -69,7 +57,6 @@ pub struct WorkspaceView {
     /// 1 in slow motion. Time itself eases into it and out of it.
     slowness: Spring,
     drag: Option<Drag>,
-    echoes: Vec<Echo>,
     demo: Option<Demo>,
     /// The time every frame advances by, when it isn't the time since the last one: see
     /// `offscreen.rs`.
@@ -88,7 +75,6 @@ impl WorkspaceView {
             slow_motion: false,
             slowness: Spring::at(0.0),
             drag: None,
-            echoes: Vec::new(),
             demo: None,
             fixed_step: None,
         };
@@ -131,7 +117,6 @@ impl WorkspaceView {
             }
             Command::PlayDemo => self.play_demo(0.0),
         }
-        self.echo(command);
     }
 
     // The scripted demo
@@ -168,40 +153,6 @@ impl WorkspaceView {
         }
         // A demo that's waiting for its next step still needs frames to count the time.
         true
-    }
-
-    // The commands that just ran
-
-    /// Shows a command over the bottom of the panes. The ones before it move along to make room.
-    fn echo(&mut self, command: Command) {
-        for echo in &mut self.echoes {
-            echo.place.set_target(echo.place.target() + 1.0);
-        }
-        self.echoes.push(Echo {
-            shortcut: command.shortcut(),
-            label: command.label(),
-            age: 0.0,
-            place: Spring::from_to(-0.7, 0.0),
-            opacity: Spring::from_to(0.0, 1.0),
-        });
-    }
-
-    fn step_echoes(&mut self, dt: f32) -> bool {
-        const PLACES: f32 = 3.0;
-        const SECONDS: f32 = 1.8;
-        let params = SpringParams::new(0.3, 0.15);
-        for echo in &mut self.echoes {
-            echo.age += dt;
-            if echo.age > SECONDS || echo.place.target() >= PLACES {
-                echo.opacity.set_target(0.0);
-            }
-            echo.place.step(dt, params, 1e-3);
-            echo.opacity.step(dt, params, 1e-3);
-        }
-        self.echoes
-            .retain(|echo| !(echo.opacity.target() == 0.0 && echo.opacity.is_settled()));
-        // An echo at rest is still waiting to fade, so frames keep coming until they're gone.
-        !self.echoes.is_empty()
     }
 
     // Dragging a divider
@@ -245,7 +196,6 @@ impl WorkspaceView {
         });
         let dt = self.fixed_step.unwrap_or(since_last);
         let mut moving = self.slowness.step(dt, SpringParams::new(0.5, 0.0), 1e-3);
-        moving |= self.step_echoes(dt);
         let scale = 1.0 + (SLOW - 1.0) * self.slowness.value().clamp(0.0, 1.0);
         moving |= self.step_demo(dt * scale);
         // With Reduce Motion on, every spring lands at once.
@@ -377,44 +327,6 @@ impl WorkspaceView {
                 cx.listener(move |view, event, _, cx| view.grab_divider(&frame, event, cx)),
             )
     }
-
-    /// A command that just ran, over the bottom of the panes. The newest is right of the middle, and the
-    /// ones before it are to its left, so they read in the order they ran.
-    fn echo_pill(&self, echo: &Echo, width: f32, height: f32) -> Div {
-        // Wide enough for the longest: "⌘⌃⇧← move to left edge".
-        const PLACE: f32 = 236.0;
-        div()
-            .absolute()
-            .left(px(width / 2.0 + PLACE * (0.5 - echo.place.value())))
-            .w(px(PLACE))
-            .top(px(height - ECHO_BAND - MARGIN))
-            .h(px(ECHO_BAND - 4.0))
-            .opacity(echo.opacity.value().clamp(0.0, 1.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                div()
-                    .h(px(30.))
-                    .px(px(12.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .rounded(px(9.))
-                    .bg(rgb(theme::HUD))
-                    .border_1()
-                    .border_color(rgb(theme::BORDER))
-                    .whitespace_nowrap()
-                    .text_size(px(14.))
-                    .children(echo.shortcut.clone().map(|shortcut| {
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::ACCENT))
-                            .child(shortcut)
-                    }))
-                    .child(div().text_color(rgb(theme::TEXT)).child(echo.label.clone())),
-            )
-    }
 }
 
 #[cfg(feature = "offscreen")]
@@ -520,12 +432,6 @@ impl Render for WorkspaceView {
             );
         }
 
-        let echoes: Vec<Div> = self
-            .echoes
-            .iter()
-            .map(|echo| self.echo_pill(echo, width, height))
-            .collect();
-
         let root = div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
@@ -551,7 +457,6 @@ impl Render for WorkspaceView {
             .children(panes)
             .children(rings)
             .children(dividers)
-            .children(echoes)
     }
 }
 

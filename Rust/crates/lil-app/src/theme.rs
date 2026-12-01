@@ -11,7 +11,6 @@ pub const MUTED: u32 = 0x8b8b9c;
 pub const ACCENT: u32 = 0x8fa2ff;
 pub const TAB_ACTIVE: u32 = 0x262631;
 pub const TAB_HOVER: u32 = 0x1a1a22;
-pub const HUD: u32 = 0x2a2a37;
 
 /// `a` at 0, `b` at 1.
 pub fn mix(a: u32, b: u32, t: f32) -> Rgba {

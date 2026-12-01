@@ -37,66 +37,11 @@ pub enum Command {
     PlayDemo,
 }
 
-impl Command {
-    /// What the command does, in a couple of words.
-    pub fn label(self) -> String {
-        let direction = |direction: Direction| format!("{direction:?}").to_lowercase();
-        match self {
-            Command::Split(to) => format!("split {}", direction(to)),
-            Command::ClosePane => "close pane".into(),
-            Command::Focus(to) => format!("focus {}", direction(to)),
-            Command::FocusNext { forward: true } => "focus next".into(),
-            Command::FocusNext { forward: false } => "focus previous".into(),
-            Command::Resize(to) => format!("resize {}", direction(to)),
-            Command::Swap(to) => format!("swap {}", direction(to)),
-            Command::MoveToEdge(to) => format!("move to {} edge", direction(to)),
-            Command::ToggleZoom => "zoom".into(),
-            Command::NewTab => "new tab".into(),
-            Command::CloseTab => "close tab".into(),
-            Command::NextTab { forward: true } => "next tab".into(),
-            Command::NextTab { forward: false } => "previous tab".into(),
-            Command::GoToTab(index) => format!("tab {}", index + 1),
-            Command::MoveTab { forward: true } => "move tab right".into(),
-            Command::MoveTab { forward: false } => "move tab left".into(),
-            Command::ToggleSlowMotion => "slow motion".into(),
-            Command::PlayDemo => "play demo".into(),
-        }
-    }
-
-    /// The command's first key binding, as macOS writes shortcuts: `⌘⇧D`.
-    pub fn shortcut(self) -> Option<String> {
-        let (_, keys) = BINDINGS.iter().find(|(command, _)| *command == self)?;
-        Some(
-            keys[0]
-                .split('-')
-                .map(|key| match key {
-                    "cmd" => "⌘".to_string(),
-                    "shift" => "⇧".to_string(),
-                    "alt" => "⌥".to_string(),
-                    "ctrl" => "⌃".to_string(),
-                    "left" => "←".to_string(),
-                    "right" => "→".to_string(),
-                    "up" => "↑".to_string(),
-                    "down" => "↓".to_string(),
-                    "enter" => "↩".to_string(),
-                    "tab" => "⇥".to_string(),
-                    "{" => "⇧[".to_string(),
-                    "}" => "⇧]".to_string(),
-                    key => key.to_uppercase(),
-                })
-                .collect(),
-        )
-    }
-}
-
 /// Declares a GPUI action per command, with its keys. From one table come the actions, the key
-/// bindings, the listeners that turn an action into its command, and the keys shown beside a command that just ran.
+/// bindings, and the listeners that turn an action into its command.
 macro_rules! commands {
     ($($action:ident [$($keys:literal),+] => $command:expr,)*) => {
         actions!(lil, [$($action),*]);
-
-        /// Every command with its keys. The first key is the one shown when the command runs.
-        pub const BINDINGS: &[(Command, &[&str])] = &[$(($command, &[$($keys),+])),*];
 
         pub fn key_bindings() -> Vec<KeyBinding> {
             vec![$($(KeyBinding::new($keys, $action, Some(KEY_CONTEXT))),+),*]
