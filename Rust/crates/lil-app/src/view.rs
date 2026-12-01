@@ -22,8 +22,8 @@ const TITLE_BAR: f32 = 44.0;
 const TABS_LEFT: f32 = 84.0;
 /// The room kept at the tab bar's right for the slow motion badge.
 const TABS_RIGHT: f32 = 150.0;
-/// The height of the strip at the bottom: key hints, and the commands that just ran.
-const STRIP: f32 = 44.0;
+/// The height of the band over the panes' bottom edge where the commands that just ran show.
+const ECHO_BAND: f32 = 44.0;
 /// The room around the panes, on top of half the gap between them.
 const MARGIN: f32 = 6.0;
 /// How fast time runs in slow motion.
@@ -42,7 +42,7 @@ struct Drag {
     grab: f32,
 }
 
-/// A command that just ran, shown in the bottom strip for a moment.
+/// A command that just ran, shown over the bottom of the panes for a moment.
 struct Echo {
     shortcut: Option<String>,
     label: String,
@@ -172,7 +172,7 @@ impl WorkspaceView {
 
     // The commands that just ran
 
-    /// Shows a command in the bottom strip. The ones before it move along to make room.
+    /// Shows a command over the bottom of the panes. The ones before it move along to make room.
     fn echo(&mut self, command: Command) {
         for echo in &mut self.echoes {
             echo.place.set_target(echo.place.target() + 1.0);
@@ -378,7 +378,7 @@ impl WorkspaceView {
             )
     }
 
-    /// A command that just ran, in the bottom strip. The newest is right of the middle, and the
+    /// A command that just ran, over the bottom of the panes. The newest is right of the middle, and the
     /// ones before it are to its left, so they read in the order they ran.
     fn echo_pill(&self, echo: &Echo, width: f32, height: f32) -> Div {
         // Wide enough for the longest: "⌘⌃⇧← move to left edge".
@@ -387,8 +387,8 @@ impl WorkspaceView {
             .absolute()
             .left(px(width / 2.0 + PLACE * (0.5 - echo.place.value())))
             .w(px(PLACE))
-            .top(px(height - STRIP))
-            .h(px(STRIP - 4.0))
+            .top(px(height - ECHO_BAND - MARGIN))
+            .h(px(ECHO_BAND - 4.0))
             .opacity(echo.opacity.value().clamp(0.0, 1.0))
             .flex()
             .items_center()
@@ -445,7 +445,7 @@ impl Render for WorkspaceView {
                 MARGIN,
                 TITLE_BAR - 2.0,
                 (width - 2.0 * MARGIN).max(0.0),
-                (height - TITLE_BAR - STRIP).max(0.0),
+                (height - (TITLE_BAR - 2.0) - MARGIN).max(0.0),
             ),
         );
         self.advance(window, cx);
@@ -520,45 +520,6 @@ impl Render for WorkspaceView {
             );
         }
 
-        let hints = [
-            Command::Split(lil_layout::Direction::Right),
-            Command::Split(lil_layout::Direction::Down),
-            Command::ClosePane,
-            Command::NewTab,
-            Command::NextTab { forward: true },
-            Command::ToggleSlowMotion,
-            Command::PlayDemo,
-        ]
-        .map(|command| {
-            format!(
-                "{} {}",
-                command.shortcut().unwrap_or_default(),
-                command.label()
-            )
-        })
-        .join("   ·   ");
-        let hints = div()
-            .absolute()
-            .bottom(px(2.))
-            .left_0()
-            .w_full()
-            .h(px(STRIP))
-            // The hints give way to the commands that just ran.
-            .opacity(
-                1.0 - self
-                    .echoes
-                    .iter()
-                    .map(|echo| echo.opacity.value().clamp(0.0, 1.0))
-                    .fold(0.0, f32::max),
-            )
-            .flex()
-            .items_center()
-            .justify_center()
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .text_size(px(11.))
-            .text_color(rgb(theme::MUTED))
-            .child(hints);
         let echoes: Vec<Div> = self
             .echoes
             .iter()
@@ -590,7 +551,6 @@ impl Render for WorkspaceView {
             .children(panes)
             .children(rings)
             .children(dividers)
-            .child(hints)
             .children(echoes)
     }
 }

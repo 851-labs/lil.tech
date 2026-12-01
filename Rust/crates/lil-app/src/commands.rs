@@ -90,12 +90,12 @@ impl Command {
 }
 
 /// Declares a GPUI action per command, with its keys. From one table come the actions, the key
-/// bindings, the listeners that turn an action into its command, and what the hints show.
+/// bindings, the listeners that turn an action into its command, and the keys shown beside a command that just ran.
 macro_rules! commands {
     ($($action:ident [$($keys:literal),+] => $command:expr,)*) => {
         actions!(lil, [$($action),*]);
 
-        /// Every command with its keys. The first key is the one shown in hints.
+        /// Every command with its keys. The first key is the one shown when the command runs.
         pub const BINDINGS: &[(Command, &[&str])] = &[$(($command, &[$($keys),+])),*];
 
         pub fn key_bindings() -> Vec<KeyBinding> {
