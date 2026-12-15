@@ -2,7 +2,7 @@
 
 # Crates and modules
 
-We have four crates. The app opens a window. The other three handle input, layout and motion. You can run all three in a test without a display.
+The session, layout and springs all run without a window. Layout and the drawing commands share one rectangle type, so the renderer can draw another app without taking a dependency on the multiplexer.
 
 I’d use **modules** to separate code that changes for different reasons. I’d make a **crate** when another program needs to use that code on its own, or when we want Cargo to enforce which dependencies it can use.
 
@@ -61,9 +61,10 @@ Rust/crates/
 ├── lil-layout/
 │   └── src/
 │       ├── lib.rs          Export the types callers need
-│       ├── geometry.rs     Rectangles in points, axes and directions
 │       ├── tree.rs         Split weights, pane sizes and removal
 │       └── workspace.rs    Tabs, focus, pane operations and frame geometry
+├── lil-geometry/          Rectangles in points, intersections, axes and directions
+├── lil-scene/             Ordered shapes, text and nested clips for one frame
 └── lil-motion/
     └── src/
         └── lib.rs          Spring state, solver, retargeting and when to stop

@@ -9,8 +9,10 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+lil-geometry = { path = "crates/lil-geometry" }
 lil-layout = { path = "crates/lil-layout" }
 lil-motion = { path = "crates/lil-motion" }
+lil-scene = { path = "crates/lil-scene" }
 lil-session = { path = "crates/lil-session" }
 
 # GPUI isn't released to crates.io any more (0.2.2 there is from October 2025), so it comes from

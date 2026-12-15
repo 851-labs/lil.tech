@@ -23,7 +23,7 @@
 use lil_motion::{Spring, SpringParams};
 
 use crate::Step;
-use crate::geometry::{Axis, Direction, Rect};
+use crate::{Axis, Direction, Rect};
 
 /// How close to its target a 0-to-1 spring has to be to rest. It gets multiplied by a length in
 /// points, so this is far below a pixel.

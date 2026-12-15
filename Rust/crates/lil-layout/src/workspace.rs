@@ -20,10 +20,10 @@
 use lil_motion::{Spring, SpringParams};
 
 use crate::Step;
-use crate::geometry::{Axis, Direction, Rect};
 use crate::tree::{
     DividerId, Ids, Mode, Node, POINT_PRECISION, Pane, PaneId, Tile, UNIT_PRECISION,
 };
+use crate::{Axis, Direction, Rect};
 
 /// Identifies one tab within a workspace, even when the tab changes position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -159,7 +159,7 @@ pub struct PaneFrame {
     pub zoom: f32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DividerFrame {
     pub id: DividerId,
     /// The axis of the split it's in: a horizontal split's divider is dragged sideways.

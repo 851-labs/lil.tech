@@ -1,3 +1,7 @@
+//! Window geometry shared by layout, hit testing and drawing.
+
+#![forbid(unsafe_code)]
+
 /// A rectangle in window points: `x` grows to the right and `y` grows downwards.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
@@ -18,6 +22,26 @@ impl Rect {
 
     pub fn bottom(&self) -> f32 {
         self.y + self.h
+    }
+
+    /// A shared edge belongs to the rectangle on the right or below.
+    pub fn contains(self, x: f32, y: f32) -> bool {
+        self.x <= x && x < self.right() && self.y <= y && y < self.bottom()
+    }
+
+    /// Edges that only touch have no area to draw.
+    pub fn intersection(self, other: Self) -> Option<Self> {
+        let valid = |r: Self| {
+            r.x.is_finite() && r.y.is_finite() && r.right().is_finite() && r.bottom().is_finite()
+        };
+        if !valid(self) || !valid(other) {
+            return None;
+        }
+        let x = self.x.max(other.x);
+        let y = self.y.max(other.y);
+        let w = self.right().min(other.right()) - x;
+        let h = self.bottom().min(other.bottom()) - y;
+        (w > 0.0 && h > 0.0).then(|| Self::new(x, y, w, h))
     }
 
     /// Shrinks every side by `by`, down to nothing around the centre.
@@ -47,7 +71,7 @@ impl Rect {
         )
     }
 
-    pub(crate) fn components(&self) -> [f32; 4] {
+    pub fn components(&self) -> [f32; 4] {
         [self.x, self.y, self.w, self.h]
     }
 
@@ -68,7 +92,7 @@ impl Rect {
     }
 }
 
-/// The line a split's panes are laid out along.
+/// The axis along which rectangles are laid out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
     /// Side by side.
@@ -103,5 +127,31 @@ impl Direction {
     /// Right and down: the way positions grow.
     pub fn is_forward(self) -> bool {
         matches!(self, Direction::Right | Direction::Down)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Rect;
+
+    #[test]
+    fn a_shared_edge_has_one_owner_and_no_area() {
+        let left = Rect::new(-4., 0., 7.5, 5.);
+        let right = Rect::new(3.5, 0., 8., 5.);
+        assert!(!left.contains(3.5, 0.));
+        assert!(right.contains(3.5, 0.));
+        assert!(!right.contains(3.5, 5.));
+        assert_eq!(left.intersection(right), None);
+    }
+
+    #[test]
+    fn clip_fractional_coordinates_before_rounding_to_pixels() {
+        let a = Rect::new(-5., -1., 5.5, 8.);
+        let b = Rect::new(0., 0., 8., 9.);
+        assert_eq!(a.intersection(b), Some(Rect::new(0., 0., 0.5, 7.)));
+        assert_eq!(a.intersection(b), b.intersection(a));
+        for w in [f32::NAN, f32::INFINITY, -1., 0.] {
+            assert_eq!(a.intersection(Rect { w, ..b }), None);
+        }
     }
 }

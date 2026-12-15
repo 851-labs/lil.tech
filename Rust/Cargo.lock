@@ -2661,15 +2661,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "lil-geometry"
+version = "0.0.0"
+
+[[package]]
 name = "lil-layout"
 version = "0.0.0"
 dependencies = [
+ "lil-geometry",
  "lil-motion",
 ]
 
 [[package]]
 name = "lil-motion"
 version = "0.0.0"
+
+[[package]]
+name = "lil-scene"
+version = "0.0.0"
+dependencies = [
+ "lil-geometry",
+]
 
 [[package]]
 name = "lil-session"
