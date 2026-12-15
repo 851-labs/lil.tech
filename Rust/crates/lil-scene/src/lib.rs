@@ -1,7 +1,19 @@
 //! One frame of drawing commands in window points, in back-to-front order.
 //!
-//! Each command keeps its original bounds and a separate clip. A label stays centred
-//! in its pane even while only part of the pane is on screen.
+//! Each command keeps its original bounds and a separate clip. A label stays
+//! centered in a button even if half of the button has scrolled out of view.
+//!
+//! ```
+//! use lil_scene::{Color, Command, Rect, Scene};
+//!
+//! let mut scene = Scene::new(Rect::new(0.0, 0.0, 320.0, 180.0));
+//! let button = Rect::new(-40.0, 8.0, 80.0, 28.0);
+//! scene.rect(button, Color::rgb(0x3366cc));
+//!
+//! let [Command::Quad(quad)] = scene.commands() else { panic!() };
+//! assert_eq!(quad.bounds, button);
+//! assert_eq!(quad.clip, Rect::new(0.0, 8.0, 40.0, 28.0));
+//! ```
 
 #![forbid(unsafe_code)]
 

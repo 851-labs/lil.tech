@@ -1,5 +1,20 @@
-//! One workspace and its input timeline. The caller supplies time, so the same
-//! sequence can run in a window or in a test without a display.
+//! Input and commands for one lil desktop workspace.
+//!
+//! The desktop uses [`Session`] to decide which pane receives input, how
+//! held shortcuts repeat and when a tab press becomes a drag. The caller
+//! supplies the time so a window and a headless test can replay the same events.
+//!
+//! ```
+//! use lil_session::{Action, Session};
+//! use std::time::Duration;
+//!
+//! let mut desktop = Session::default();
+//! let first = desktop.selection().active_tab;
+//! desktop.dispatch(Duration::ZERO, Action::NewTab);
+//! assert_ne!(desktop.selection().active_tab, first);
+//! desktop.select_tab(Duration::from_millis(65), first).unwrap();
+//! assert_eq!(desktop.selection().active_tab, first);
+//! ```
 
 #![forbid(unsafe_code)]
 

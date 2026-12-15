@@ -1,4 +1,16 @@
 //! Window geometry shared by layout, hit testing and drawing.
+//!
+//! When two buttons touch, which one gets a click on the shared edge?
+//! [`Rect::contains`] includes the top and left edges of each rectangle.
+//!
+//! ```
+//! use lil_geometry::Rect;
+//!
+//! let left = Rect::new(0.0, 0.0, 80.0, 28.0);
+//! let right = left.translated(80.0, 0.0);
+//! assert!(!left.contains(80.0, 14.0));
+//! assert!(right.contains(80.0, 14.0));
+//! ```
 
 #![forbid(unsafe_code)]
 

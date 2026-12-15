@@ -1,12 +1,25 @@
-//! Springs that can be given a new target while they move.
+//! Springs that can change direction while they move.
 //!
-//! A [`Spring`] is a value, its velocity and the target it's heading for. Changing the target
-//! leaves the value and the velocity alone, so motion carries on from wherever it is: nothing
-//! snaps, and nothing restarts. That's the whole trick behind interruptible animation.
+//! Suppose you close a sidebar 65 ms after opening it. [`Spring::set_target`]
+//! changes where it will end up. Its width and velocity stay the same at that
+//! instant, so it can keep opening briefly while it slows down.
 //!
-//! Stepping uses the closed-form solution of the damped spring, not numeric integration, so a
-//! step is exact for any time step: a slow frame can't make a spring unstable, and one step of
-//! `a + b` seconds lands where a step of `a` then a step of `b` does.
+//! ```
+//! use lil_motion::{Spring, SpringParams};
+//!
+//! let mut width = Spring::from_to(0.0, 240.0);
+//! let params = SpringParams::new(0.5, 0.0);
+//! width.step(0.065, params, 0.01);
+//! let before = (width.value(), width.velocity());
+//! assert!(before.1 > 0.0);
+//!
+//! width.set_target(0.0);
+//! assert_eq!((width.value(), width.velocity()), before);
+//! ```
+//!
+//! [`Spring::step`] evaluates the damped spring equation for the elapsed
+//! time in seconds. It returns whether to request another frame. You can
+//! pass a long interval in one call after a missed frame.
 
 /// How a spring feels: how fast it is, and how much it bounces.
 #[derive(Clone, Copy, Debug, PartialEq)]
