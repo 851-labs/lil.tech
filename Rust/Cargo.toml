@@ -10,6 +10,7 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+lil-actions = { path = "engine/lil-actions" }
 lil-arrange = { path = "engine/lil-arrange" }
 lil-geometry = { path = "engine/lil-geometry" }
 lil-input = { path = "engine/lil-input" }
