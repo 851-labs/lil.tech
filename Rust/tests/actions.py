@@ -174,7 +174,7 @@ def main(calculator, settings, files, notes, playground, ui_playground):
         ("menus", "case=1"), ("case 3", "case=3"), ("case Basic actions", "case=1"),
         ("case Nested submenus", "case=9"), ("case 0", None), ("status", "case=9"),
         ("case", None), ("case no such example", None), ("status", "case=9"),
-        ("find", "matches=13"), ("filter Repeated labels", "case=13"),
+        ("find", "matches=13"), ("filter Mixed checkmark", "case=6"),
         ("filter", None), ("status", "matches=1"), ("clear-filter", "matches=13"),
         ("filter no such example", "case=0"), ("clear-filter", "case=1"),
         ("fields", "modified=false"), ("type " + secret, "modified=true"),
