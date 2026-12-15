@@ -92,6 +92,7 @@ static NSString *const source = MSL(
 @property(nonatomic, strong) id<MTLCommandQueue> queue;
 @property(nonatomic, strong) id<MTLRenderPipelineState> pipeline;
 @property(nonatomic, strong) id<MTLTexture> emptyAtlas;
+@property(nonatomic, strong) id<MTLTexture> atlas;
 @property(nonatomic, strong) id<MTLTexture> offscreen;
 @end
 @implementation LilMetalRenderer
@@ -208,11 +209,17 @@ int lil_metal_draw(void *handle, void *raw_drawable, uint32_t width, uint32_t he
                                            options:MTLResourceStorageModeShared];
             if (!instances) return fail(error, capacity, @"Could not allocate the Metal quad buffer");
             if (atlas) {
+                // A previous command can still be reading the last version.
                 mask = texture(device, MTLPixelFormatR8Unorm, atlas_width, atlas_height,
                                MTLTextureUsageShaderRead);
                 if (!mask) return fail(error, capacity, @"Could not allocate the Metal text atlas");
                 [mask replaceRegion:MTLRegionMake2D(0, 0, atlas_width, atlas_height) mipmapLevel:0
                           withBytes:atlas bytesPerRow:atlas_width];
+                renderer.atlas = mask;
+            } else if (atlas_height) {
+                mask = renderer.atlas;
+                if (mask.width != atlas_width || mask.height != atlas_height)
+                    return fail(error, capacity, @"No matching label atlas on GPU");
             }
         }
 

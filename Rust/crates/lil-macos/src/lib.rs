@@ -2,6 +2,8 @@
 
 #![cfg(target_os = "macos")]
 
+mod atlas;
 mod metal;
+mod text;
 
 pub use metal::{Image, Renderer};

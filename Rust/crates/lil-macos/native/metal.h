@@ -20,7 +20,8 @@ void *lil_metal_create(void *device, char *error, size_t error_capacity);
 void lil_metal_destroy(void *renderer);
 
 // Draw in array order over transparent black. All inputs are borrowed for
-// this call. The atlas is tightly packed, top row first, or NULL if unused.
+// this call. The atlas is tightly packed, top row first. Pass height zero if
+// unused, or a NULL pointer with the previous size to reuse its GPU copy.
 // For a BGRA8Unorm id<CAMetalDrawable>, submit and present asynchronously.
 // For NULL, wait and write width_px * height_px * 4 premultiplied BGRA bytes.
 // Return 1 on success, 0 with a NUL-terminated error message on failure.

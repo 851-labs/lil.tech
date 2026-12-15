@@ -3,6 +3,8 @@ use std::ptr::{self, NonNull};
 
 use lil_scene::{Color, Command, Quad, Rect, Scene};
 
+use crate::atlas::Atlas;
+
 /// A tightly packed, premultiplied BGRA8 frame with the first row at the top.
 pub struct Image {
     pub width: u32,
@@ -14,6 +16,7 @@ pub struct Image {
 pub struct Renderer {
     handle: NonNull<c_void>,
     quads: Vec<Instance>,
+    atlas: Atlas,
 }
 
 /// One instance of a rectangle in native/metal.h. Clip and bounds are in points.
@@ -79,6 +82,7 @@ impl Renderer {
         Ok(Self {
             handle: NonNull::new(raw).ok_or_else(|| message(&error))?,
             quads: Vec::new(),
+            atlas: Atlas::default(),
         })
     }
 
@@ -86,17 +90,29 @@ impl Renderer {
     pub fn offscreen(&mut self, scene: &Scene, scale: f32) -> Result<Image, String> {
         let (width, height) = dimensions(scene.viewport(), scale)?;
         let mut pixels = vec![0; width as usize * height as usize * 4];
+        let viewport = scene.viewport();
+        self.atlas.begin_frame(scale);
         self.quads.clear();
         for command in scene.commands() {
             match command {
-                Command::Quad(q) => self.quads.push(Instance::quad(q, scene.viewport())),
-                Command::Text(_) => {
-                    return Err("this backend needs Core Text to draw labels".into());
+                Command::Quad(q) => self.quads.push(Instance::quad(q, viewport)),
+                Command::Text(text) => {
+                    if let Some((bounds, mask)) = self.atlas.place(text, viewport)? {
+                        self.quads.push(Instance {
+                            bounds: bounds.components(),
+                            clip: text.clip.translated(-viewport.x, -viewport.y).components(),
+                            fill: rgba(text.color),
+                            stroke: [0.; 4],
+                            shape: [0.; 4],
+                            mask: mask.components(),
+                        });
+                    }
                 }
             }
         }
+        let (atlas, stride, rows) = self.atlas.upload();
         let mut error = [0; 1024];
-        // SAFETY: The backend copies the instances before returning. A null
+        // SAFETY: The backend copies instances and mask pixels before returning. A null
         // drawable requests a synchronous read of exactly width * height * 4 bytes.
         let ok = unsafe {
             lil_metal_draw(
@@ -107,9 +123,9 @@ impl Renderer {
                 scale,
                 self.quads.as_ptr(),
                 self.quads.len(),
-                ptr::null(),
-                0,
-                0,
+                atlas.map_or(ptr::null(), |pixels| pixels.as_ptr()),
+                stride,
+                rows,
                 pixels.as_mut_ptr(),
                 error.as_mut_ptr(),
                 error.len(),
@@ -118,6 +134,7 @@ impl Renderer {
         if ok == 0 {
             return Err(message(&error));
         }
+        self.atlas.uploaded();
         Ok(Image {
             width,
             height,
@@ -182,6 +199,53 @@ mod tests {
                 .offscreen(&Scene::new(viewport), factor as f32)
                 .unwrap();
             assert!(clear.pixels.iter().all(|&v| v == 0));
+        }
+    }
+
+    #[test]
+    fn text_stays_aligned_when_reused_clipped_and_scaled() {
+        use lil_scene::Align;
+        let mut renderer = Renderer::new().unwrap();
+        let view = Rect::new(10., 4., 120., 32.);
+        let make = |bounds: Rect, color, align| {
+            let mut scene = Scene::new(view);
+            scene.with_clip(bounds, |scene| {
+                scene.text(view, "Hello", 18., color, false, align)
+            });
+            scene
+        };
+        for scale in [1., 2., 1.] {
+            let centered = make(view, Color::rgb(0xffffff), Align::Center);
+            let first = renderer.offscreen(&centered, scale).unwrap();
+            assert!(first.pixels.as_chunks::<4>().0.iter().any(|p| p[3] > 150));
+            assert_eq!(
+                first.pixels,
+                renderer.offscreen(&centered, scale).unwrap().pixels
+            );
+            let half = make(Rect { w: 60., ..view }, Color::rgb(0xff0000), Align::Center);
+            let red = renderer.offscreen(&half, scale).unwrap();
+            for y in 0..red.height {
+                for x in 0..red.width {
+                    let alpha = if x < red.width / 2 {
+                        bgra(&first, x, y)[3]
+                    } else {
+                        0
+                    };
+                    assert_eq!(bgra(&red, x, y), [0, 0, alpha, alpha]);
+                }
+            }
+            for (align, on_left) in [(Align::Left, true), (Align::Right, false)] {
+                let shifted = make(view, Color::rgb(0xffffff), align);
+                let image = renderer.offscreen(&shifted, scale).unwrap();
+                let mut ink = 0;
+                for (i, pixel) in image.pixels.as_chunks::<4>().0.iter().enumerate() {
+                    if pixel[3] > 0 {
+                        assert_eq!(i as u32 % image.width < image.width / 2, on_left);
+                        ink += 1;
+                    }
+                }
+                assert!(ink > 0);
+            }
         }
     }
 
