@@ -2,13 +2,20 @@
 
 # Crates and modules
 
-[lil-session](../Rust/crates/lil-session/src/lib.rs) and [lil-layout](../Rust/crates/lil-layout/src/lib.rs) implement the desktop. They can run without a window so the keyboard, CLI, MCP and tests can all use the same workspace behavior. An app that only needs to draw can use [lil-scene](../Rust/crates/lil-scene/src/lib.rs) and [lil-macos](../Rust/crates/lil-macos/src/lib.rs) on their own.
+The [Rust workspace](../Rust/Cargo.toml) has three folders. A crate’s location tells you who owns its behavior.
 
-I’d use **modules** to separate code that changes for different reasons. I’d make a **crate** when another program needs to use that code on its own, or when we want Cargo to enforce which dependencies it can use.
+| Folder | What belongs here | Example |
+| --- | --- | --- |
+| [engine](../Rust/engine/) | Reusable building blocks, including platform backends | Measure a paragraph or draw a rectangle. |
+| [apps](../Rust/apps/) | Apps we build with the engine | Keep a draft open while the inbox filter reloads. |
+| [multiplexer](../Rust/multiplexer/) | The desktop window, tabs, panes and commands | Decide which pane gets the next key when you close a tab. |
+
+An app can use the engine on its own. The desktop can host an app. Engine crates depend only on other engine crates, the standard library and OS APIs.
 
 **On this page**
 
 - [Why separate the session?](#why-separate-the-session)
+  - [How Mail fits in](#how-mail-fits-in)
 - [Where the code goes](#where-the-code-goes)
 - [Selecting a tab](#selecting-a-tab)
 - [Trying a different spring solver](#trying-a-different-spring-solver)
@@ -18,35 +25,51 @@ I’d use **modules** to separate code that changes for different reasons. I’d
 
 ## Why separate the session?
 
-Hold the shortcut for Next Tab. The [window](../Rust/crates/lil-app/src/view.rs) knows which key is down. The [session](../Rust/crates/lil-session/src/lib.rs) decides whether a repeat counts. The [headless test](experiments/behavior.md#hold-next-tab) can send the same repeats without opening a window or copying that rule.
+Hold the shortcut for Next Tab. The [window](../Rust/multiplexer/lil-app/src/view.rs) knows which key is down. The [session](../Rust/multiplexer/lil-session/src/lib.rs) decides whether a repeat counts. The [headless test](experiments/behavior.md#hold-next-tab) can send the same repeats without opening a window or copying that rule.
 
 In the [original experiment](engine-plan.md#testing-the-timing) we selected tab 4 at 60 Hz and tab 3 at 120 Hz. The session now advances the animation to the time of the key before it checks how much of the active tab is visible. Both runs select tab 3.
 
-Here’s how a workspace operation gets from a window or a test to the springs. Each arrow means “depends on”.
+The desktop has **one executable**. Here’s what each crate does when you press ⌘D.
 
-```text
-lil-app  ────►  lil-session  ────►  lil-layout  ────►  lil-motion
-window          input and time     tabs and panes     springs
-                     ▲
-                headless tests
-```
+| Crate | Responsibility |
+| --- | --- |
+| [lil-app](../Rust/multiplexer/lil-app/src/commands.rs) | Maps ⌘D to Split Right. The window, CLI and MCP can all request this action. |
+| [lil-session](../Rust/multiplexer/lil-session/src/action.rs) | Advances to the event time and decides whether a held key should repeat the action. |
+| [lil-layout](../Rust/multiplexer/lil-layout/src/workspace.rs) | Splits the focused pane, assigns focus and calculates where both panes appear as they move. |
 
-[`lil-app`](../Rust/crates/lil-app/Cargo.toml) also uses `lil-layout` for geometry, `lil-motion` for slow motion and `lil-scene` to describe what to draw. [`lil-macos`](../Rust/crates/lil-macos/src/lib.rs) draws that scene. Run `cargo tree --locked --offline` from `Rust/` to see every dependency.
+Run `cargo test --locked --offline -p lil-session -p lil-layout` from `Rust/`. Cargo builds only those two crates plus `lil-geometry` and `lil-motion`. A change to the macOS renderer can’t break that build. To work on pane geometry alone, run `cargo test -p lil-layout`. The [test profile](../Rust/Cargo.toml) optimizes that crate because its tests replay thousands of edits.
 
-The session owns a `Workspace` and decides when to issue each operation. Layout decides what the operation does to the panes. A script can select a tab without caring how fast someone can hold down a key.
+The extra crates cost us separate manifests and public APIs. The strongest reason to keep them is the ability to run the desktop logic without the native window. Layout has a narrower job and its own test settings, so we keep it separate too. Smaller pieces like drag handling and the command palette stay modules.
 
-The [mail pane](experiments/mail-filter.md) is the first app that draws inside a pane. It keeps its draft and scroll position when you change tabs. [lil-mail](../Rust/examples/lil-mail/src/lib.rs) builds a single edited file on a worker thread. When the result arrives, the window checks that the pane is still open before accepting it.
+### How Mail fits in
 
-The [desktop](../Rust/crates/lil-app/src/mail.rs) knows which pane holds the inbox. It passes a rectangle and focus state to Mail and keeps its editor IDs separate from the command palette. [Mail](../Rust/examples/lil-mail/src/pane.rs) owns its messages and returns its own command results. Run `cargo tree -p lil-mail --features pane` on macOS. The full tree has just Mail, macOS, scene and geometry.
+The [mail pane](experiments/mail-filter.md) is the first app that draws inside a pane. It keeps its draft and scroll position when you change tabs. [lil-mail](../Rust/apps/lil-mail/src/lib.rs) builds a single edited file on a worker thread. When the result arrives, the window checks that the pane is still open before accepting it.
+
+The [desktop](../Rust/multiplexer/lil-app/src/mail.rs) knows which pane holds the inbox. It passes a rectangle and focus state to Mail and keeps its editor IDs separate from the command palette. [Mail](../Rust/apps/lil-mail/src/pane.rs) owns its messages and returns its own command results. Run `cargo tree -p lil-mail --features pane` on macOS. The full tree has just Mail, macOS, scene and geometry.
 
 The `mail-demo` feature on `lil-app` is enabled by default so `--mail` works in a fresh checkout. Run `cargo tree -p lil-app --no-default-features -e normal` to see what ships in a build without the example.
 
 ## Where the code goes
 
-To change a shortcut, start in [`commands.rs`](../Rust/crates/lil-app/src/commands.rs). To change how it behaves when held, start in [`action.rs`](../Rust/crates/lil-session/src/action.rs).
+To change a shortcut, start in [`commands.rs`](../Rust/multiplexer/lil-app/src/commands.rs). To change how it behaves when held, start in [`action.rs`](../Rust/multiplexer/lil-session/src/action.rs).
 
 ```text
-Rust/crates/
+Rust/engine/
+├── lil-geometry/           Rectangles, intersections, axes and directions
+├── lil-motion/             Springs, retargeting and when to stop
+├── lil-scene/              Ordered shapes, text and nested clips for one frame
+└── lil-macos/              AppKit window, display link, Core Text and Metal
+
+Rust/apps/
+└── lil-mail/
+    ├── filter.rs           The editable message filter
+    ├── examples/terminal/  Run the filter from a terminal
+    └── src/
+        ├── live.rs         Rebuild and check the filter after a save
+        ├── pane.rs         Keep replies, selection and scroll position per message
+        └── pane/paint.rs   Draw the inbox and reflow the open message
+
+Rust/multiplexer/
 ├── lil-app/
 │   └── src/
 │       ├── main.rs         Open the window and connect it to a session
@@ -74,49 +97,35 @@ Rust/crates/
 │   │   └── pointer.rs      Track a press or drag until release
 │   └── tests/
 │       ├── behavior.rs     Replay input through the public API
+│       ├── control.rs      Check commands and their replies
 │       └── selection.rs    Check selection by ID after a reorder or close
-├── lil-layout/
-│   └── src/
-│       ├── lib.rs          Export the types callers need
-│       ├── tree.rs         Split weights, pane sizes and removal
-│       └── workspace.rs    Tabs, focus, pane operations and frame geometry
-├── lil-macos/             AppKit window, display link, Core Text and Metal
-├── lil-geometry/          Rectangles in points, intersections, axes and directions
-├── lil-scene/             Ordered shapes, text and nested clips for one frame
-└── lil-motion/
+└── lil-layout/
     └── src/
-        └── lib.rs          Spring state, solver, retargeting and when to stop
-
-Rust/examples/
-└── lil-mail/
-    ├── filter.rs           The editable message filter
-    ├── examples/terminal/  Run the filter from a terminal
-    └── src/
-        ├── live.rs         Rebuild and check the filter after a save
-        ├── pane.rs         Keep replies, selection and scroll position per message
-        └── pane/paint.rs   Draw the inbox and reflow the open message
+        ├── lib.rs          Export the types callers need
+        ├── tree.rs         Split weights, pane sizes and removal
+        └── workspace.rs    Tabs, focus, pane operations and frame geometry
 ```
 
-**The caller supplies time.** The [window clock](../Rust/crates/lil-app/src/host.rs) measures time between key callbacks and redraws. A test supplies exact timestamps. For a close at 65 ms, the session advances motion to 65 ms, then closes the pane. Actions with the same timestamp run in arrival order. Reading a frame twice leaves the state alone.
+**The caller supplies time.** The [window clock](../Rust/multiplexer/lil-app/src/host.rs) measures time between key callbacks and redraws. A test supplies exact timestamps. For a close at 65 ms, the session advances motion to 65 ms, then closes the pane. Actions with the same timestamp run in arrival order. Reading a frame twice leaves the state alone.
 
 Spring calculations run on the CPU, on the UI thread in the app. `session.advance_to(at)` returns whether the workspace is still moving. The window requests another frame while motion, slow mode or the demo needs one.
 
-**Layout owns the rectangles.** A drag starts when input crosses the threshold. Layout then moves the tab and makes room for it. A frame describes where the tabs and panes are. The window decides how to draw them. We can test focus without a GPU, check clipping [offscreen](../Rust/crates/lil-app/src/offscreen.rs) and measure latency in a real window.
+**Layout owns the rectangles.** A drag starts when input crosses the threshold. Layout then moves the tab and makes room for it. A frame describes where the tabs and panes are. The window decides how to draw them. We can test focus without a GPU, check clipping [offscreen](../Rust/multiplexer/lil-app/src/offscreen.rs) and measure latency in a real window.
 
 ## Selecting a tab
 
 Suppose Mail moves from third to first. The numbered shortcut `Action::GoToTab(2)` still selects the third tab. A script that saved Mail’s `TabId` can follow it to its new position.
 
-Read `session.workspace().tab_ids()` for the live tabs in bar order. A [click](../Rust/crates/lil-session/src/pointer.rs) and a script both call [`session.select_tab(at, id)`](../Rust/crates/lil-session/src/lib.rs). The session advances to the input time, then asks [layout](../Rust/crates/lil-layout/src/workspace.rs) to select the tab.
+Read `session.workspace().tab_ids()` for the live tabs in bar order. A [click](../Rust/multiplexer/lil-session/src/pointer.rs) and a script both call [`session.select_tab(at, id)`](../Rust/multiplexer/lil-session/src/lib.rs). The session advances to the input time, then asks [layout](../Rust/multiplexer/lil-layout/src/workspace.rs) to select the tab.
 
 - If Mail is open, the call returns `Ok(Selection { active_tab, focused_pane })`, even if Mail was already active. You can also read `session.selection()` at any time.
-- If Mail closed, the call returns `Err(TabGone(id))`. The [tests](../Rust/crates/lil-session/tests/selection.rs) check this while Mail is still shrinking in `session.workspace().frame()`.
+- If Mail closed, the call returns `Err(TabGone(id))`. The [tests](../Rust/multiplexer/lil-session/tests/selection.rs) check this while Mail is still shrinking in `session.workspace().frame()`.
 
 A tab ID belongs to one workspace. In the [CLI](commands.md#control-an-open-window), the socket path chooses the window. The session then checks the ID against that workspace’s live tabs.
 
 ## Trying a different spring solver
 
-The [spring](../Rust/crates/lil-motion/src/lib.rs) already has a small public API. Keep `Spring::step` in charge of stopping near the target. Extract the math into a private function with this signature.
+The [spring](../Rust/engine/lil-motion/src/lib.rs) already has a small public API. Keep `Spring::step` in charge of stopping near the target. Extract the math into a private function with this signature.
 
 ```rust
 fn sample(offset: f32, velocity: f32, dt: f32, params: SpringParams) -> (f32, f32)
@@ -133,12 +142,12 @@ I’d keep the closed-form solver. It can advance over a long pause in one calcu
 | What do we want to change? | Where I’d start |
 | --- | --- |
 | Compare two ways to estimate drag speed | Two private functions with the same input samples. Replay one drag through both. |
-| Make a long file easier to read | Move related code into a private module. About half of [`workspace.rs`](../Rust/crates/lil-layout/src/workspace.rs) is tests. |
-| Keep AppKit out of headless tests | Give the session its own [dependency list](../Rust/crates/lil-session/Cargo.toml). |
+| Make a long file easier to read | Move related code into a private module. About half of [`workspace.rs`](../Rust/multiplexer/lil-layout/src/workspace.rs) is tests. |
+| Keep AppKit out of headless tests | Give the session its own [dependency list](../Rust/multiplexer/lil-session/Cargo.toml). |
 | Let multiple backends implement a service | Define the smallest trait the caller needs once we know how the implementations differ. |
 | Speed up building after an edit | [Measure the build](https://doc.rust-lang.org/cargo/reference/timings.html) before splitting. A long chain of crates can leave each waiting for the previous one. |
 
-Start with private helpers. Use [`pub(super)` or `pub(crate)`](https://doc.rust-lang.org/reference/visibility-and-privacy.html) when another module needs access. Keep the public names in `lib.rs`, as [`lil-layout`](../Rust/crates/lil-layout/src/lib.rs) already does. If two crates keep needing each other’s private state, I’d put those modules back together.
+Start with private helpers. Use [`pub(super)` or `pub(crate)`](https://doc.rust-lang.org/reference/visibility-and-privacy.html) when another module needs access. Keep the public names in `lib.rs`, as [`lil-layout`](../Rust/multiplexer/lil-layout/src/lib.rs) already does. If two crates keep needing each other’s private state, I’d put those modules back together.
 
 ## Native windows and editable apps
 
@@ -146,7 +155,7 @@ Start with private helpers. Use [`pub(super)` or `pub(crate)`](https://doc.rust-
 
 | When | What I’d add |
 | --- | --- |
-| The macOS window needs another OS service | Put the native calls in [`lil-macos`](../Rust/crates/lil-macos). Its `native` directory contains the Objective-C adapters. Rust owns the window logic, text masks and drawing commands. |
+| The macOS window needs another OS service | Put the native calls in [`lil-macos`](../Rust/engine/lil-macos). Its `native` directory contains the Objective-C adapters. Rust owns the window logic, text masks and drawing commands. |
 | The multiplexer and an app both need to draw text and controls | `lil-ui` with `controls`, `layout`, `text`, `paint`, `hit_test` and `accessibility` modules. The host converts pane rectangles into space for controls. |
 | An agent connects to the host | [The CLI and MCP](commands.md) read the same action descriptions. A private socket selects the workspace. Finer permissions would belong in the host. |
 | We bring up Windows or Linux | Add `lil-windows` or `lil-linux`. Each translates native events and draws the same portable commands. The executable chooses a backend. The session stays independent of the OS. |

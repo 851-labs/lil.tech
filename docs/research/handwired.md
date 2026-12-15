@@ -75,7 +75,7 @@ With the second order the largest difference was under 0.0001 pt. If we change t
 <details>
 <summary>Repeat the pane test in Rust</summary>
 
-Use lil.tech at 3ae1413 and Rust 1.98.1. From the Rust directory run `tmp=$(mktemp -d)` and save the first block as `$tmp/replay.rs`. The second block builds the two local crates and runs the comparison. No window is involved.
+From `Rust/`, run `tmp=$(mktemp -d)` and save the first block as `$tmp/replay.rs`. The second block reads the original prototype from commit `3ae1413b` in your local Git history, builds its two crates with Rust 1.98.1 and runs the comparison. No window is involved.
 
 ```rust
 use lil_layout::{Direction, Rect, Workspace};
@@ -123,8 +123,9 @@ fn main() {
 ```
 
 ```sh
-rustc --edition=2024 --crate-type=rlib --crate-name lil_motion crates/lil-motion/src/lib.rs -o "$tmp/liblil_motion.rlib"
-rustc --edition=2024 --crate-type=rlib --crate-name lil_layout crates/lil-layout/src/lib.rs --extern lil_motion="$tmp/liblil_motion.rlib" -o "$tmp/liblil_layout.rlib"
+git -C .. archive 3ae1413b2e129491a92365d48e39fba242702af0:Rust/crates lil-motion/src lil-layout/src | tar -xf - -C "$tmp"
+rustc --edition=2024 --crate-type=rlib --crate-name lil_motion "$tmp/lil-motion/src/lib.rs" -o "$tmp/liblil_motion.rlib"
+rustc --edition=2024 --crate-type=rlib --crate-name lil_layout "$tmp/lil-layout/src/lib.rs" --extern lil_motion="$tmp/liblil_motion.rlib" -o "$tmp/liblil_layout.rlib"
 rustc --edition=2024 -L "$tmp" --extern lil_layout="$tmp/liblil_layout.rlib" "$tmp/replay.rs" -o "$tmp/check"
 "$tmp/check"
 ```

@@ -1,4 +1,4 @@
-"""On a logged-in Mac run python3 crates/lil-app/tests/mail.py target/debug/lil."""
+"""On a logged-in Mac run python3 multiplexer/lil-app/tests/mail.py target/debug/lil."""
 
 import json
 import os

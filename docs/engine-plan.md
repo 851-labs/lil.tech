@@ -42,11 +42,11 @@ The prototype already [moves focus on close](https://github.com/851-labs/lil.tec
 
 At 60 Hz the last frame before the close was at 50 ms. The pane spent another 15 ms opening. The original window [applied the close](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-app/src/view.rs#L126-L158) before [advancing the whole frame](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-app/src/view.rs#L318-L337), so we lost those 15 ms.
 
-The [session](../Rust/crates/lil-session/src/lib.rs) advances motion to the timestamp of each keyboard action, then applies it. Actions with the same timestamp run in arrival order. The [window](../Rust/crates/lil-app/src/host.rs) measures both input and display callbacks with `CACurrentMediaTime()`. This is when AppKit delivers the event. Time spent waiting for delivery is still worth measuring.
+The [session](../Rust/multiplexer/lil-session/src/lib.rs) advances motion to the timestamp of each keyboard action, then applies it. Actions with the same timestamp run in arrival order. The [window](../Rust/multiplexer/lil-app/src/host.rs) measures both input and display callbacks with `CACurrentMediaTime()`. This is when AppKit delivers the event. Time spent waiting for delivery is still worth measuring.
 
 ## Testing the timing
 
-Run [Pane and tab behavior](experiments/behavior.md#run-the-examples) to check the same code the app uses. The [tests](../Rust/crates/lil-session/tests/behavior.rs) supply key events and redraws. The session checks when a [held key](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-layout/src/workspace.rs#L444-L455) can repeat.
+Run [Pane and tab behavior](experiments/behavior.md#run-the-examples) to check the same code the app uses. The [tests](../Rust/multiplexer/lil-session/tests/behavior.rs) supply key events and redraws. The session checks when a [held key](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-layout/src/workspace.rs#L444-L455) can repeat.
 
 We first compared the two approaches in [six examples](https://github.com/851-labs/lil.tech/blob/1f33d1f38997fedca93b7e9b930d9e3f77df3808/docs/experiments/behavior.md#run-the-examples) run by [Rustdoc](https://doc.rust-lang.org/rustdoc/write-documentation/documentation-tests.html). With the old timing, one held shortcut selected tab 4 at 60 Hz and tab 3 at 120 Hz. With the new timing, the same sequence selects **tab 3 at all six rates** from 30 to 240 Hz.
 

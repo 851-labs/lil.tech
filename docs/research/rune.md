@@ -211,7 +211,7 @@ offset_velocity = old_screen_velocity - new_slot_velocity;
 
 When the width changes too, the edges can move at different speeds. Rune can choose a single direction for both edges so the pane doesn’t stretch unintentionally. [[9]](#ref-9)
 
-The [current swap code](../../Rust/crates/lil-layout/src/tree.rs) calculates the velocity of both slots, including any split above them that’s still resizing. Repeating the same measurement, the left edge went from −2,540 to −2,543 pt/s. The width grew at 2,541 pt/s before the swap and 2,537 pt/s after it. Those small differences include acceleration over the sampling interval. The [regression test](../../Rust/crates/lil-layout/src/workspace.rs) measures all four edges of both panes.
+The [current swap code](../../Rust/multiplexer/lil-layout/src/tree.rs) calculates the velocity of both slots, including any split above them that’s still resizing. Repeating the same measurement, the left edge went from −2,540 to −2,543 pt/s. The width grew at 2,541 pt/s before the swap and 2,537 pt/s after it. Those small differences include acceleration over the sampling interval. The [regression test](../../Rust/multiplexer/lil-layout/src/workspace.rs) measures all four edges of both panes.
 
 <details>
 <summary>Rust example for the pane swap</summary>

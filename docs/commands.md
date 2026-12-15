@@ -30,7 +30,7 @@ target/debug/lil --socket "$socket" layout
 target/debug/lil --socket "$socket" pane select 1
 ```
 
-The [listener](../Rust/crates/lil-app/src/ipc/server.rs) uses a Unix socket in a private directory owned by your user. Any process running as you that can reach that socket can control this workspace, including closing a tab. The app refuses to overwrite an existing file. Closing the window removes its socket. Run `rmdir "$dir"` afterward to remove the empty directory.
+The [listener](../Rust/multiplexer/lil-app/src/ipc/server.rs) uses a Unix socket in a private directory owned by your user. Any process running as you that can reach that socket can control this workspace, including closing a tab. The app refuses to overwrite an existing file. Closing the window removes its socket. Run `rmdir "$dir"` afterward to remove the empty directory.
 
 One worker waits for requests. It sends each complete line to the UI thread and waits for the reply. A read at rest leaves drawing paused. A change such as a split requests a frame. If the caller times out after sending a change, check `status` before retrying it.
 
@@ -45,15 +45,15 @@ Keep the window above open. An MCP client can launch `lil` as a local subprocess
 }
 ```
 
-The client calls `tools/list` to discover the workspace commands. For example, to split downward, it calls `pane_split` with `{"direction":"down"}`. Call `layout` with `{}` to check the result. Both the CLI and MCP [use the same operations](../Rust/crates/lil-session/src/catalog.rs). The MCP name replaces the space in a verb with an underscore. Select a tab or pane by passing `{"id":2}` to `tab_select` or `pane_select`.
+The client calls `tools/list` to discover the workspace commands. For example, to split downward, it calls `pane_split` with `{"direction":"down"}`. Call `layout` with `{}` to check the result. Both the CLI and MCP [use the same operations](../Rust/multiplexer/lil-session/src/catalog.rs). The MCP name replaces the space in a verb with an underscore. Select a tab or pane by passing `{"id":2}` to `tab_select` or `pane_select`.
 
-On macOS the [bridge](../Rust/crates/lil-app/src/mcp.m) uses Foundation to parse JSON. It accepts [MCP over stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio), including [per-request metadata](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) and the [older initialization handshake](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle). It processes one message at a time with a limit of 64 KiB per line. Stopping a client cannot undo a command that already reached the window.
+On macOS the [bridge](../Rust/multiplexer/lil-app/src/mcp.m) uses Foundation to parse JSON. It accepts [MCP over stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio), including [per-request metadata](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) and the [older initialization handshake](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle). It processes one message at a time with a limit of 64 KiB per line. Stopping a client cannot undo a command that already reached the window.
 
 Anyone you let use this connection can run **all workspace commands**, including close. The read-only and destructive hints tell the client what an operation does. They don’t enforce permissions. The bridge exposes no generic shell, file or keyboard input.
 
 ## Control the sample inbox
 
-Start the window with `--mail --listen "$socket"` to try the sample inbox. Or [start a trusted filter](experiments/mail-filter.md#try-it-in-a-pane) and add `--listen "$socket"` to that command. The three [Mail operations](../Rust/examples/lil-mail/src/pane.rs) are available on the socket while the pane is open, even on another tab.
+Start the window with `--mail --listen "$socket"` to try the sample inbox. Or [start a trusted filter](experiments/mail-filter.md#try-it-in-a-pane) and add `--listen "$socket"` to that command. The three [Mail operations](../Rust/apps/lil-mail/src/pane.rs) are available on the socket while the pane is open, even on another tab.
 
 | CLI command | MCP tool | Effect |
 | --- | --- | --- |
@@ -71,13 +71,13 @@ On a logged-in Mac, [run the integration tests](../Rust/check-native.py) from `R
 python3 check-native.py
 ```
 
-The [protocol test](../Rust/crates/lil-app/tests/mcp.py) checks each command against a simulated host. The [window test](../Rust/crates/lil-app/tests/live.py) sends CLI and MCP requests to an invisible window and compares the replies with a fresh headless session. The [inbox test](../Rust/crates/lil-app/tests/mail.py) edits a temporary Rust filter and checks what both clients can see. The [AppKit tests](../Rust/crates/lil-macos/tests/check.sh) run under AddressSanitizer and UndefinedBehaviorSanitizer.
+The [protocol test](../Rust/multiplexer/lil-app/tests/mcp.py) checks each command against a simulated host. The [window test](../Rust/multiplexer/lil-app/tests/live.py) sends CLI and MCP requests to an invisible window and compares the replies with a fresh headless session. The [inbox test](../Rust/multiplexer/lil-app/tests/mail.py) edits a temporary Rust filter and checks what both clients can see. The [AppKit tests](../Rust/engine/lil-macos/tests/check.sh) run under AddressSanitizer and UndefinedBehaviorSanitizer.
 
 To check the desktop without the sample app, build and test it with the same flag. The protocol test checks all 34 workspace commands and verifies that the binary rejects the Mail options.
 
 ```sh
 cargo build --locked --offline -p lil-app --no-default-features
-python3 crates/lil-app/tests/mcp.py target/debug/lil --no-default-features
+python3 multiplexer/lil-app/tests/mcp.py target/debug/lil --no-default-features
 ```
 
 ## Commands
@@ -98,7 +98,7 @@ python3 crates/lil-app/tests/mcp.py target/debug/lil --no-default-features
 | `pane resize right` | Move the divider by one resize step. |
 | `pane zoom` / `pane close` | Toggle zoom or close the focused pane. |
 
-The directional pane commands accept `left`, `right`, `up` and `down`. The [command catalog](../Rust/crates/lil-session/src/catalog.rs) defines each operation and its arguments. Run `target/debug/lil --help` to read that list.
+The directional pane commands accept `left`, `right`, `up` and `down`. The [command catalog](../Rust/multiplexer/lil-session/src/catalog.rs) defines each operation and its arguments. Run `target/debug/lil --help` to read that list.
 
 ## Reading the result
 

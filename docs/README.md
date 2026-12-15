@@ -1,8 +1,10 @@
 # lil.tech
 
+The [Rust workspace](../Rust/) has three parts. [`engine/`](../Rust/engine/) contains the reusable crates, [`apps/`](../Rust/apps/) contains the apps we build with them, and [`multiplexer/`](../Rust/multiplexer/) manages the desktop window, tabs and panes.
+
 ## lil cargos
 
-These are the Rust crates you can use to build a native app. You can use [a spring](../Rust/crates/lil-motion/src/lib.rs) on its own or draw a whole window with [lil-scene](../Rust/crates/lil-scene/src/lib.rs) and [lil-macos](../Rust/crates/lil-macos/src/lib.rs). The plan is to provide a standard set of controls and let you draw your own with the same primitives. Someone adding support for another OS should be able to write a backend without changing the app.
+These are the Rust crates you can use to build a native app. You can use [a spring](../Rust/engine/lil-motion/src/lib.rs) on its own or draw a whole window with [lil-scene](../Rust/engine/lil-scene/src/lib.rs) and [lil-macos](../Rust/engine/lil-macos/src/lib.rs). The plan is to provide a standard set of controls and let you draw your own with the same primitives. Someone adding support for another OS should be able to write a backend without changing the app.
 
 ## lil apps
 
@@ -18,7 +20,7 @@ We haven’t decided what lilOS will be yet.
 
 ## What runs today
 
-The Rust workspace builds **offline with zero third-party dependencies**. [lil-session](../Rust/crates/lil-session/src/lib.rs) handles workspace actions and time, [lil-layout](../Rust/crates/lil-layout/src/workspace.rs) calculates pane geometry and [lil-motion](../Rust/crates/lil-motion/src/lib.rs) moves the springs. All three run headless.
+The Rust workspace builds **offline with zero third-party dependencies**. [lil-session](../Rust/multiplexer/lil-session/src/lib.rs) handles workspace actions and time, [lil-layout](../Rust/multiplexer/lil-layout/src/workspace.rs) calculates pane geometry and [lil-motion](../Rust/engine/lil-motion/src/lib.rs) moves the springs. All three run headless.
 
 On macOS, [AppKit](research/appkit.md) opens the window, Core Text lays out text and Metal draws the frame. We [compared the output](experiments/native-rendering.md#comparison-with-the-prototype) with the original [GPUI prototype](research/gpui.md). The inbox is a local example. We haven’t built the app store yet.
 
@@ -47,13 +49,13 @@ cd Rust
 cargo run --offline --locked -p lil-app -- --demo
 ```
 
-The [demo](../Rust/crates/lil-app/src/demo.rs) starts after four seconds. Run `cargo run -p lil-app` from `Rust/` for an empty workspace. Try pressing ⌘D, then ⌘W while the split is still opening.
+The [demo](../Rust/multiplexer/lil-app/src/demo.rs) starts after four seconds. Run `cargo run -p lil-app` from `Rust/` for an empty workspace. Try pressing ⌘D, then ⌘W while the split is still opening.
 
 For a pane with working controls, run `cargo run -p lil-app -- --mail`. You can switch between fictional messages, type replies and click words after a resize. The [live filter example](experiments/mail-filter.md#try-it-in-a-pane) shows how to change what appears in that inbox while the window stays open.
 
-To build just the window manager, run `cargo build -p lil-app --release --no-default-features`. This leaves out the [sample app](../Rust/examples/lil-mail/) and its commands.
+To build just the window manager, run `cargo build -p lil-app --release --no-default-features`. This leaves out the [sample app](../Rust/apps/lil-mail/) and its commands.
 
-| [Shortcut](../Rust/crates/lil-app/src/commands.rs) | Action |
+| [Shortcut](../Rust/multiplexer/lil-app/src/commands.rs) | Action |
 | --- | --- |
 | ⌘K | Search workspace commands and open tabs |
 | ⌘D / ⇧⌘D | Split right / down |
@@ -91,7 +93,7 @@ GitHub accepts direct pushes from anyone with write access. The hook runs only i
 
 1. **Read input in order.** Several mouse moves can arrive between frames. Keep each timestamp so we can [estimate the tab’s speed](research/chenguini.md#how-the-flick-demo-picks-a-corner) when you let go.
 2. **Advance motion to the input time.** A spring has a position, velocity and target. When you close a sidebar halfway through opening it, the target changes. The sidebar can keep opening briefly as it slows down. [Rune](research/rune.md#interrupting-an-animation) and [SwiftUI](research/swiftui.md#reversing-a-spring) show how this works.
-3. **Calculate what’s visible.** Grab a tab where it appears, keeping the distance from the pointer to its edge. Navigate by keyboard using the [settled layout](../Rust/crates/lil-layout/src/workspace.rs). Moving a [focus ring](research/flutter.md#repainting-a-focus-ring) can reuse the text underneath. Resizing a pane can [change the line breaks](research/pretext.md#what-can-change-when-the-height-stays-the-same).
+3. **Calculate what’s visible.** Grab a tab where it appears, keeping the distance from the pointer to its edge. Navigate by keyboard using the [settled layout](../Rust/multiplexer/lil-layout/src/workspace.rs). Moving a [focus ring](research/flutter.md#repainting-a-focus-ring) can reuse the text underneath. Resizing a pane can [change the line breaks](research/pretext.md#what-can-change-when-the-height-stays-the-same).
 4. **Draw on demand.** Request another frame while something moves. Once the last spring settles and there’s no pending drawing, wait for input. Start by drawing the full frame and measure before adding partial repaints.
 
 ## What to test next

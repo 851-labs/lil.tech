@@ -25,9 +25,9 @@ cargo run -p lil-app -- --smoke 1000
 cargo run -p lil-app -- --demo --smoke 16500
 ```
 
-The [wake example](../../Rust/crates/lil-macos/examples/wake.rs) requests three frames, waits a quarter second, then sends a message from a worker. There should be one more frame. Across four runs here, the next draw callback started 4.5 to 7.8 ms after the message reached the main thread. This measurement ends before the GPU presents the frame.
+The [wake example](../../Rust/engine/lil-macos/examples/wake.rs) requests three frames, waits a quarter second, then sends a message from a worker. There should be one more frame. Across four runs here, the next draw callback started 4.5 to 7.8 ms after the message reached the main thread. This measurement ends before the GPU presents the frame.
 
-The [idle check](../../Rust/crates/lil-macos/tests/window.m) sends the hidden window four notifications while the display link is paused. Changing visibility, announcing the same size or scale, and repeating an unchanged Reduce Motion setting should all leave it asleep. A real resize and a message from a worker still wake it.
+The [idle check](../../Rust/engine/lil-macos/tests/window.m) sends the hidden window four notifications while the display link is paused. Changing visibility, announcing the same size or scale, and repeating an unchanged Reduce Motion setting should all leave it asleep. A real resize and a message from a worker still wake it.
 
 An idle window drew once. The demo drew 1,504 frames on this Mac and finished on tab 1 with pane 4 focused. The number of frames depends on the display. In smoke mode the timer starts immediately and the window closes after the requested number of milliseconds.
 
@@ -35,13 +35,13 @@ An idle window drew once. The demo drew 1,504 frames on this Mac and finished on
 
 Try “Please review it.” at 16 points. On this Mac, at 99 points wide, “review” starts the second line. At 100 points wide it fits on the first line. The paragraph is two lines tall in both cases, so caching the layout by height would send a click to the wrong word.
 
-The [paragraph test](../../Rust/crates/lil-macos/tests/paragraph.rs) finds the wrap width using the current system font. The [pixel test](../../Rust/crates/lil-macos/tests/paragraph_pixels.rs) draws both sizes at 1× and 2× and checks that clicks on the letters in “review” land in the corresponding range of UTF-8 bytes. On this Mac all 1,834 sampled pixels passed. Highlighting currently uses one rectangle per line. A selection in mixed left-to-right and right-to-left text may need several.
+The [paragraph test](../../Rust/engine/lil-macos/tests/paragraph.rs) finds the wrap width using the current system font. The [pixel test](../../Rust/engine/lil-macos/tests/paragraph_pixels.rs) draws both sizes at 1× and 2× and checks that clicks on the letters in “review” land in the corresponding range of UTF-8 bytes. On this Mac all 1,834 sampled pixels passed. Highlighting currently uses one rectangle per line. A selection in mixed left-to-right and right-to-left text may need several.
 
 ## How much time does text layout take?
 
 When you press the shortcut to shrink the inbox by 48 points, its width changes over 62 frames in our 120 Hz simulation. The line breaks in Dani’s message change on just four of those frames. Moving focus to another pane leaves the width unchanged, so the inbox can reuse the paragraph.
 
-Run the [timing test](../../Rust/crates/lil-app/src/mail/timing.rs) from `Rust/`. The desktop supplies the changing widths. The timer covers the inbox alone.
+Run the [timing test](../../Rust/multiplexer/lil-app/src/mail/timing.rs) from `Rust/`. The desktop supplies the changing widths. The timer covers the inbox alone.
 
 ```sh
 cargo test --release --locked --offline -p lil-app mail_resize_cost -- --ignored --nocapture
@@ -64,17 +64,17 @@ These timings cover CPU work to prepare the inbox. Drawing the rest of the windo
 
 Open the command palette with ⌘K. While it’s open, AppKit exposes the search field and a button for each visible result. Filtering can move “split pane down” to the first row. Its button keeps its identity and a client holding the old first button can no longer press it. The same check applies to a mouse press that began before the results changed.
 
-Run [`crates/lil-macos/tests/check.sh`](../../Rust/crates/lil-macos/tests/check.sh) from `Rust/`. It sends events directly to its own hidden views. It checks keyboard modifiers, a drag outside the window, resizing, loss of focus and a late wake after close. It also checks that reordered tabs keep their accessibility elements and closed panes stop accepting presses.
+Run [`engine/lil-macos/tests/check.sh`](../../Rust/engine/lil-macos/tests/check.sh) from `Rust/`. It sends events directly to its own hidden views. It checks keyboard modifiers, a drag outside the window, resizing, loss of focus and a late wake after close. It also checks that reordered tabs keep their accessibility elements and closed panes stop accepting presses.
 
-In the [sample inbox](mail-filter.md#try-it-in-a-pane), AppKit exposes the visible senders, selected message, subject, body and available filter buttons. The reply field stays a native text field. Tab 1, pane 1, message 1 and palette result 1 can all exist in the same session. The [window test](../../Rust/crates/lil-macos/tests/window.m) presses each one and checks which action runs. Opening the palette disables the old message controls, even if a client still has references to them.
+In the [sample inbox](mail-filter.md#try-it-in-a-pane), AppKit exposes the visible senders, selected message, subject, body and available filter buttons. The reply field stays a native text field. Tab 1, pane 1, message 1 and palette result 1 can all exist in the same session. The [window test](../../Rust/engine/lil-macos/tests/window.m) presses each one and checks which action runs. Opening the palette disables the old message controls, even if a client still has references to them.
 
-The [text field test](../../Rust/crates/lil-macos/tests/field.m) selects an emoji and starts composing Japanese text. While the character is still marked, it moves the field and checks the candidate window’s anchor. The native editor keeps its selection, undo stack and uncommitted text. Clipboard shortcuts go to a test editor so the test leaves your clipboard alone. A live input method and VoiceOver still need a manual pass.
+The [text field test](../../Rust/engine/lil-macos/tests/field.m) selects an emoji and starts composing Japanese text. While the character is still marked, it moves the field and checks the candidate window’s anchor. The native editor keeps its selection, undo stack and uncommitted text. Clipboard shortcuts go to a test editor so the test leaves your clipboard alone. A live input method and VoiceOver still need a manual pass.
 
 ## What should match?
 
-Split the window to the right. At rest the left pane has a one-point border, the right pane has a two-point focus ring and the gap between them is eight points wide. The [pixel test](../../Rust/crates/lil-app/src/view.rs) reads back both scales. It also checks that the pane label has visible ink.
+Split the window to the right. At rest the left pane has a one-point border, the right pane has a two-point focus ring and the gap between them is eight points wide. The [pixel test](../../Rust/multiplexer/lil-app/src/view.rs) reads back both scales. It also checks that the pane label has visible ink.
 
-The [scene tests](../../Rust/crates/lil-app/src/scene.rs) cover which pane receives a click, how a dragged tab covers another tab and where the focus ring goes while a tab closes. The [Metal tests](../../Rust/crates/lil-macos/src/metal.rs) check the colour at the edge of a clip, overlapping shapes and text that moves without changing its appearance.
+The [scene tests](../../Rust/multiplexer/lil-app/src/scene.rs) cover which pane receives a click, how a dragged tab covers another tab and where the focus ring goes while a tab closes. The [Metal tests](../../Rust/engine/lil-macos/src/metal.rs) check the colour at the edge of a clip, overlapping shapes and text that moves without changing its appearance.
 
 ## Comparison with the prototype
 

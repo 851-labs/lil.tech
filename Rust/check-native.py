@@ -29,8 +29,8 @@ def main():
         sys.exit("The AppKit checks need a logged-in Mac. Use cargo test for the portable tests.")
     program = build()
     checks = [
-        ["crates/lil-macos/tests/check.sh", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"],
-        *([sys.executable, "-E", f"crates/lil-app/tests/{name}.py", program]
+        ["engine/lil-macos/tests/check.sh", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"],
+        *([sys.executable, "-E", f"multiplexer/lil-app/tests/{name}.py", program]
           for name in ("mcp", "live", "mail")),
     ]
     # Each test owns its socket, temporary files and windows.

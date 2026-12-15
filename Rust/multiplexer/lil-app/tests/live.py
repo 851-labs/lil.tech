@@ -1,4 +1,4 @@
-"""Run python3 crates/lil-app/tests/live.py target/debug/lil on a logged-in Mac."""
+"""Run python3 multiplexer/lil-app/tests/live.py target/debug/lil on a logged-in Mac."""
 
 import json
 from pathlib import Path

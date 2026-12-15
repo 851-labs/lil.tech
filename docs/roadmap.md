@@ -6,7 +6,7 @@ The [desktop](README.md#lil-desktop) is the first program built with [lil cargos
 
 ## 1. Make input predictable
 
-- [x] Run the same [session](../Rust/crates/lil-session/src/lib.rs) in the window and in a test with a simulated clock.
+- [x] Run the same [session](../Rust/multiplexer/lil-session/src/lib.rs) in the window and in a test with a simulated clock.
 - [x] Hold Next Tab at different refresh rates. Check which tab gets selected after every repeat.
 - [x] Close a pane 65 ms into a split. Focus should move immediately, even as the pane shrinks.
 - [x] Drag a tab, release it between frames and compare its direction and final position at 60 and 120 Hz.
@@ -17,7 +17,7 @@ The [behavior tests](experiments/behavior.md) give us a way to check a new backe
 ## 2. Draw a frame offscreen
 
 - [x] Share rectangles between layout and drawing. Record a frame as ordered shapes, labels and clips.
-- [x] Draw the first rectangle into a [Metal texture](../Rust/crates/lil-macos/src/metal.rs) and read back its pixels.
+- [x] Draw the first rectangle into a [Metal texture](../Rust/engine/lil-macos/src/metal.rs) and read back its pixels.
 - [x] Draw a split with rounded panes, labels, a divider and a focus ring. Check the same frame at 1× and 2×.
 - [x] Replay the demo, tab drags and held keys. [Compare the same moments](experiments/native-rendering.md) with the GPUI prototype.
 

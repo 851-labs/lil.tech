@@ -2,7 +2,7 @@
 
 # Swapping the spring solver
 
-Can we replace the math in [`Spring::step`](../../Rust/crates/lil-motion/src/lib.rs) without changing the window manager? We tried two implementations of a private function. Each takes an offset from the target, a velocity, elapsed time and spring parameters. Each returns a new offset and velocity.
+Can we replace the math in [`Spring::step`](../../Rust/engine/lil-motion/src/lib.rs) without changing the window manager? We tried two implementations of a private function. Each takes an offset from the target, a velocity, elapsed time and spring parameters. Each returns a new offset and velocity.
 
 **On this page**
 
@@ -34,7 +34,7 @@ In a separate diagnostic run, we allowed a missing pane if its previous rectangl
 
 ## Run the comparison
 
-Run this from the repository root with Python 3 and the [pinned Rust toolchain](../../Rust/rust-toolchain.toml). It compiles the two libraries in a temporary directory. The first two runs use the original assertions. Expect one failure on the second run on the machine above. The last two runs change only the missing-pane check in the temporary copy. Floating-point results may vary by platform.
+Run this from the repository root with Python 3 and the [pinned Rust toolchain](../../Rust/rust-toolchain.toml). It reads the two libraries from commit `3ae1413b` in your local Git history and compiles them in a temporary directory. The first two runs use the original assertions. Expect one failure on the second run on the machine above. The last two runs change only the missing-pane check in the temporary copy. Floating-point results may vary by platform.
 
 <details>
 <summary>Run the Rust tests without building GPUI</summary>
@@ -50,8 +50,11 @@ from tempfile import TemporaryDirectory
 from textwrap import dedent, indent
 
 rustc = check_output(["rustup", "which", "rustc"], text=True).strip()
-source = Path("crates/lil-motion/src/lib.rs").read_text()
-layout = Path("crates/lil-layout/src")
+revision = "3ae1413b2e129491a92365d48e39fba242702af0"
+def prototype(path):
+    return check_output(["git", "show", f"{revision}:Rust/crates/{path}"], text=True)
+
+source = prototype("lil-motion/src/lib.rs")
 page = Path("../docs/experiments/spring-solvers.md").read_text()
 fence = "`" * 3
 rk4 = page.split(fence + "rust\n", 1)[1].split("\n" + fence, 1)[0]
@@ -68,8 +71,8 @@ with TemporaryDirectory() as tmp:
     root = Path(tmp)
     motion = root / "motion.rs"
     motion.write_text(source[:start] + call + source[end:] + "\nmod solver;\n")
-    for file in layout.glob("*.rs"):
-        (root / file.name).write_bytes(file.read_bytes())
+    for file in ("geometry.rs", "lib.rs", "tree.rs", "workspace.rs"):
+        (root / file).write_text(prototype(f"lil-layout/src/{file}"))
     lib = root / "liblil_motion.rlib"
     tests = root / "tests"
     def build(*args):

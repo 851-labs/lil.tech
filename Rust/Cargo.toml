@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "examples/lil-mail"]
-default-members = ["crates/*"]
+members = ["engine/*", "apps/*", "multiplexer/*"]
+default-members = ["engine/*", "multiplexer/*"]
 
 [workspace.package]
 version = "0.0.0"
@@ -10,13 +10,15 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-lil-geometry = { path = "crates/lil-geometry" }
-lil-layout = { path = "crates/lil-layout" }
-lil-macos = { path = "crates/lil-macos" }
-lil-mail = { path = "examples/lil-mail" }
-lil-motion = { path = "crates/lil-motion" }
-lil-scene = { path = "crates/lil-scene" }
-lil-session = { path = "crates/lil-session" }
+lil-geometry = { path = "engine/lil-geometry" }
+lil-macos = { path = "engine/lil-macos" }
+lil-motion = { path = "engine/lil-motion" }
+lil-scene = { path = "engine/lil-scene" }
+
+lil-mail = { path = "apps/lil-mail" }
+
+lil-layout = { path = "multiplexer/lil-layout" }
+lil-session = { path = "multiplexer/lil-session" }
 
 [workspace.lints.clippy]
 dbg_macro = "deny"
