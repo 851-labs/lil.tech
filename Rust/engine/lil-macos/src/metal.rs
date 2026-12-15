@@ -44,7 +44,10 @@ impl Instance {
             fill: rgba(q.fill),
             stroke: rgba(q.stroke),
             mask: [0.; 4],
-            shape: [q.radius, q.border, 0., 0.],
+            shape: match q.icon {
+                Some(icon) => [0., 0., icon as u8 as f32, (q.bounds.w / 12.).max(1.3)],
+                None => [q.radius, q.border, 0., 0.],
+            },
         }
     }
 }

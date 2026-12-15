@@ -22,7 +22,7 @@ static NSString *const source = MSL(
         float4 fill [[flat]];
         float4 stroke [[flat]];
         float4 mask [[flat]];
-        float2 shape [[flat]];
+        float4 shape [[flat]];
     };
 
     float4 premultiply(float4 c) {
@@ -49,7 +49,7 @@ static NSString *const source = MSL(
         out.fill = premultiply(q.fill);
         out.stroke = premultiply(q.stroke);
         out.mask = q.mask;
-        out.shape = max(q.shape.xy * view.z, 0.0f);
+        out.shape = float4(max(q.shape.xy * view.z, 0.0f), q.shape.z, q.shape.w * view.z);
         out.shape.x = min(out.shape.x, 0.5f * min(b.z, b.w));
         return out;
     }
@@ -66,10 +66,83 @@ static NSString *const source = MSL(
         return min(area, saturate(radius + 0.5f - length(d)));
     }
 
+    // Distance to a round-capped segment or a rounded rectangle's edge.
+    float segment(float2 p, float2 a, float2 b) {
+        float2 d = b - a;
+        return length(p - a - d * saturate(dot(p - a, d) / dot(d, d)));
+    }
+
+    float box(float2 p, float2 center, float2 halfSize, float radius) {
+        float2 q = abs(p - center) - halfSize + radius;
+        return length(max(q, 0.0f)) + min(max(q.x, q.y), 0.0f) - radius;
+    }
+
+    // Snap the outside edges of square strokes to backing pixels.
+    float2 inset(float2 edge, float unit, float width) {
+        if (unit < 0.5f) return edge;
+        return (round(edge * unit - width * 0.5f) + width * 0.5f) / unit;
+    }
+
+    // Discriminants match lil_scene::Icon.
+    enum IconKind : uint {
+        File = 1, Folder = 2, Star = 3, Search = 4, ChevronRight = 5, ChevronLeft = 6
+    };
+
+    // The icon is a union of strokes in a 24-unit square. Compute coverage
+    // once per pixel so a translucent stroke stays even where paths meet.
+    float iconDistance(uint kind, float2 p, float unit, float width) {
+        switch (kind) {
+        case File: {
+            float2 edge = inset(float2(4.8f, 2.4f), unit, width);
+            float sheet = box(p, float2(12), 12.0f - edge, 2.0f);
+            float side = unit < 0.5f ? 6.75f : round(6.75f * unit) / unit;
+            float2 top = float2(24 - edge.x - side, edge.y);
+            float2 crease = top + float2(0, side);
+            float corner = dot(p - top, float2(0.70710678f, -0.70710678f));
+            float fold = min(segment(p, top, crease), segment(p, crease, crease + float2(side, 0)));
+            return min(abs(max(sheet, corner)), fold);
+        }
+        case Folder: {
+            float2 edge = inset(float2(2.45f, 4.2f), unit, width);
+            float2 halfSize = 12.0f - edge;
+            float2 lip = float2(0, (unit < 0.5f ? 2.8f : round(2.8f * unit) / unit) * 0.5f);
+            float back = box(p, float2(12), halfSize, 2.25f);
+            float front = box(p, float2(12) + lip, halfSize - lip, 2.25f);
+            float tab = (p.x - p.y - 9.0f + edge.y) * 0.70710678f;
+            return abs(max(back, min(front, tab)));
+        }
+        case Star: {
+            p.x = abs(p.x - 12);
+            float2 a(0, 2), b(3.1f, 8.45f), c(10.3f, 9.4f);
+            float2 d(5.05f, 14.45f), e(6.4f, 21.5f), f(0, 18.05f);
+            return min(min(segment(p, a, b), segment(p, b, c)),
+                       min(segment(p, c, d), min(segment(p, d, e), segment(p, e, f))));
+        }
+        case Search: {
+            float ring = abs(length(p - 10.25f) - 7.5f);
+            return min(ring, segment(p, float2(15.55f), float2(21.25f)));
+        }
+        case ChevronLeft:
+        case ChevronRight:
+            if (kind == ChevronLeft) p.x = 24 - p.x;
+            p.y = abs(p.y - 12);
+            return segment(p, float2(15.5f, 0), float2(8.5f, 7));
+        default:
+            return INFINITY;
+        }
+    }
+
     fragment float4 fragment_main(Vertex v [[stage_in]], texture2d<float> atlas [[texture(0)]]) {
         float2 p = v.position.xy;
         float radius = v.shape.x, border = v.shape.y;
         float outer = coverage(p, v.bounds, v.clip, radius);
+        if (v.shape.z != 0.0f) {
+            float unit = (v.bounds.z - v.bounds.x) / 24.0f;
+            uint kind = uint(v.shape.z);
+            float distance = iconDistance(kind, (p - v.bounds.xy) / unit, unit, v.shape.w);
+            float weight = kind == ChevronRight || kind == ChevronLeft ? 0.6f : 0.5f;
+            return v.fill * (outer * saturate(0.5f + weight * v.shape.w - distance * unit));
+        }
         float inner = outer;
         if (border > 0.0f) {
             float4 inset = v.bounds + float4(border, border, -border, -border);

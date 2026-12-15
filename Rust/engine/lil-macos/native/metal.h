@@ -11,7 +11,7 @@ typedef struct {
     float fill[4];   // Straight RGBA in [0, 1].
     float stroke[4];
     float mask[4];   // Set width and height to zero for a solid quad.
-    float shape[4];  // Corner radius, inside border width, zero, zero.
+    float shape[4];  // Radius, inside border, icon ID (zero for rectangles), icon stroke width.
 } LilMetalQuad;
 
 // Borrow an id<MTLDevice> or pass NULL for the default GPU. The returned

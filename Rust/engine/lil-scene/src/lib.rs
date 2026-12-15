@@ -17,6 +17,9 @@
 
 #![forbid(unsafe_code)]
 
+mod icon;
+
+pub use icon::Icon;
 pub use lil_geometry::Rect;
 
 /// Straight RGBA, each channel from 0 to 1.
@@ -76,6 +79,8 @@ pub struct Quad {
     /// Width of the stroke inside the rounded rectangle.
     pub border: f32,
     pub stroke: Color,
+    /// An icon uses the fill as its ink and the bounds as its square canvas.
+    pub icon: Option<Icon>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,6 +161,7 @@ impl Scene {
                 radius: radius.max(0.0).min(limit),
                 border,
                 stroke,
+                icon: None,
             }));
         }
     }
