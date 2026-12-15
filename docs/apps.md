@@ -38,7 +38,7 @@ Suppose you’re halfway through a reply and ask your agent to add a filter for 
 
 **The store ships the app’s source.** Keep the version you installed and a separate record of your edits. For a new rule, the agent can change the filter definition and preview it immediately. If the editor needs a new kind of filter, rebuild just that part while the old version runs. Try it on fake messages before switching. On a store update, show any conflicts and keep the working version available for undo.
 
-The [mail filter experiment](experiments/mail-filter.md) switches a small Rust program while a Python host keeps the selection and draft. It also tries an edit that won’t compile.
+The [mail filter experiment](experiments/mail-filter.md) builds an edited Rust file while you type. The host keeps the selection and draft. A compile error leaves the previous filter in place.
 
 The host owns the window, focus and scroll position. Mail owns your drafts and undo history. Keep credentials in a separate service. An edited app should get only the access you’ve approved for that version. Before running third-party code, restrict the build and the running app with [OS permissions](https://developer.apple.com/documentation/security/app-sandbox). Starting a separate process alone gives us no such guarantee.
 

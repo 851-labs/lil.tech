@@ -33,6 +33,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "lil-mail"
+version = "0.0.0"
+
+[[package]]
 name = "lil-motion"
 version = "0.0.0"
 

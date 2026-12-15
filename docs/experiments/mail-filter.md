@@ -2,18 +2,43 @@
 
 # Editing a mail filter while it runs
 
-This is a small experiment with four fictional messages. The Rust filter alternates between unread mail from work and unread mail from any sender. The Python host retains a draft and a selection in memory. It compiles the edited filter while the previous process runs, checks the new result, then switches. It also tries a broken edit and checks that the last good process still answers.
+Start a reply to message 4, then change a filter to show all unread messages. The filter runs on four fictional messages. You can keep typing while the edited Rust file compiles.
 
-The selected message has ID 4. The work filter returns IDs 1 and 4. The broader filter returns 1, 2 and 4. When compilation failed, the previous process still returned 1 and 4. The draft and selection stayed with the host.
+The work filter returns IDs 1 and 4. The broader filter adds ID 2. The [host](../../Rust/crates/lil-mail/examples/terminal/main.rs) owns the draft. The [filter](../../Rust/examples/mail-filter/filter.rs) receives only the unread flag and sender address.
 
 **On this page**
 
+- [Edit a filter in the terminal](#edit-a-filter-in-the-terminal)
 - [Measurements](#measurements)
 - [Run the experiment](#run-the-experiment)
 - [Source code](#source-code)
 - [What to try next](#what-to-try-next)
 
+## Edit a filter in the terminal
+
+**Use only local Rust code you trust.** The compiler and the program run with your account’s permissions. There’s no sandbox.
+
+From the repository root, make a private copy of the example and start the host.
+
+```sh
+cd Rust
+dir=$(mktemp -d)
+cp examples/mail-filter/filter.rs "$dir/filter.rs"
+echo "$dir/filter.rs"
+cargo run --offline --locked -p lil-mail --example terminal -- "$dir/filter.rs"
+```
+
+1. Enter `reload 1,4`. The numbers tell the host which IDs you expect. Wait for revision 1.
+2. In the file at the printed path, change the function body to `unread`. Save it and enter `reload 1,2,4`.
+3. Type `type  today` with two spaces after `type`. The draft should say “See you at noon today.” Use `show` to check the results.
+4. Leave the source alone and enter `reload 1,4`. The result fails the check. Revision 2 stays active.
+5. Enter `rollback` to restore revision 1. The draft and the file stay as you left them. Enter `undo` to undo the typing, then `quit`.
+
+[lil-mail](../../Rust/crates/lil-mail/src/lib.rs) copies the source on request, builds it in a fresh directory and runs the candidate once on a background thread. A failed compile, wrong answer or timeout leaves the previous result intact. Run `cargo test --offline --locked -p lil-mail` to exercise those paths with [fixture code](../../Rust/crates/lil-mail/src/tests.rs) and check [typing during a build](../../Rust/crates/lil-mail/examples/terminal/tests.rs).
+
 ## Measurements
+
+These timings come from the original experiment below. Its Python host kept the previous process running until a fresh worker passed its first query. After a failed build the original process still answered with IDs 1 and 4. The terminal example above starts a short-lived process per check.
 
 We measured two batches of ten edits on an M4 Max with Rust 1.98.1. Each batch started with a warm-up. Both batches alternated between the same two filters.
 
