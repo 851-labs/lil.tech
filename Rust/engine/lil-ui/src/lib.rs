@@ -32,11 +32,13 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod control;
 mod runtime;
 mod ui;
 mod window;
 
 pub use app::{App, Context, Event, Key, KeyPress};
+pub use control::{Control, ControlState};
 pub use lil_actions::{self as actions, Action, Catalog};
 pub use lil_arrange as layout;
 pub use lil_input::{self as input, Event as Input};

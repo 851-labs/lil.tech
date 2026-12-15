@@ -1,10 +1,11 @@
-use crate::{Align, Color, Rect, Scene, scene::TextOverflow};
+use crate::{Align, Color, Control, ControlState, Rect, Scene, scene::TextOverflow};
 use lil_input::{Buttons, Target};
 use lil_motion::Animations;
 use std::collections::HashSet;
 
 /// Optional multiline text painter for an offscreen preview.
 pub(crate) type PaintParagraph = fn(&mut Scene, Rect, &str, f32, Color, f32);
+type PaintControl = dyn Fn(&mut Scene, ControlState<'_>) + Send + Sync;
 
 /// A semantic description shared by native accessibility and headless inspection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,6 +90,7 @@ enum Paint {
     Quad(Color, f32, f32, Color),
     Text(String, f32, Color, bool, Align, TextOverflow),
     Control(usize, ButtonStyle),
+    Custom(usize, Box<PaintControl>),
     Icon(crate::Icon, Color),
 }
 
@@ -251,10 +253,12 @@ impl<A> Ui<A> {
         style: ButtonStyle,
         enabled: bool,
     ) {
-        if let Some(index) = self.element(id, rect, label.into(), Role::Button, enabled) {
-            self.actions.push((id, action));
-            self.push(rect, Paint::Control(index, style));
-        }
+        self.control(
+            id,
+            rect,
+            Control::button(label, action).enabled(enabled),
+            |index| Paint::Control(index, style),
+        );
     }
 
     /// Draw a switch using the model's `checked` value. The action handler
@@ -268,10 +272,9 @@ impl<A> Ui<A> {
         action: A,
         style: ButtonStyle,
     ) {
-        if let Some(index) = self.element(id, rect, label.into(), Role::Toggle { checked }, true) {
-            self.actions.push((id, action));
-            self.push(rect, Paint::Control(index, style));
-        }
+        self.control(id, rect, Control::toggle(label, checked, action), |index| {
+            Paint::Control(index, style)
+        });
     }
 
     /// One option in a single-selection group. Use a shared model value to
@@ -287,12 +290,60 @@ impl<A> Ui<A> {
         action: A,
         mut style: ButtonStyle,
     ) {
-        if let Some(index) = self.element(id, rect, label.into(), Role::Choice { selected }, true) {
-            if selected {
-                std::mem::swap(&mut style.fill, &mut style.text);
-            }
-            self.actions.push((id, action));
-            self.push(rect, Paint::Control(index, style));
+        self.control(
+            id,
+            rect,
+            Control::choice(label, selected, action),
+            |index| {
+                if selected {
+                    std::mem::swap(&mut style.fill, &mut style.text);
+                }
+                Paint::Control(index, style)
+            },
+        );
+    }
+
+    /// Draw your own button, switch or choice with built-in keyboard, pointer
+    /// and accessibility handling. The painter runs on each draw while the
+    /// control is visible. Capture owned values with `move`. No stock visuals
+    /// are drawn, so include a visible focus indicator.
+    ///
+    /// ```
+    /// use lil_ui::{Color, Control, Icon, Ui};
+    ///
+    /// fn pin(ui: &mut Ui<()>, pinned: bool) {
+    ///     let toggle = Control::toggle("Pin", pinned, ());
+    ///     ui.custom(1, ui.bounds(), toggle, move |scene, state| {
+    ///         let ink = Color::rgb(if pinned { 0xffcb44 } else { 0xe2e4e9 });
+    ///         let fill = state.background(Color::rgb(0x22262e));
+    ///         let border = if state.input.focused { 2. } else { 0. };
+    ///         scene.quad(state.rect, fill, 8., border, ink);
+    ///         scene.icon(Icon::Star, state.rect.inset(6.), ink);
+    ///     });
+    /// }
+    /// ```
+    pub fn custom(
+        &mut self,
+        id: u32,
+        rect: Rect,
+        control: Control<A>,
+        paint: impl Fn(&mut Scene, ControlState<'_>) + Send + Sync + 'static,
+    ) {
+        self.control(id, rect, control, |index| {
+            Paint::Custom(index, Box::new(paint))
+        });
+    }
+
+    fn control(
+        &mut self,
+        id: u32,
+        rect: Rect,
+        control: Control<A>,
+        paint: impl FnOnce(usize) -> Paint,
+    ) {
+        if let Some(index) = self.element(id, rect, control.label, control.role, control.enabled) {
+            self.actions.push((id, control.action));
+            self.push(rect, paint(index));
         }
     }
 
@@ -447,6 +498,15 @@ impl<A> Ui<A> {
     ) -> Scene {
         let mut scene = Scene::new(self.bounds);
         let mounted = self.document(buttons.focused()).map(|e| e.id);
+        let state = |index: usize, rect| {
+            let element = &self.elements[index];
+            ControlState {
+                rect,
+                element,
+                input: buttons.state(element.id),
+                highlight: motion.value(&element.id),
+            }
+        };
         for item in &self.items {
             let r = item.rect;
             scene.with_clip(item.clip, |s| match &item.paint {
@@ -455,21 +515,16 @@ impl<A> Ui<A> {
                     s.text_with_overflow(r, t, *size, *c, *bold, *align, *overflow)
                 }
                 Paint::Icon(icon, c) => s.icon(*icon, r, *c),
+                Paint::Custom(index, draw) => draw(s, state(*index, r)),
                 Paint::Control(index, style) => {
-                    let el = &self.elements[*index];
-                    let focused = buttons.focused() == Some(el.id);
-                    let ease = motion.value(&el.id);
-                    let mut fill = style.fill;
-                    if ease > 0. {
-                        fill = fill.mix(Color::rgb(0xffffff).opacity(fill.a), ease);
-                    } else if ease < 0. {
-                        fill = fill.mix(Color::rgb(0).opacity(fill.a), -ease);
-                    }
+                    let control = state(*index, r);
+                    let el = control.element;
+                    let focused = control.input.focused;
                     let alpha = if el.enabled { 1. } else { 0.44 };
                     let text = style.text.opacity(alpha);
                     s.quad(
                         r,
-                        fill.opacity(alpha),
+                        control.background(style.fill),
                         style.radius,
                         if focused { 2. } else { 0. },
                         style.focus,
