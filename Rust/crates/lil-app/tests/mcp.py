@@ -53,7 +53,7 @@ def protocols(path):
         assert result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "lil"
     assert missing["error"]["code"] == -32602
     assert bad["error"]["code"] == -32022 and bad["error"]["data"]["supported"] == versions
-    assert unreachable["result"]["isError"] and unreachable["result"]["resultType"] == "complete"
+    assert unreachable["result"]["isError"] is True and unreachable["result"]["resultType"] == "complete"
 
 
 def calls(path, listener):
@@ -99,15 +99,16 @@ def calls(path, listener):
         -32602, -32602, -32601, -32602, -32602, -32700, -32600, -32700, -32700, -32600]
     assert rows[12]["id"] == 8 and rows[12]["result"] == {}
     tools = rows[3]["result"]["tools"]
+    assert all(isinstance(value, bool) for t in tools for value in t["annotations"].values())
     assert {t["name"] for t in tools if t["annotations"]["readOnlyHint"]} == {"status", "layout"}
     assert {t["name"] for t in tools if t["annotations"]["destructiveHint"]} == {"tab_close", "pane_close"}
     assert len(tools) == 16 and all(not t["inputSchema"]["additionalProperties"] for t in tools)
     assert {t["name"] for t in tools} == {"_".join(c.split()[:2]) for c in commands}
-    assert all(row["result"]["isError"] for row in rows[13:13 + len(invalid)])
+    assert all(row["result"]["isError"] is True for row in rows[13:13 + len(invalid)])
     for i, (command, row) in enumerate(zip(commands, rows[-len(commands):])):
         result = row["result"]
         assert row["id"] == 100 + i
-        assert result["isError"] == (command in ("tab close", "pane close"))
+        assert result["isError"] is (command in ("tab close", "pane close"))
         if command != "pane close":
             assert result["structuredContent"]["command"] == command
             assert result["structuredContent"] == json.loads(result["content"][0]["text"])

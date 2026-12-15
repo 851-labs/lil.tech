@@ -78,7 +78,7 @@ static NSDictionary *execute(Bridge *bridge, NSString *line) {
     if (!object(body) || ![body[@"ok"] isKindOfClass:NSNumber.class] ||
         CFGetTypeID((__bridge CFTypeRef)body[@"ok"]) != CFBooleanGetTypeID())
         return toolError(@"Invalid reply from the lil workspace.");
-    return @{@"isError": @(![body[@"ok"] boolValue]), @"structuredContent": body,
+    return @{@"isError": [body[@"ok"] boolValue] ? @NO : @YES, @"structuredContent": body,
              @"content": @[@{@"type": @"text", @"text": text}]};
 }
 

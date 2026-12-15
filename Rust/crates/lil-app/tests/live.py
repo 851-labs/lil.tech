@@ -52,7 +52,7 @@ def check(program, path):
         ]
         responses = exchange(path, frames)[1:]
         assert [row["result"]["structuredContent"] for row in responses] == replies[len(commands):]
-        assert responses[1]["result"]["isError"]
+        assert responses[1]["result"]["isError"] is True
         _, log = app.communicate(timeout=5)
         assert app.returncode == 0, log
         assert "Active tab 1, focused pane 1." in log, log
