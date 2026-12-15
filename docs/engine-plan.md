@@ -8,12 +8,24 @@ Write down what you expect, then make that example run as a test. When a rule ch
 
 **On this page**
 
+- [First change](#first-change)
 - [Close a pane while it opens](#close-a-pane-while-it-opens)
 - [Testing the timing](#testing-the-timing)
 - [Where animations run](#where-animations-run)
 - [Build order](#build-order)
 - [Editing an app while it runs](#editing-an-app-while-it-runs)
 - [Other cases to test](#other-cases-to-test)
+
+## First change
+
+Start with **Next Tab**. A held key should land on the same tab whether the display refreshes at 60 or 120 Hz. Two quick presses should still count as two presses.
+
+- [ ] Run the [held key and separate press examples](experiments/behavior.md#hold-next-tab) against a Rust session that works without a window.
+- [ ] Use that session in the window. Advance to the time of each key event before deciding whether to accept a repeat.
+- [ ] Run the offscreen keyboard, tab drag and demo scenes. Check that each comes to rest and that the keyboard visits tabs in order.
+- [ ] Remove the second copy of the repeat rule from the [replay helper](experiments/behavior.md#replay-helper).
+
+After that, try closing a pane during a split, then dragging a tab across two others. For each interaction, write down what should happen, make it repeatable without a window, then check it in the app. Commit each working change separately.
 
 ## Close a pane while it opens
 
