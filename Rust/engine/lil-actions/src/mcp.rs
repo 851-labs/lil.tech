@@ -192,7 +192,7 @@ impl<K: Copy> Catalog<'_, K> {
             }
             "tools/list" if !params.contains_key("cursor") => self.tools(),
             "tools/list" => return invalid(),
-            "tools/call" => match tool_result(params, call) {
+            "tools/call" => match tool_result(self, params, call) {
                 Ok(fields) => fields,
                 Err(message) => return error(&id, -32602, message),
             },
@@ -246,7 +246,8 @@ fn initialize(params: &Object) -> Option<String> {
 
 // Malformed requests get protocol errors. Invalid tool inputs and app
 // rejections return tool content so the caller can correct the arguments.
-fn tool_result<E: Display>(
+fn tool_result<K: Copy, E: Display>(
+    catalog: &Catalog<'_, K>,
     params: &Object,
     call: impl FnOnce(&str, Option<&str>) -> Result<String, InvokeError<E>>,
 ) -> Result<String, &'static str> {
@@ -265,6 +266,9 @@ fn tool_result<E: Display>(
         && let Some(text) = args.get("text").and_then(Value::text)
     {
         call(name, Some(text))
+    } else if name != "status" && catalog.resolve(name).is_none() {
+        // A malformed argument bypasses the handler's usual name lookup.
+        Err(InvokeError::UnknownAction)
     } else {
         Err(InvokeError::InvalidArguments)
     };

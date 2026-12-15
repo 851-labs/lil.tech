@@ -65,6 +65,24 @@ fn the_handshake_precedes_dispatch_and_notifications_never_call_tools() {
 }
 
 #[test]
+fn unknown_names_remain_protocol_errors_even_with_unrecognized_arguments() {
+    let input = [
+        INIT, READY,
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"missing","arguments":{"note":"private"}}}"#,
+        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"missing","arguments":{"text":0}}}"#,
+        r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"tick","arguments":{"note":"private"}}}"#,
+        TICK,
+    ].join("\n");
+    let (n, rows) = run(input.as_bytes());
+    assert_eq!(n, 1);
+    assert_eq!(rows.len(), 5);
+    assert!(rows[1..3].iter().all(|r| r.contains(r#""code":-32602"#)));
+    assert!(rows[3].contains(r#""isError":true"#));
+    assert!(rows[4].contains(r#""text":"1""#));
+    assert!(rows.iter().all(|r| !r.contains("private")));
+}
+
+#[test]
 fn malformed_frames_and_oversized_suffixes_do_not_dispatch_or_desync() {
     let mut input = format!("{INIT}\n{READY}\n").into_bytes();
     input.extend_from_slice(b"\xff\n");
