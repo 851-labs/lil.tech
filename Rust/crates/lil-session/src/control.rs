@@ -86,23 +86,46 @@ fn ids(values: impl Iterator<Item = u32>) -> String {
 /// Returns one JSON object without a line ending. Status reads never step motion.
 /// Replies contain only fixed text, numbers and booleans. Never echo input.
 pub fn execute(session: &mut Session, at: Duration, line: &str) -> String {
+    handle(session, at, line).json
+}
+
+/// Reading status or rejecting a request should leave an idle window asleep.
+pub struct Reply {
+    pub json: String,
+    pub redraw: bool,
+}
+
+pub fn handle(session: &mut Session, at: Duration, line: &str) -> Reply {
     let command = parse(line);
+    match apply(session, at, command) {
+        Ok(json) => Reply {
+            json,
+            redraw: !matches!(command, Some(Command::Status | Command::Layout)),
+        },
+        Err(json) => Reply {
+            json,
+            redraw: false,
+        },
+    }
+}
+
+fn apply(session: &mut Session, at: Duration, command: Option<Command>) -> Result<String, String> {
     match command {
         Some(Command::Status) => {}
         Some(Command::Layout) => {}
         Some(Command::Run(action)) => session.dispatch(at, action),
         Some(Command::Focus(pane)) => {
             if !session.workspace().pane_ids().contains(&pane) {
-                return format!(r#"{{"ok":false,"error":"pane_gone","message":"pane {} is not in the active tab"}}"#, pane.0);
+                return Err(format!(r#"{{"ok":false,"error":"pane_gone","message":"pane {} is not in the active tab"}}"#, pane.0));
             }
             session.press_pane(at, pane);
         }
         Some(Command::Select(tab)) => {
             if let Err(error) = session.select_tab(at, tab) {
-                return format!(r#"{{"ok":false,"error":"tab_gone","message":"{error}"}}"#);
+                return Err(format!(r#"{{"ok":false,"error":"tab_gone","message":"{error}"}}"#));
             }
         }
-        None => return r#"{"ok":false,"error":"invalid_command","message":"expected a single status, list, layout, tab or pane command"}"#.into(),
+        None => return Err(r#"{"ok":false,"error":"invalid_command","message":"expected a single status, list, layout, tab or pane command"}"#.into()),
     }
 
     let workspace = session.workspace();
@@ -129,7 +152,7 @@ pub fn execute(session: &mut Session, at: Duration, line: &str) -> String {
             .join(",");
         layout = format!(r#","layout":[{rects}]"#);
     }
-    format!(
+    Ok(format!(
         r#"{{"ok":true,"tabs":[{tabs}],"active_tab":{active},"focused_pane":{focused},"panes":[{panes}],"zoomed":{zoomed}{layout}}}"#
-    )
+    ))
 }

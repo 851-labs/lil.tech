@@ -1,20 +1,28 @@
 //! AppKit supplies the same monotonic clock for input and drawing.
 
 use std::num::NonZeroU32;
+use std::path::Path;
 use std::time::Duration;
 
 use lil_layout::{Axis, PaneId, TabId};
 use lil_macos::access::{self, Item};
 use lil_macos::window::{self, Cursor, Input, Mode, Response, Window};
 use lil_scene::Scene;
+use lil_session::control;
 
+use crate::ipc::Server;
 use crate::scene::Hit;
 use crate::view::{Pointer, View};
 
-pub fn open(demo: bool, smoke: Option<NonZeroU32>) -> Result<(), String> {
+pub fn open(demo: bool, smoke: Option<NonZeroU32>, listen: Option<&Path>) -> Result<(), String> {
     let (width, height) = if demo { (820., 560.) } else { (1040., 680.) };
     let lead = demo.then_some(if smoke.is_some() { 0. } else { 4. });
     let mut app = App::new(View::new(width, height, lead));
+    if let Some(path) = listen {
+        app.server = Some(
+            Server::listen(path, window::wake).map_err(|e| format!("{} — {e}", path.display()))?,
+        );
+    }
     window::run(
         &mut app,
         width,
@@ -36,6 +44,7 @@ struct App {
     view: View,
     last: Option<Duration>,
     frames: usize,
+    server: Option<Server>,
 }
 
 impl App {
@@ -44,6 +53,7 @@ impl App {
             view,
             last: None,
             frames: 0,
+            server: None,
         }
     }
 
@@ -66,6 +76,19 @@ impl App {
         if !moving && !self.view.session.has_pointer_capture() {
             self.last = None;
         }
+    }
+
+    fn drain(&mut self) -> bool {
+        let mut redraw = false;
+        if let Some(server) = &self.server {
+            let session = &mut self.view.session;
+            server.drain(|line| {
+                let reply = control::handle(session, session.time(), line);
+                redraw |= reply.redraw;
+                reply.json
+            });
+        }
+        redraw
     }
 }
 
@@ -101,10 +124,14 @@ impl Window for App {
             Input::Cancel => view.cancel(),
             Input::Resize { width, height } => {
                 view.resize(width, height);
+                // The worker can accept a request while AppKit is starting.
+                if self.frames == 0 {
+                    self.drain();
+                }
                 true
             }
             Input::MotionPreference => true,
-            Input::Wake => false,
+            Input::Wake => self.drain(),
             Input::ActivateTab(id) => {
                 let session = &mut view.session;
                 reply.handled = session.select_tab(session.time(), TabId(id)).is_ok();

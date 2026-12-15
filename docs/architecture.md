@@ -46,6 +46,7 @@ Rust/crates/
 │       ├── main.rs         Open the window and connect it to a session
 │       ├── commands.rs     Map shortcuts to actions
 │       ├── host.rs         Handle input, advance time and schedule redraws
+│       ├── ipc.rs          Connect a local client to the open workspace
 │       ├── scene.rs        Draw and hit-test the same pane and tab geometry
 │       ├── view.rs         Translate events, draw a frame and request redraws
 │       ├── theme.rs        Colors, fonts and spacing
@@ -55,6 +56,7 @@ Rust/crates/
 │   ├── src/
 │   │   ├── lib.rs          Advance time, dispatch actions and handle repeats
 │   │   ├── action.rs       Map actions to operations and decide which repeat
+│   │   ├── control.rs      Parse workspace commands and describe the result
 │   │   └── pointer.rs      Track a press or drag until release
 │   └── tests/
 │       ├── behavior.rs     Replay input through the public API
@@ -87,7 +89,7 @@ Read `session.workspace().tab_ids()` for the live tabs in bar order. A [click](.
 - If Mail is open, the call returns `Ok(Selection { active_tab, focused_pane })`, even if Mail was already active. You can also read `session.selection()` at any time.
 - If Mail closed, the call returns `Err(TabGone(id))`. The [tests](../Rust/crates/lil-session/tests/selection.rs) check this while Mail is still shrinking in `session.workspace().frame()`.
 
-A tab ID belongs to one workspace. When we add [CLI and MCP support](apps.md#checking-the-result), the host will need to check access and look up the session by workspace ID before it passes the tab ID to the session.
+A tab ID belongs to one workspace. In the [CLI](commands.md#control-an-open-window), the socket path chooses the window. The session then checks the ID against that workspace’s live tabs.
 
 ## Trying a different spring solver
 

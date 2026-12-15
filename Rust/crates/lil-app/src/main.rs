@@ -4,16 +4,21 @@ mod commands;
 mod demo;
 #[cfg(target_os = "macos")]
 mod host;
+#[cfg(unix)]
+mod ipc;
 mod offscreen;
 mod scene;
 mod theme;
 mod view;
 
-const USAGE: &str = "lil [--demo] [--smoke MS]
+use std::process::ExitCode;
+
+const USAGE: &str = "lil [--demo] [--smoke MS] [--listen PATH]
+lil --socket PATH COMMAND
 lil --render [demo|tabs|hold] [--scale 1|2]
 lil --headless";
 
-fn run() -> Result<(), String> {
+fn run() -> Result<ExitCode, String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
@@ -22,13 +27,21 @@ fn run() -> Result<(), String> {
                 "{USAGE}\n\nWorkspace commands\n{}",
                 lil_session::control::USAGE
             );
-            Ok(())
         }
-        ["--headless"] => {
-            headless(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string())
+        #[cfg(unix)]
+        ["--socket", path, command @ ..] if !command.is_empty() => {
+            let reply = ipc::request(std::path::Path::new(path), &command.join(" "))
+                .map_err(|e| format!("{path} — {e}"))?;
+            println!("{reply}");
+            if !reply.starts_with(r#"{"ok":true,"#) {
+                return Ok(ExitCode::FAILURE);
+            }
         }
-        _ => native(&args),
+        ["--headless"] => headless(std::io::stdin().lock(), std::io::stdout().lock())
+            .map_err(|e| e.to_string())?,
+        _ => native(&args)?,
     }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn headless(input: impl std::io::BufRead, mut output: impl std::io::Write) -> std::io::Result<()> {
@@ -52,16 +65,22 @@ fn native(args: &[&str]) -> Result<(), String> {
     let usage = USAGE;
     let mut args = args.iter().copied().peekable();
     if args.next_if_eq(&"--render").is_none() {
-        let demo = args.next_if_eq(&"--demo").is_some();
-        let smoke = if args.next_if_eq(&"--smoke").is_some() {
-            Some(args.next().and_then(|s| s.parse().ok()).ok_or(usage)?)
-        } else {
-            None
-        };
-        if args.next().is_some() {
-            return Err(usage.into());
+        let mut demo = false;
+        let mut smoke = None;
+        let mut listen = None;
+        while let Some(arg) = args.next() {
+            match arg {
+                "--demo" if !demo => demo = true,
+                "--smoke" if smoke.is_none() => {
+                    smoke = Some(args.next().and_then(|s| s.parse().ok()).ok_or(usage)?)
+                }
+                "--listen" if listen.is_none() => {
+                    listen = Some(std::path::Path::new(args.next().ok_or(usage)?))
+                }
+                _ => return Err(usage.into()),
+            }
         }
-        return host::open(demo, smoke);
+        return host::open(demo, smoke, listen);
     }
     let name = args.next_if(|arg| !arg.starts_with('-'));
     let scene = offscreen::Scene::named(name).ok_or(usage)?;
@@ -98,9 +117,12 @@ fn native(_args: &[&str]) -> Result<(), String> {
     Err("the native renderer currently needs macOS. Use --headless for a session on stdin.".into())
 }
 
-fn main() {
-    if let Err(error) = run() {
-        eprintln!("lil: {error}");
-        std::process::exit(1);
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("lil: {error}");
+            ExitCode::FAILURE
+        }
     }
 }

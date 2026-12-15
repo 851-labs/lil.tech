@@ -12,6 +12,30 @@ printf '%s\n' 'pane split down' layout 'tab new' 'tab move left' 'tab select 1' 
 
 The first split gives focus to pane 2. The two panes have the same width and height, and pane 2 starts eight points below pane 1. When the second tab moves to the left, tab 1 is on the right. `tab select 1` still takes you back to the split.
 
+## Control an open window
+
+The window accepts commands only when you start it with `--listen`. The path chooses the workspace. In this example each invocation of `--socket` talks to the same window.
+
+```sh
+dir=$(mktemp -d /tmp/lil.XXXXXXXX)
+socket="$dir/workspace.sock"
+target/debug/lil --listen "$socket" &
+```
+
+Once the window opens, try the following in the same shell.
+
+```sh
+target/debug/lil --socket "$socket" pane split down
+target/debug/lil --socket "$socket" layout
+target/debug/lil --socket "$socket" pane select 1
+```
+
+The [listener](../Rust/crates/lil-app/src/ipc.rs) uses a Unix socket in a private directory owned by your user. Any process running as you that can reach that socket can control this workspace, including closing a tab. The app refuses to overwrite an existing file. Closing the window removes its socket. Run `rmdir "$dir"` afterward to remove the empty directory.
+
+One worker waits for requests. It sends each complete line to the UI thread and waits for the reply. A read at rest leaves drawing paused. A change such as a split requests a frame. If the caller times out after sending a change, check `status` before retrying it.
+
+To check the two paths together on macOS, run `python3 crates/lil-app/tests/live.py target/debug/lil`. The [test](../Rust/crates/lil-app/tests/live.py) opens a temporary invisible window, sends the same commands to both sessions and compares all their JSON replies.
+
 ## Commands
 
 | Command | Meaning |
