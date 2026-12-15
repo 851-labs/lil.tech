@@ -65,14 +65,13 @@ The MCP client can opt in with `target/debug/lil --mcp "$socket" --mail`. At sta
 
 These commands return no draft text, source paths or compiler diagnostics. A socket client cannot choose a file to run. A separate process with permission to write the trusted file can still change the code that runs when you save.
 
-On a logged-in Mac, run the [protocol checks](../Rust/crates/lil-app/tests/mcp.py) and the [end-to-end check](../Rust/crates/lil-app/tests/live.py) after building the app.
+On a logged-in Mac, [run the integration tests](../Rust/check-native.py) from `Rust/`.
 
 ```sh
-python3 crates/lil-app/tests/mcp.py target/debug/lil
-python3 crates/lil-app/tests/live.py target/debug/lil
+python3 check-native.py
 ```
 
-The second check uses a temporary, invisible window. It compares the CLI and MCP replies with the results of the same commands in a fresh headless session.
+The [protocol test](../Rust/crates/lil-app/tests/mcp.py) checks each command against a simulated host. The [window test](../Rust/crates/lil-app/tests/live.py) sends CLI and MCP requests to an invisible window and compares the replies with a fresh headless session. The [inbox test](../Rust/crates/lil-app/tests/mail.py) edits a temporary Rust filter and checks what both clients can see. The [AppKit tests](../Rust/crates/lil-macos/tests/check.sh) run under AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ## Commands
 

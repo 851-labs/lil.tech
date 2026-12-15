@@ -64,6 +64,8 @@ The [pre-commit hook](../.githooks/pre-commit) checks staged whitespace and runs
 
 Run `git hook run pre-commit` to check what you’ve staged. A failed check stops the commit. Push each working checkpoint to `main` with `git push origin main`.
 
+On a logged-in Mac, run `python3 Rust/check-native.py` from the repository root to [check the window and its clients](commands.md#control-the-sample-inbox). It builds offline and runs the AppKit, CLI, MCP and editable inbox tests in parallel. The windows stay hidden. This check runs separately from the hook.
+
 GitHub accepts direct pushes from anyone with write access. The hook runs only in clones that enable it. GitHub Actions still handles [site deployments](../.github/workflows/main.yml) and [preview deployments](../.github/workflows/pr.yml) for pull requests.
 
 ## How the window draws a frame
