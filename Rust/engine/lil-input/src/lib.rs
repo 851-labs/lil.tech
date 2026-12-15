@@ -1,4 +1,4 @@
-//! Button interaction in window points. Keep one [`Buttons`] per focus group,
+//! Button interaction and [`Drag`] tracking in window points. Keep one [`Buttons`] per focus group,
 //! update its targets whenever layout changes, then deliver events in order.
 //!
 //! ```
@@ -19,6 +19,9 @@
 
 use std::collections::HashMap;
 
+mod drag;
+
+pub use drag::{Drag, DragSample};
 pub use lil_geometry::Rect;
 
 /// A button in paint order. Keep its nonzero ID stable across frames and reordering.
