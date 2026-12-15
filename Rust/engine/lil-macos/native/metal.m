@@ -334,8 +334,11 @@ int lil_metal_draw(void *handle, void *raw_drawable, uint32_t width, uint32_t he
         }
         [encoder endEncoding];
         if (drawable) {
-            [command presentDrawable:drawable];
+            // presentDrawable: runs outside the main thread's transaction.
+            // Wait for scheduling only. The GPU can finish after we return.
             [command commit];
+            [command waitUntilScheduled];
+            [drawable present];
             return 1;
         }
 #if LIL_MANAGED_TEXTURES

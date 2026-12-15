@@ -437,6 +437,7 @@ static bool frame(void *context, double now, float width, float height, float sc
     assert(drawable.texture.width == width * scale && drawable.texture.height == height * scale);
     NSView *surface = activeView.subviews.firstObject;
     assert([surface.layer isKindOfClass:CAMetalLayer.class]);
+    assert(drawable.layer == surface.layer && drawable.layer.presentsWithTransaction);
     assert(surface.subviews.count == 0 && NSEqualRects(surface.frame, activeView.bounds));
     assert(![surface hitTest:NSMakePoint(10, 10)]);
     assert(![activeView.layer isKindOfClass:CAMetalLayer.class]);

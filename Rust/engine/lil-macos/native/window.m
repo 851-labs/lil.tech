@@ -7,7 +7,9 @@
 #import "watch.h"
 #import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
-#import <QuartzCore/CAMetalDisplayLink.h>
+#import <QuartzCore/CADisplayLink.h>
+#import <QuartzCore/CAMetalLayer.h>
+#import <QuartzCore/CATransaction.h>
 
 // Keep the layer-hosting view a leaf. The parent receives canvas events
 // and can mount AppKit controls above this surface without changing Metal.
@@ -20,12 +22,12 @@
 @end
 
 API_AVAILABLE(macos(14.0))
-@interface LilView : LilAccessibleView <NSWindowDelegate, CAMetalDisplayLinkDelegate> {
+@interface LilView : LilAccessibleView <NSWindowDelegate> {
     void *_context;
     LilInput _input;
     LilFrame _render;
     CAMetalLayer *_surface;
-    CAMetalDisplayLink *_link;
+    CADisplayLink *_link;
     LilAppearance _appearance;
     BOOL _appearanceValid;
     NSSize _lastSize;
@@ -241,19 +243,23 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     _link.paused = !_smoke && !(self.window.occlusionState & NSWindowOcclusionStateVisible);
 }
 
-- (void)metalDisplayLink:(CAMetalDisplayLink *)link needsUpdate:(CAMetalDisplayLinkUpdate *)update {
+- (void)displayFrame:(CADisplayLink *)link {
     if (self != activeView || !_pending || link.paused) return;
     @autoreleasepool {
-        id<CAMetalDrawable> drawable = update.drawable;
-        // The link can have one old drawable queued during a resize.
+        id<CAMetalDrawable> drawable = _surface.nextDrawable;
+        // The layer can have one old drawable queued during a resize.
         CGSize pixels = _surface.drawableSize;
         if (!drawable || drawable.texture.width != pixels.width ||
             drawable.texture.height != pixels.height) return;
         NSSize size = self.bounds.size;
         // Consume the request first so a request during rendering survives.
         _pending = NO;
+        // The callback positions AppKit views and presents their Metal backdrop.
+        // Both must reach the window server in the same transaction.
+        [CATransaction begin];
         BOOL more = _render(_context, CACurrentMediaTime(), size.width, size.height,
                             _surface.contentsScale, (__bridge void *)drawable);
+        [CATransaction commit];
         _drewFrame = YES;
         if (more) [self requestFrame];
         else if (!_pending) link.paused = YES;
@@ -472,6 +478,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     _surface = CAMetalLayer.layer;
     _surface.device = device;
     _surface.pixelFormat = MTLPixelFormatBGRA8Unorm;
+    _surface.presentsWithTransaction = YES;
     self.wantsLayer = YES;
     LilSurface *canvas = [[LilSurface alloc] initWithFrame:self.bounds];
     canvas.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
@@ -505,8 +512,10 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     for (NSNotificationName name in historyChanges)
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(historyChanged:) name:name object:nil];
     activeView = self;
-    _link = [[CAMetalDisplayLink alloc] initWithMetalLayer:_surface];
-    _link.delegate = self;
+    // Use the view's clock and acquire the drawable ourselves. In a mixed
+    // AppKit/Metal window CAMetalDisplayLink's prequeued drawable can trail
+    // the controls even when presentsWithTransaction is enabled.
+    _link = [self displayLinkWithTarget:self selector:@selector(displayFrame:)];
     _reduceMotion = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     [self updateSize];
     [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
