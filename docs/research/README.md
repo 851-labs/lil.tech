@@ -17,3 +17,15 @@ The Rust framework behind Zed. Our prototype uses it for windows, input and draw
 ### [AppKit](appkit.md)
 
 How macOS routes clicks, keyboard events and text input to the right view in a window.
+
+### [Makepad](makepad.md)
+
+A Rust UI framework with its own macOS backend, Metal renderer and tiling window manager.
+
+### [Dear ImGui](dear-imgui.md)
+
+An immediate-mode UI library in C++. It uses stable IDs to remember which control you pressed between frames.
+
+### [AccessKit](accesskit.md)
+
+How a custom renderer can tell a screen reader which tabs exist, where they are and which one is selected.
