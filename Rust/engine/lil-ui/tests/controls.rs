@@ -1,6 +1,6 @@
 use lil_ui::scene::Command;
 use lil_ui::{
-    Action, App, ButtonStyle, Context, Event, Input, Key, KeyPress, Rect, Role, Runtime, Ui,
+    Action, App, ButtonStyle, Context, Event, Input, Key, KeyPress, Rect, Role, Runtime, Ui, Window,
 };
 use std::time::Duration;
 
@@ -170,6 +170,23 @@ fn the_clip_is_shared_by_paint_accessibility_and_pointer_input() {
         let event = Event::Input(Input::Press { x, y });
         assert_eq!(rt.input(NOW, event).handled, hit);
         assert_eq!(rt.captured(), hit.then_some(3));
+    }
+}
+
+#[test]
+fn unsupported_sizes_and_malformed_options_are_rejected_before_opening_a_window() {
+    for args in [
+        vec!["--size", "19", "24", "--inspect"],
+        vec!["--size", "8193", "999", "--inspect"],
+        vec!["--action"],
+        vec!["--action", "missing", "--inspect"],
+        vec!["--render", "3"],
+        vec!["--size", "30", "--help"],
+    ] {
+        let result = Window::new("Form", 100., 80.)
+            .min_size(20., 20.)
+            .run_with(Form::default(), args.into_iter().map(String::from));
+        assert!(result.is_err());
     }
 }
 

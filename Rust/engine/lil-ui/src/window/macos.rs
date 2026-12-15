@@ -1,0 +1,284 @@
+//! The only part of lil-ui that calls a particular operating system.
+mod paragraph;
+
+use super::Window;
+use crate::{App, Event, Input, Key, KeyPress, Role, Runtime, Scene};
+use lil_macos::{
+    access::{self, ViewControl},
+    window::{self, Edit, Input as Native, Mode, Response, TextEditor, TextField, WindowOptions},
+};
+use std::{
+    io::{self, Write},
+    time::Duration,
+};
+
+pub(super) fn run<A: App>(
+    options: Window<'_>,
+    mut rt: Runtime<A>,
+    args: &[&str],
+) -> Result<(), String> {
+    let mode = match args {
+        ["--render", ..] => {
+            let scale = if args.get(1) == Some(&"2") { 2. } else { 1. };
+            let scene = rt.frame(Duration::ZERO, false, Some(paragraph::paint));
+            return render(scene, scale);
+        }
+        ["--smoke", duration] => Mode::Smoke(
+            duration
+                .parse()
+                .map_err(|_| "expected --smoke followed by a positive duration in milliseconds")?,
+        ),
+        _ => Mode::Interactive,
+    };
+    let bounds = rt.ui.bounds();
+    WindowOptions::new(options.title, bounds.w, bounds.h)
+        .min_size(options.minimum.0, options.minimum.1)
+        .managed_focus(true)
+        .run(
+            &mut Host {
+                app: rt,
+                origin: None,
+            },
+            mode,
+        )
+}
+
+struct Host<A: App> {
+    app: Runtime<A>,
+    origin: Option<Duration>,
+}
+
+impl<A: App> Host<A> {
+    // AppKit supplies system uptime. The app's clock starts at zero, including
+    // any actions applied before the first event or frame.
+    fn elapsed(&mut self, at: Duration) -> Duration {
+        at.saturating_sub(*self.origin.get_or_insert(at))
+    }
+}
+
+impl<A: App> window::Window for Host<A> {
+    fn input(&mut self, at: Duration, input: Native, reduce_motion: bool) -> Response {
+        let at = self.elapsed(at);
+        let rt = &mut self.app;
+        rt.set_reduced_motion(reduce_motion);
+        let drag = matches!(input, Native::Press { y, .. } if y < 32.);
+        // A delayed arrow or Escape from the previous focus owner must not
+        // become a shortcut in the current document.
+        if let Native::Edit { field, .. } = input
+            && rt.focused() != Some(field)
+        {
+            return Response::default();
+        }
+        // While the text system owns a marked range only it may commit text.
+        // Deferring actions here also prevents switching to another document.
+        if window::editor_is_composing()
+            && matches!(
+                input,
+                Native::Key { .. }
+                    | Native::Press { .. }
+                    | Native::Release { .. }
+                    | Native::ActivateControl(_)
+            )
+        {
+            return Response {
+                handled: !matches!(input, Native::ActivateControl(_)),
+                redraw: rt.needs_frame(),
+                ..Response::default()
+            };
+        }
+        let Some(event) = event(input) else {
+            return Response {
+                redraw: rt.needs_frame(),
+                ..Response::default()
+            };
+        };
+        let reply = rt.input(at, event);
+        if let Some(error) = rt.take_error() {
+            eprintln!("{error}");
+        }
+        Response {
+            handled: reply.handled,
+            redraw: reply.redraw,
+            drag_window: drag && !reply.handled,
+            ..Response::default()
+        }
+    }
+    fn frame(&mut self, at: Duration, width: f32, height: f32) -> (Scene, bool) {
+        let at = self.elapsed(at);
+        let rt = &mut self.app;
+        let bounds = rt.ui.bounds();
+        if (width, height) != (bounds.w, bounds.h) {
+            rt.input(at, Event::Resize { width, height });
+        }
+        let scene = rt.frame(at, true, None);
+        editors(rt);
+        let focused = rt.focused();
+        let mounted = rt.ui.document(focused).map(|e| e.id);
+        let controls: Vec<_> = rt
+            .elements()
+            .iter()
+            .filter_map(|e| {
+                let (id, name, r) = (e.id, e.label.as_str(), e.bounds);
+                Some(match e.role {
+                    Role::Label => ViewControl::label(id, name, r),
+                    Role::Button => ViewControl::button(id, name, r, e.enabled),
+                    Role::Toggle { checked } => {
+                        ViewControl::toggle(id, name, r, checked, e.enabled)
+                    }
+                    Role::Choice { selected } => {
+                        ViewControl::choice(id, name, r, selected, e.enabled)
+                    }
+                    Role::Field | Role::Editor if focused == Some(id) || mounted == Some(id) => {
+                        return None;
+                    }
+                    Role::Field | Role::Editor => ViewControl::button(id, name, r, true),
+                })
+            })
+            .collect();
+        access::publish_view_controls(&controls, focused);
+        (scene, rt.needs_frame())
+    }
+}
+
+fn editors<A: App>(rt: &Runtime<A>) {
+    let active = rt.focused().and_then(|id| rt.ui.editor_for(id));
+    let field = active.filter(|e| !e.multiline).map(|e| TextField {
+        id: e.id.try_into().unwrap(),
+        bounds: e.bounds.inset(6.),
+        initial: &e.text,
+        placeholder: &e.placeholder,
+    });
+    let document = rt.ui.document(rt.focused());
+    let editor = document.map(|e| TextEditor {
+        id: e.id.try_into().unwrap(),
+        bounds: e.bounds,
+        text: &e.text,
+        revision: e.revision,
+    });
+    if field.is_none() {
+        window::set_field(None);
+    }
+    if !window::set_editor(editor) {
+        return;
+    }
+    if let Some(doc) = document {
+        window::set_editor_label(&doc.placeholder);
+        window::focus_editor(rt.focused() == Some(doc.id));
+    }
+    if field.is_some() {
+        window::set_field(field);
+    }
+}
+
+fn event(input: Native) -> Option<Event> {
+    Some(match input {
+        Native::Press { x, y } => Event::Input(Input::Press { x, y }),
+        Native::Move { x, y, pressed } => Event::Input(Input::Move { x, y, pressed }),
+        Native::Release { x, y } => Event::Input(Input::Release { x, y }),
+        Native::Cancel => Event::Input(Input::Cancel),
+        Native::ActivateControl(id) => Event::Input(Input::Activate(id)),
+        Native::Scroll { x, y, delta } => Event::Scroll { x, y, delta },
+        Native::Resize { width, height } => Event::Resize { width, height },
+        Native::Key {
+            key,
+            modifiers,
+            repeated,
+        } => {
+            let key = match key {
+                9 | 25 => Key::Tab,
+                13 | 3 | 10 => Key::Enter,
+                32 => Key::Space,
+                8 | 127 => Key::Backspace,
+                27 => Key::Escape,
+                0xf700 => Key::Up,
+                0xf701 => Key::Down,
+                0xf702 => Key::Left,
+                0xf703 => Key::Right,
+                0xf728 => Key::Delete,
+                0xf729 => Key::Home,
+                0xf72b => Key::End,
+                0xf72c => Key::PageUp,
+                0xf72d => Key::PageDown,
+                0 => return None,
+                value => Key::Char(char::from_u32(value)?),
+            };
+            Event::Key(KeyPress {
+                key,
+                command: modifiers & 1 != 0,
+                shift: modifiers & 2 != 0,
+                alt: modifiers & 4 != 0,
+                control: modifiers & 8 != 0,
+                repeated,
+            })
+        }
+        Native::Edit {
+            field,
+            action,
+            text,
+        } => match action {
+            Edit::Changed => Event::Edit { id: field, text },
+            Edit::Submit => Event::Submit(field),
+            Edit::Cancel => Event::Key(KeyPress::new(Key::Escape)),
+            Edit::Up => Event::Key(KeyPress::new(Key::Up)),
+            Edit::Down => Event::Key(KeyPress::new(Key::Down)),
+        },
+        _ => return None,
+    })
+}
+
+/// Write a PAM stream. Convert premultiplied BGRA to straight RGBA.
+fn render(scene: Scene, scale: f32) -> Result<(), String> {
+    let mut image = lil_macos::Renderer::new()?.offscreen(&scene, scale)?;
+    for pixel in image.pixels.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+        let alpha = u32::from(pixel[3]);
+        if alpha != 0 && alpha < 255 {
+            for v in &mut pixel[..3] {
+                *v = ((u32::from(*v) * 255 + alpha / 2) / alpha).min(255) as u8;
+            }
+        }
+    }
+    let mut out = io::stdout().lock();
+    writeln!(
+        out,
+        "P7\nWIDTH {}\nHEIGHT {}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR",
+        image.width, image.height
+    )
+    .and_then(|_| out.write_all(&image.pixels))
+    .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Ui;
+    use window::Window as _;
+
+    #[derive(Default)]
+    struct Timer(Duration);
+    impl App for Timer {
+        type Action = ();
+        fn update(&mut self, _: ()) -> Result<(), String> {
+            Ok(())
+        }
+        fn view(&self, _: &mut Ui<()>) {}
+        fn animate(&mut self, at: Duration, _: bool) -> bool {
+            self.0 = at;
+            false
+        }
+    }
+
+    #[test]
+    fn input_and_frames_share_a_clock_relative_to_launch() {
+        let mut host = Host {
+            app: Runtime::new(Timer::default(), 100., 80.),
+            origin: None,
+        };
+        let uptime = Duration::from_secs(48_000);
+        host.input(uptime, Native::Cancel, false);
+        assert_eq!(host.app.model().0, Duration::ZERO);
+        let gap = Duration::from_millis(65);
+        host.frame(uptime + gap, 100., 80.);
+        assert_eq!(host.app.model().0, gap);
+    }
+}

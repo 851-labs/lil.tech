@@ -25,12 +25,16 @@
 //! rt.command(Duration::ZERO, "add").unwrap();
 //! assert_eq!(rt.model().0, 2);
 //! ```
+//!
+//! [Window::run] adds command-line and native entry points. Disable the
+//! `native` feature to build the portable application without linking a window system.
 
 #![forbid(unsafe_code)]
 
 mod app;
 mod runtime;
 mod ui;
+mod window;
 
 pub use app::{App, Context, Event, Key, KeyPress};
 pub use lil_actions::{self as actions, Action, Catalog};
@@ -40,3 +44,4 @@ pub use lil_motion as motion;
 pub use lil_scene::{self as scene, Align, Color, Icon, Rect, Scene};
 pub use runtime::{Reply, Runtime, Statistics};
 pub use ui::{ButtonStyle, Element, Role, Ui};
+pub use window::Window;
