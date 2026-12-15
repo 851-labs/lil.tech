@@ -127,6 +127,64 @@ static void choices(TestView *view) {
     assert([view.accessibilityChildren.firstObject accessibilityPerformPress] && view.pressed.id == 10);
 }
 
+// A removed element clears its caption. Remember the last one exposed to observers.
+@interface CaptionObserver : NSObject
+@property(nonatomic, copy) NSString *last;
+@end
+
+@implementation CaptionObserver
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object
+                       change:(NSDictionary *)change context:(void *)context {
+    if ([object accessibilityLabel]) self.last = [object accessibilityLabel];
+}
+@end
+
+static void scrolling(TestView *view) {
+    LilAXItem rows[] = {
+        {LilAXButton, 31, 12,  4, 190, 24},
+        {LilAXChoice, 32, 12, 32, 190, 24},
+        {LilAXToggle | LilAXChecked, 33, 12, 60, 190, 24},
+    };
+    const char *names[] = {"Previous", "First", "Show details"};
+    [view updateViewAccessibility:rows count:3 labels:names focused:31];
+    NSArray *before = view.accessibilityChildren;
+    NSAccessibilityElement *gone = before[0], *choice = before[1], *toggle = before[2];
+    CaptionObserver *caption = [CaptionObserver new];
+    [choice addObserver:caption forKeyPath:@"accessibilityLabel" options:0 context:NULL];
+
+    // Keep the visible row count constant while shifting the leading row out.
+    LilAXItem next[] = {
+        {LilAXChoice | LilAXChecked, 32, 12, -4, 190, 24},
+        {LilAXToggle | LilAXDisabled, 33, 12, 24, 190, 24},
+        {LilAXButton, 34, 12, 52, 190, 24},
+    };
+    const char *labels[] = {"Renamed", "Details", "Next"};
+    [view updateViewAccessibility:next count:3 labels:labels focused:31];
+    NSArray *visible = view.accessibilityChildrenInNavigationOrder;
+    assert(visible.count == 3 && visible[0] == choice && visible[1] == toggle);
+    assert(!gone.accessibilityParent && ![gone accessibilityPerformPress]);
+    assert(view.accessibilityFocusedUIElement == view && !gone.isAccessibilityFocused);
+    assert([caption.last isEqual:@"Renamed"] && choice.isAccessibilitySelected);
+    assert([toggle.accessibilityLabel isEqual:@"Details"] && [toggle.accessibilityValue isEqual:@NO]);
+    assert(!toggle.isAccessibilityEnabled && ![toggle accessibilityPerformPress]);
+    NSRect clipped = NSMakeRect(12, NSHeight(view.bounds) - 20, 190, 20);
+    assert(NSEqualRects(choice.accessibilityFrame, [view.window convertRectToScreen:clipped]));
+    assert([view accessibilityHitTest:choice.accessibilityFrame.origin] == choice);
+    [view updateViewAccessibility:next count:3 labels:labels focused:32];
+    assert(choice.isAccessibilityFocused && [choice accessibilityPerformPress] && view.pressed.id == 32);
+
+    // A duplicate later in the list invalidates even the first occurrence.
+    // Observers must never receive a caption from either rejected row.
+    next[2].id = 32;
+    labels[0] = "Ambiguous";
+    [view updateViewAccessibility:next count:3 labels:labels focused:32];
+    [choice removeObserver:caption forKeyPath:@"accessibilityLabel"];
+    assert([caption.last isEqual:@"Renamed"]);
+    assert(view.accessibilityChildren.count == 1 && view.accessibilityChildren.firstObject == toggle);
+    assert(![choice accessibilityPerformPress] && !choice.isAccessibilityFocused);
+    assert(view.accessibilityFocusedUIElement == view);
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyProhibited];
@@ -138,6 +196,8 @@ int main(void) {
         assert([window makeFirstResponder:view] && !window.visible);
         standalone(view);
         choices(view);
+        scrolling(view);
+        assert(!window.visible);
 
         LilAXItem items[] = {
             {LilAXTab, 7, 10, 4, 140, 24}, {LilAXTab, 9, 150, 4, 140, 24},

@@ -193,10 +193,13 @@ static NSNumber *accessibilityKey(uint32_t kind, uint32_t identifier) {
         uint32_t kind = standalone ? viewKind(items[i].kind) : items[i].kind;
         changed = child.item.kind != kind || child.item.id != items[i].id;
         if (standalone && (!labels || !labels[i])) changed = YES;
-        if (!changed) {
-            if (standalone) [child updateViewItem:items[i] label:labels[i]];
-            else child.item = items[i];
-        }
+        if (!changed && !standalone) child.item = items[i];
+    }
+    // A duplicate later in the list can invalidate an earlier ID. Check the
+    // entire list before notifying observers of label or value changes.
+    if (standalone && !changed) {
+        for (size_t i = 0; i < count; i++)
+            [_children[i] updateViewItem:items[i] label:labels[i]];
     }
     NSMutableDictionary<NSNumber *, LilAXChild *> *removed = _elements;
     if (changed) {
