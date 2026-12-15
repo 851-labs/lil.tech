@@ -61,6 +61,9 @@ int main(){@autoreleasepool {
     [w display];
     assert(host.layer==layer && field.layer && field.layer.superlayer==layer);
     assert(editor && w.firstResponder==editor && field.editable && field.selectable);
+    id focused = w.accessibilityFocusedUIElement;
+    assert([[focused accessibilityRole] isEqual:NSAccessibilityTextFieldRole]);
+    assert([[focused accessibilityLabel] isEqual:@"Find"]);
     assert(![field control:field textView:editor doCommandBySelector:@selector(insertTab:)]);
     assert(![field control:field textView:editor doCommandBySelector:@selector(insertBacktab:)]);
     assert(editor.allowsUndo && editor.undoManager);
@@ -109,6 +112,7 @@ int main(){@autoreleasepool {
     [field showIn:host frame:frame text:@"new" placeholder:@"Write"];
     editor=(NSTextView*)field.currentEditor;
     assert([editor.string isEqualToString:@"new"]);
+    assert([[w.accessibilityFocusedUIElement accessibilityLabel] isEqual:@"Write"]);
     assert(!editor.undoManager.canUndo);
     [editor setMarkedText:@"日本" selectedRange:NSMakeRange(2,0) replacementRange:here];
     unsigned prior=count;

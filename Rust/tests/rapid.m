@@ -21,6 +21,7 @@ static NSTextView *editor(NSWindow *w) {
 static void settings(NSWindow *w) {
     NSTextView *field = editor(w);
     assert(field.isFieldEditor);
+    assert([[w.accessibilityFocusedUIElement accessibilityLabel] isEqual:@"Search settings"]);
     [field insertText:@"contrast" replacementRange:NSMakeRange(0, 0)];
     [field interpretKeyEvents:@[key(w, 53, @"\x1b", 0)]];
     [w sendEvent:key(w, 0, @"a", 0)];
@@ -34,9 +35,22 @@ static void settings(NSWindow *w) {
 }
 
 static void notes(NSWindow *w) {
-    NSTextView *old = editor(w);
-    assert(!old.isFieldEditor);
     NSEventModifierFlags cmd = NSEventModifierFlagCommand;
+    // Press Pin through accessibility to move focus out of the document.
+    // A direct edit must reach the app before we switch notes on the same frame.
+    NSTextView *body = editor(w);
+    assert(!body.isFieldEditor);
+    id pin = nil;
+    for (id child in w.contentView.accessibilityChildren)
+        if ([[child accessibilityIdentifier] isEqual:@"lil.button.2"]) pin = child;
+    assert(pin && [pin accessibilityPerformPress] && w.firstResponder == w.contentView);
+    [body setAccessibilityValue:@"A changed note"];
+    assert(editor(w) == body);
+    assert([w.contentView handleKey:key(w, 30, @"]", cmd)]);
+    assert([w.contentView handleKey:key(w, 33, @"[", cmd)]);
+    assert([editor(w).string isEqual:@"A changed note"]);
+
+    NSTextView *old = editor(w);
     assert([w.contentView handleKey:key(w, 45, @"n", cmd)]);
     [w sendEvent:key(w, 0, @"a", 0)];
     assert(editor(w) != old && [editor(w).string isEqual:@"a"]);

@@ -31,6 +31,8 @@
         self.stringValue = text;
         self.placeholderString = placeholder;
         self.accessibilityLabel = placeholder;
+        // AppKit exposes the cell as the focused accessibility element.
+        self.cell.accessibilityLabel = placeholder;
         self.delegate = self;
         [host addSubview:self];
     }
