@@ -8,6 +8,7 @@ We’re building a Rust UI engine with no third-party dependencies. These notes 
 
 - [Windows and input](#windows-and-input)
 - [Animation and gestures](#animation-and-gestures)
+- [Layout and text](#layout-and-text)
 
 ## Windows and input
 
@@ -44,3 +45,13 @@ Cheng Lou’s notes and demos on springs, drag gestures, scrolling and when to d
 ### [SwiftUI](swiftui.md)
 
 How SwiftUI tracks state, decides which views to update and animates changes to their properties.
+
+## Layout and text
+
+### [Clay](clay.md)
+
+A small C layout library that calculates rectangles and returns a list of drawing commands.
+
+### [Jetpack Compose](jetpack-compose.md)
+
+How Android’s declarative UI framework separates measuring a tab, placing it on screen and drawing it.
