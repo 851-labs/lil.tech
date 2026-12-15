@@ -39,6 +39,7 @@ pub(super) fn run<A: App>(
     WindowOptions::new(options.title, bounds.w, bounds.h)
         .min_size(options.minimum.0, options.minimum.1)
         .managed_focus(true)
+        .defer_layout_until_frame(true)
         .standard_titlebar(options.system_style && !options.unified)
         .system_editor(options.system_style)
         .run(
@@ -138,8 +139,16 @@ impl<A: App> Host<A> {
                     | Event::Input(Input::Activate(_) | Input::Release { .. })
             );
         let activate = matches!(event, Event::Input(Input::Activate(_)));
+        // Scrolling a focused row offscreen can change focus. Coalesce the
+        // entire update with the frame, including any new or retired views.
+        let continuous = matches!(
+            event,
+            Event::Scroll { .. } | Event::Resize { .. } | Event::Input(Input::Move { .. })
+        );
         let reply = rt.input(at, event);
-        if focus != rt.focused() || activate || (sync_when_handled && reply.handled) {
+        if !continuous
+            && (focus != rt.focused() || activate || (sync_when_handled && reply.handled))
+        {
             synchronize(rt);
         }
         if let Some(error) = rt.take_error() {
@@ -222,6 +231,7 @@ impl From<lil_macos::appearance::Appearance> for crate::SystemStyle {
 }
 
 // A second keystroke or accessibility action can arrive before the next frame.
+// During input the host updates state and responders but defers positioning.
 fn synchronize<A: App>(rt: &Runtime<A>) {
     editors(rt);
     controls::sync(rt);

@@ -44,6 +44,7 @@ typedef struct {
     bool managed_focus;
     bool standard_titlebar; // AppKit owns the title bar outside the content rect.
     bool system_editor; // Use system document colors even under a transparent title bar.
+    bool defer_layout; // Input sets values and focus. The frame callback positions views.
 } LilWindowOptions;
 
 // Main thread only. Borrows context and the optional MTLDevice until return.

@@ -378,6 +378,7 @@ pub struct WindowOptions<'a> {
     managed_focus: bool,
     standard_titlebar: bool,
     system_editor: bool,
+    defer_layout: bool,
 }
 
 impl<'a> WindowOptions<'a> {
@@ -394,6 +395,7 @@ impl<'a> WindowOptions<'a> {
             managed_focus: false,
             standard_titlebar: false,
             system_editor: false,
+            defer_layout: false,
         }
     }
 
@@ -419,6 +421,18 @@ impl<'a> WindowOptions<'a> {
     #[must_use]
     pub fn managed_focus(mut self, enabled: bool) -> Self {
         self.managed_focus = enabled;
+        self
+    }
+
+    /// Place native controls and editors alongside the Metal scene.
+    ///
+    /// By default, updates from [`Window::input`] take effect immediately.
+    /// When enabled, input still updates values and keyboard focus. To move
+    /// or show a view, request a redraw and supply its full layout again in
+    /// [`Window::frame`]. This keeps a scrolling control aligned with its label.
+    #[must_use]
+    pub fn defer_layout_until_frame(mut self, enabled: bool) -> Self {
+        self.defer_layout = enabled;
         self
     }
 
@@ -490,6 +504,7 @@ impl<'a> WindowOptions<'a> {
             managed_focus: self.managed_focus,
             standard_titlebar: self.standard_titlebar,
             system_editor: self.system_editor,
+            defer_layout: self.defer_layout,
         };
         // SAFETY: AppKit rejects nested and off-main runs. The UTF-8 title,
         // device and callback state live through the call, which detaches all
@@ -606,7 +621,10 @@ struct NativeOptions {
     managed_focus: bool,
     standard_titlebar: bool,
     system_editor: bool,
+    defer_layout: bool,
 }
+
+const _: () = assert!(size_of::<NativeOptions>() == 32);
 
 #[repr(C)]
 struct Event {

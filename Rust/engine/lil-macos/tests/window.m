@@ -25,10 +25,23 @@ static LilEvent last;
 static BOOL expectDark;
 static NSString *query;
 
+static void form(BOOL second, const char *value) {
+    LilControlSpec toggle = {.id=70, .kind=LilSwitch, .label="Option",
+        .x=50, .y=second ? 110 : 140, .w=60, .h=32, .flags=LilEnabled|LilHasClip,
+        .clip={0, second ? 120 : 130, 180, 80}};
+    if (second) toggle.flags |= LilSelected;
+    lil_window_controls(&toggle, 1, 0);
+    lil_window_field(second ? 61 : 60, 50, 40, 240, 22, value, "Entry", NULL);
+}
+
 static uint32_t input(void *context, const LilEvent *event) {
     assert(NSThread.isMainThread && !NSApp.active && !NSApp.keyWindow);
     assert(event->time > 0 && event->time <= CACurrentMediaTime());
     last = *event;
+    if (frames == 3 && event->kind == LilKeyDown && event->key == NSTabCharacter) {
+        form(YES, "a");
+        return LilHandled | LilRedraw;
+    }
     if (event->kind == LilEdit) {
         if (event->key == LilFieldChanged) ++edits;
         query = [[NSString alloc] initWithBytes:event->text length:event->text_len encoding:NSUTF8StringEncoding];
@@ -529,9 +542,31 @@ static bool frame(void *context, double now, float width, float height, float sc
             activeView.appearance = [NSAppearance appearanceNamed:
                 expectDark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
         });
-    } else {
+    } else if (frames == 3) {
         LilAppearance after;
         assert(lil_window_appearance(&after) && after.dark == expectDark);
+        form(NO, "");
+        dispatch_async(dispatch_get_main_queue(), ^{
+            assert([activeView waitingForInput]);
+            NSSwitch *toggle = [activeView viewWithTag:70];
+            assert(toggle && toggle.state == NSControlStateValueOff);
+            NSRect frame = toggle.frame, clip = toggle.superview.frame;
+            // Tab updates state and moves focus before the next keystroke.
+            // Neither the switch nor its clip may jump ahead of the canvas.
+            NSTextView *first = (NSTextView *)activeView.window.firstResponder;
+            [first interpretKeyEvents:@[keyEvent(48, @"\t", 0)]];
+            assert(frames == 3 && toggle.state == NSControlStateValueOn);
+            assert(NSEqualRects(toggle.frame, frame) && NSEqualRects(toggle.superview.frame, clip));
+            NSTextView *next = (NSTextView *)activeView.window.firstResponder;
+            [next insertText:@"b" replacementRange:NSMakeRange(1, 0)];
+            assert(last.kind == LilEdit && last.field_id == 61 && [query isEqual:@"ab"]);
+        });
+    } else {
+        assert(frames == 4);
+        NSSwitch *toggle = [activeView viewWithTag:70];
+        CGFloat y = NSMinY(toggle.frame);
+        form(YES, query.UTF8String);
+        assert(NSMinY(toggle.frame) == y - 30 && NSMinY(toggle.superview.frame) == 120);
         dispatch_async(dispatch_get_main_queue(), ^{
             assert([activeView waitingForInput]);
             dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ lil_window_wake(); });
@@ -573,7 +608,7 @@ int main(void) {
         LilWindowOptions options = {
             .title = "手紙 ✉️", .width = 820, .height = 560,
             .min_width = 380, .min_height = 260, .smoke_ms = 1800, .managed_focus = true,
-            .system_editor = true,
+            .system_editor = true, .defer_layout = true,
         };
         LilWindowOptions invalid = options;
         invalid.title = "\xff";
@@ -583,7 +618,7 @@ int main(void) {
         assert(!NSApp.active && !NSApp.keyWindow && !activeView && !status);
         LilAppearance after;
         assert(!lil_window_appearance(&after));
-        assert(frames == 3 && resizes >= 2 && wakeups == 1);
+        assert(frames == 4 && resizes >= 2 && wakeups == 1);
         lil_window_wake();
         [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
         assert(wakeups == 1);

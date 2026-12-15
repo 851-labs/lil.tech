@@ -584,7 +584,7 @@ static NSRect fitted(NSControl *control, NSRect slot) {
         } else if (item.kind != LilSymbol) frame = fitted(button, frame);
     }
     mount.flags = item.flags;
-    if (!NSEqualRects(frame, control.frame)) {
+    if ((!_deferPlacement || first) && !NSEqualRects(frame, control.frame)) {
         control.frame = frame;
         if (item.kind == LilSearch) [control.currentEditor.inputContext invalidateCharacterCoordinates];
     }
@@ -664,10 +664,12 @@ static NSRect fitted(NSControl *control, NSRect slot) {
             _views[key] = mount;
             [self insert:mount];
         }
-        [mount.viewport applyClip:clip];
+        // A new control needs a size for text input, but its viewport stays
+        // empty until the matching canvas is ready. Existing controls stay put.
+        if (!_deferPlacement) [mount.viewport applyClip:clip];
         NSView *view = mount.view;
         if (item.kind == LilGlass) {
-            if (!NSEqualRects(view.frame, bounds(item))) view.frame = bounds(item);
+            if (!_deferPlacement && !NSEqualRects(view.frame, bounds(item))) view.frame = bounds(item);
             continue;
         }
         NSControl *control = (NSControl *)view;
@@ -699,7 +701,7 @@ static NSRect fitted(NSControl *control, NSRect slot) {
         mount.selection = selected;
         [mount applySelection];
         NSRect frame = fitted(seg, slot);
-        if (!NSEqualRects(seg.frame, frame)) seg.frame = frame;
+        if (!_deferPlacement && !NSEqualRects(seg.frame, frame)) seg.frame = frame;
     }
     // A resize can temporarily clip a field out of the layout. Keep its
     // editor and focus until the input method commits or cancels the mark.

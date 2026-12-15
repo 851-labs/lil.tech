@@ -32,7 +32,7 @@ API_AVAILABLE(macos(14.0))
     BOOL _appearanceValid;
     NSSize _lastSize;
     CGFloat _lastScale;
-    BOOL _smoke, _pending, _drewFrame, _reduceMotion;
+    BOOL _smoke, _pending, _drewFrame, _reduceMotion, _deferPlacement;
     LilField *_field;
     LilViewport *_fieldViewport;
     LilControls *_controls;
@@ -45,6 +45,7 @@ API_AVAILABLE(macos(14.0))
 }
 @property (nonatomic) BOOL managedFocus;
 @property (nonatomic) BOOL systemEditor;
+@property (nonatomic) BOOL deferLayout;
 - (uint32_t)send:(uint32_t)kind event:(NSEvent *)event key:(uint32_t)key
            field:(uint32_t)field text:(NSString *)text;
 @end
@@ -92,7 +93,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 
 - (LilViewport *)newViewport:(NSRect)clip {
     LilViewport *viewport = [[LilViewport alloc] initWithFrame:NSZeroRect];
-    [viewport applyClip:clip];
+    if (!_deferPlacement) [viewport applyClip:clip];
     [self addSubview:viewport];
     return viewport;
 }
@@ -138,8 +139,10 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
             [_field showIn:_fieldViewport frame:frame text:@(value) placeholder:@(placeholder)];
         }
     } else if (identifier) {
-        [_fieldViewport applyClip:clip];
-        _field.frame = frame;
+        if (!_deferPlacement) {
+            [_fieldViewport applyClip:clip];
+            _field.frame = frame;
+        }
         if (_managedFocus) [_field syncText:@(value)];
     }
 }
@@ -192,8 +195,10 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
           text:(const uint8_t *)bytes length:(size_t)length revision:(uint64_t)revision {
     if (_editorID == identifier) {
         if (!identifier) return YES;
-        [_editorViewport applyClip:clip];
-        _editor.frame = frame;
+        if (!_deferPlacement) {
+            [_editorViewport applyClip:clip];
+            _editor.frame = frame;
+        }
         if (_revision == revision) return YES;
     }
     if (self.editorIsComposing) {
@@ -246,6 +251,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
             return ([view deliver:event] & LilHandled) != 0;
         };
     }
+    _controls.deferPlacement = _deferPlacement;
     [_controls update:items count:count focused:focused];
 }
 
@@ -363,7 +369,12 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     e.height = self.bounds.size.height;
     e.scale = _surface.contentsScale;
     e.reduce_motion = _reduceMotion;
+    // Tab, text and accessibility may need an immediate response. A host
+    // that also updates controls in its frame can leave placement until then.
+    BOOL previous = _deferPlacement;
+    _deferPlacement = _deferLayout;
     uint32_t response = _input(_context, &e);
+    _deferPlacement = previous;
     if (response & LilCloseWindow) {
         // A resize callback can run during setup, before NSApp starts.
         dispatch_async(dispatch_get_main_queue(), ^{ [self.window close]; });
@@ -662,6 +673,7 @@ int lil_window_run(void *context, void *device, LilWindowOptions options,
         [window center];
         LilView *view = [[LilView alloc] initWithFrame:rect];
         view.managedFocus = options.managed_focus;
+        view.deferLayout = options.defer_layout;
         view.systemEditor = options.standard_titlebar || options.system_editor;
         if (!options.smoke_ms) app.mainMenu = applicationMenu(window, view.systemEditor);
         return [view run:window device:gpu smoke:options.smoke_ms context:context input:input frame:frame];

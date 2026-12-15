@@ -51,6 +51,9 @@ BOOL LilVisibleAtScreenPoint(NSView *view, NSPoint screen);
 @property (nonatomic, readonly) NSArray<NSControl *> *children;
 @property (nonatomic, readonly) NSControl *focus;
 @property (nonatomic, readonly) BOOL composing;
+// While handling input, update responders and values without moving them
+// relative to the last presented Metal scene. The next frame supplies layout.
+@property (nonatomic) BOOL deferPlacement;
 - (void)update:(const LilControlSpec *)items count:(size_t)count focused:(uint32_t)focused;
 - (NSMenu *)menuAtPoint:(NSPoint)point;
 - (BOOL)moveSegment:(NSInteger)step;
