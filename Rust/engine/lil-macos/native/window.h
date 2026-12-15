@@ -34,11 +34,17 @@ typedef uint32_t (*LilInput)(void *context, const LilEvent *event);
 typedef bool (*LilFrame)(void *context, double time, float width, float height,
                          float scale, void *drawable);
 
+typedef struct {
+    const char *title; // Borrowed UTF-8.
+    float width, height, min_width, min_height; // Content sizes in points.
+    uint32_t smoke_ms;
+} LilWindowOptions;
+
 // Main thread only. Borrows context and the optional MTLDevice until return.
 // Nonzero smoke_ms keeps the window hidden and bounds the run. Returns 0 on
 // success, 1 on startup failure or 2 if the smoke test received no frame.
-int lil_window_run(void *context, void *device, float width, float height,
-                   uint32_t smoke_ms, LilInput input, LilFrame frame);
+int lil_window_run(void *context, void *device, LilWindowOptions options,
+                   LilInput input, LilFrame frame);
 
 // Any thread may notify the main loop after enqueueing commands.
 void lil_window_wake(void);

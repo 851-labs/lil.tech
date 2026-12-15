@@ -130,42 +130,109 @@ pub enum Mode {
     Smoke(std::num::NonZeroU32),
 }
 
-pub fn run(app: &mut dyn Window, width: f32, height: f32, mode: Mode) -> Result<(), String> {
-    if !width.is_finite() || !height.is_finite() || width <= 0. || height <= 0. {
-        return Err("invalid window size".into());
-    }
-    let renderer = Renderer::new()?;
-    let device = renderer.device();
-    let state = RefCell::new(State {
-        app,
-        renderer,
-        error: None,
-    });
-    let smoke_ms = match mode {
-        Mode::Interactive => 0,
-        Mode::Smoke(ms) => ms.get(),
-    };
-    // SAFETY: AppKit rejects nested and off-main runs. The device and the
-    // callback state live through the call, which detaches all observers on exit.
-    let code = unsafe {
-        lil_window_run(
-            std::ptr::from_ref(&state).cast_mut().cast(),
-            device,
+/// A resizable window. All dimensions are content sizes in points.
+#[derive(Clone, Copy, Debug)]
+pub struct WindowOptions<'a> {
+    title: &'a str,
+    width: f32,
+    height: f32,
+    min_width: f32,
+    min_height: f32,
+}
+
+impl<'a> WindowOptions<'a> {
+    /// The title names the window and its Quit menu item. The app draws
+    /// the full content area, including the transparent title bar.
+    pub fn new(title: &'a str, width: f32, height: f32) -> Self {
+        Self {
+            title,
             width,
             height,
+            min_width: 1.,
+            min_height: 1.,
+        }
+    }
+
+    /// Set the minimum content size, up to the initial size.
+    #[must_use]
+    pub fn min_size(mut self, width: f32, height: f32) -> Self {
+        self.min_width = width;
+        self.min_height = height;
+        self
+    }
+
+    fn validate(&self) -> Result<CString, String> {
+        if !self.width.is_finite()
+            || !self.height.is_finite()
+            || self.width < 1.
+            || self.height < 1.
+        {
+            return Err("invalid window size".into());
+        }
+        if !(1.0..=self.width).contains(&self.min_width)
+            || !(1.0..=self.height).contains(&self.min_height)
+        {
+            return Err("invalid minimum window size".into());
+        }
+        if self.title.trim().is_empty() {
+            return Err("empty window title".into());
+        }
+        CString::new(self.title).map_err(|_| "window title contains a NUL character".into())
+    }
+
+    /// Run on the main thread. Sizes must be finite and at least one point.
+    pub fn run(self, app: &mut dyn Window, mode: Mode) -> Result<(), String> {
+        let title = self.validate()?;
+        let renderer = Renderer::new()?;
+        let device = renderer.device();
+        let state = RefCell::new(State {
+            app,
+            renderer,
+            error: None,
+        });
+        let smoke_ms = match mode {
+            Mode::Interactive => 0,
+            Mode::Smoke(ms) => ms.get(),
+        };
+        let options = NativeOptions {
+            title: title.as_ptr(),
+            width: self.width,
+            height: self.height,
+            min_width: self.min_width,
+            min_height: self.min_height,
             smoke_ms,
-            input,
-            frame,
-        )
-    };
-    if let Some(error) = state.into_inner().error {
-        return Err(error);
+        };
+        // SAFETY: AppKit rejects nested and off-main runs. The UTF-8 title,
+        // device and callback state live through the call, which detaches all
+        // observers on exit.
+        let code = unsafe {
+            lil_window_run(
+                std::ptr::from_ref(&state).cast_mut().cast(),
+                device,
+                options,
+                input,
+                frame,
+            )
+        };
+        if let Some(error) = state.into_inner().error {
+            return Err(error);
+        }
+        match code {
+            0 => Ok(()),
+            2 => Err("the smoke window received no drawable".into()),
+            _ => {
+                Err("could not start AppKit on the main thread (macOS 14 or later required)".into())
+            }
+        }
     }
-    match code {
-        0 => Ok(()),
-        2 => Err("the smoke window received no drawable".into()),
-        _ => Err("could not start AppKit on the main thread (macOS 14 or later required)".into()),
-    }
+}
+
+/// Run a window with the original lil title and 520 × 340 minimum, capped
+/// at the initial size. Use [WindowOptions] to set your own title and minimum.
+pub fn run(app: &mut dyn Window, width: f32, height: f32, mode: Mode) -> Result<(), String> {
+    WindowOptions::new("lil", width, height)
+        .min_size(width.min(520.), height.min(340.))
+        .run(app, mode)
 }
 
 /// Notify the window after putting work in the main thread's queue.
@@ -220,6 +287,16 @@ unsafe fn callback<T: Copy>(
     // A frame cannot ask AppKit to close. The next input callback can.
     wake();
     failed
+}
+
+#[repr(C)]
+struct NativeOptions {
+    title: *const c_char,
+    width: f32,
+    height: f32,
+    min_width: f32,
+    min_height: f32,
+    smoke_ms: u32,
 }
 
 #[repr(C)]
@@ -348,10 +425,36 @@ unsafe extern "C" {
     fn lil_window_run(
         context: *mut c_void,
         device: *mut c_void,
-        width: f32,
-        height: f32,
-        smoke_ms: u32,
+        options: NativeOptions,
         input: unsafe extern "C" fn(*mut c_void, *const Event) -> u32,
         frame: unsafe extern "C" fn(*mut c_void, f64, f32, f32, f32, *mut c_void) -> bool,
     ) -> c_int;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_title_is_utf8_and_minimum_can_equal_initial_size() {
+        let options = WindowOptions::new("手紙 ✉️", 300., 200.).min_size(300., 200.);
+        assert_eq!(options.validate().unwrap().to_str().unwrap(), "手紙 ✉️");
+        assert!(WindowOptions::new("Tiny", 160., 90.).validate().is_ok());
+    }
+
+    #[test]
+    fn invalid_window_options_are_rejected_before_opening() {
+        for title in ["", "  ", "before\0after"] {
+            assert!(WindowOptions::new(title, 800., 500.).validate().is_err());
+        }
+        let options = WindowOptions::new("Mail", 800., 500.);
+        for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1., 0., 0.25] {
+            assert!(WindowOptions::new("Mail", value, 500.).validate().is_err());
+            assert!(WindowOptions::new("Mail", 800., value).validate().is_err());
+            assert!(options.min_size(value, 100.).validate().is_err());
+            assert!(options.min_size(100., value).validate().is_err());
+        }
+        assert!(options.min_size(801., 500.).validate().is_err());
+        assert!(options.min_size(800., 501.).validate().is_err());
+    }
 }

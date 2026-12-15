@@ -2,6 +2,7 @@
 #import "../native/window.m"
 #include <assert.h>
 
+_Static_assert(sizeof(LilWindowOptions) == 32, "Window options must match Rust");
 _Static_assert(sizeof(LilEvent) == 64, "Event must match Rust");
 _Static_assert(LilActivateControl == 16 && LilActivateOption == 14 && sizeof(LilAXItem) == 24,
                "Accessibility events must match Rust");
@@ -134,6 +135,16 @@ static bool frame(void *context, double now, float width, float height, float sc
     frames++;
     if (frames == 1) {
         assert(width == 820 && height == 560);
+        NSWindow *window = activeView.window;
+        assert(window.ignoresMouseEvents && !window.keyWindow);
+        assert(window.styleMask & NSWindowStyleMaskResizable);
+        assert(NSEqualSizes(window.contentMinSize, NSMakeSize(380, 260)));
+        assert([window.title isEqual:@"手紙 ✉️"]);
+        NSMenu *menu = applicationMenu(window).itemArray.firstObject.submenu;
+        assert([menu.title isEqual:window.title]);
+        NSMenuItem *quit = menu.itemArray.firstObject;
+        assert([quit.title isEqual:@"Quit 手紙 ✉️"] && [quit.keyEquivalent isEqual:@"q"]);
+        assert(quit.action == @selector(performClose:) && quit.target == window);
         dispatch_async(dispatch_get_main_queue(), ^{ events(); });
     } else {
         assert(width == 1050 && height == 700);
@@ -159,7 +170,15 @@ static bool frame(void *context, double now, float width, float height, float sc
 
 int main(void) {
     @autoreleasepool {
-        int status = lil_window_run(NULL, NULL, 820, 560, 1800, input, frame);
+        LilWindowOptions options = {
+            .title = "手紙 ✉️", .width = 820, .height = 560,
+            .min_width = 380, .min_height = 260, .smoke_ms = 1800,
+        };
+        LilWindowOptions invalid = options;
+        invalid.title = "\xff";
+        assert(lil_window_run(NULL, NULL, invalid, input, frame) == 1);
+        assert(!activeView && !frames && !resizes);
+        int status = lil_window_run(NULL, NULL, options, input, frame);
         assert(!NSApp.active && !NSApp.keyWindow && !activeView && !status);
         assert(frames == 2 && resizes >= 2 && wakeups == 1);
         lil_window_wake();

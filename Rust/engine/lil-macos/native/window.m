@@ -304,42 +304,49 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 }
 @end
 
-int lil_window_run(void *context, void *device, float width, float height,
-                   uint32_t smoke_ms, LilInput input, LilFrame frame) {
+static NSMenu *applicationMenu(NSWindow *window) {
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:window.title];
+    NSString *quit = [@"Quit " stringByAppendingString:window.title];
+    [menu addItemWithTitle:quit action:@selector(performClose:) keyEquivalent:@"q"].target = window;
+    NSMenu *bar = [NSMenu new];
+    [bar addItemWithTitle:window.title action:NULL keyEquivalent:@""].submenu = menu;
+    return bar;
+}
+
+int lil_window_run(void *context, void *device, LilWindowOptions options,
+                   LilInput input, LilFrame frame) {
     if (@available(macOS 14.0, *)) {
         if (!NSThread.isMainThread || activeView) return 1;
     } else {
         return 1;
     }
     @autoreleasepool {
+        if (!options.title || !input || !frame) return 1;
+        NSString *title = [NSString stringWithUTF8String:options.title];
+        if (!title.length) return 1;
         id<MTLDevice> gpu = device ? (__bridge id<MTLDevice>)device : MTLCreateSystemDefaultDevice();
         if (!gpu) return 1;
         NSApplication *app = NSApplication.sharedApplication;
-        [app setActivationPolicy:smoke_ms ? NSApplicationActivationPolicyProhibited
+        [app setActivationPolicy:options.smoke_ms ? NSApplicationActivationPolicyProhibited
                                         : NSApplicationActivationPolicyRegular];
         [app finishLaunching];
-        NSRect rect = NSMakeRect(0, 0, width, height);
+        NSRect rect = NSMakeRect(0, 0, options.width, options.height);
         NSWindow *window = [[NSWindow alloc] initWithContentRect:rect
             styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                       NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable |
                       NSWindowStyleMaskFullSizeContentView
             backing:NSBackingStoreBuffered defer:NO];
         window.releasedWhenClosed = NO;
-        window.title = @"lil";
+        window.title = title;
         window.titleVisibility = NSWindowTitleHidden;
         window.titlebarAppearsTransparent = YES;
         window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
         window.tabbingMode = NSWindowTabbingModeDisallowed;
-        window.contentMinSize = NSMakeSize(520, 340);
+        window.contentMinSize = NSMakeSize(options.min_width, options.min_height);
         [window center];
-        if (!smoke_ms) {
-            NSMenu *menu = [[NSMenu alloc] initWithTitle:@"lil"];
-            [menu addItemWithTitle:@"Quit lil" action:@selector(performClose:) keyEquivalent:@"q"].target = window;
-            app.mainMenu = [NSMenu new];
-            [app.mainMenu addItemWithTitle:@"" action:NULL keyEquivalent:@""].submenu = menu;
-        }
+        if (!options.smoke_ms) app.mainMenu = applicationMenu(window);
         LilView *view = [[LilView alloc] initWithFrame:rect];
-        return [view run:window device:gpu smoke:smoke_ms context:context input:input frame:frame];
+        return [view run:window device:gpu smoke:options.smoke_ms context:context input:input frame:frame];
     }
 }
 
