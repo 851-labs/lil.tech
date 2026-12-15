@@ -88,6 +88,45 @@ static void standalone(TestView *view) {
     assert([view.accessibilityRole isEqual:NSAccessibilityGroupRole]);
 }
 
+static void choices(TestView *view) {
+    LilAXItem choices[] = {
+        {LilAXChoice | LilAXChecked, 10, 20, 40, 96, 28},
+        {LilAXChoice, 11, 120, 40, 96, 28},
+        {LilAXChoice | LilAXDisabled, 12, 220, 40, 96, 28},
+    };
+    const char *names[] = {"Compact", "Regular", "Large"};
+    [view updateViewAccessibility:choices count:3 labels:names focused:11];
+    NSArray *children = view.accessibilityChildren;
+    assert(children.count == 3 && !view.accessibilityTabs.count);
+    NSAccessibilityElement *small = children[0], *regular = children[1], *large = children[2];
+    assert([small.accessibilityRole isEqual:NSAccessibilityRadioButtonRole]);
+    assert(!small.accessibilitySubrole && [small.accessibilityIdentifier isEqual:@"lil.choice.10"]);
+    assert([small.accessibilityLabel isEqual:@"Compact"] && [regular.accessibilityLabel isEqual:@"Regular"]);
+    assert([small.accessibilityValue isEqual:@YES] && small.isAccessibilitySelected);
+    assert([regular.accessibilityValue isEqual:@NO] && !regular.isAccessibilitySelected);
+    assert(!small.isAccessibilityFocused && regular.isAccessibilityFocused);
+    assert([regular accessibilityPerformPress] && view.pressed.kind == LilAXButton && view.pressed.id == 11);
+    assert(!regular.isAccessibilitySelected); // Only the app changes selection.
+    assert(!large.isAccessibilityEnabled && ![large accessibilityPerformPress]);
+    assert(![large isAccessibilitySelectorAllowed:@selector(accessibilityPerformPress)]);
+
+    choices[0].kind = LilAXChoice;
+    choices[1].kind = LilAXChoice | LilAXChecked | LilAXDisabled;
+    [view updateViewAccessibility:choices count:3 labels:names focused:11];
+    assert([children isEqual:view.accessibilityChildren]);
+    assert([small.accessibilityValue isEqual:@NO] && !small.isAccessibilitySelected);
+    assert([regular.accessibilityValue isEqual:@YES] && regular.isAccessibilitySelected);
+    assert(!regular.isAccessibilityFocused && ![regular accessibilityPerformPress]);
+    assert(view.accessibilityFocusedUIElement == view);
+
+    // Reusing an ID for a different role must retire the old action.
+    choices[0].kind = LilAXButton;
+    [view updateViewAccessibility:choices count:1 labels:names focused:10];
+    assert(![small accessibilityPerformPress] && ![regular accessibilityPerformPress]);
+    assert(!regular.isAccessibilitySelected && !regular.accessibilityValue);
+    assert([view.accessibilityChildren.firstObject accessibilityPerformPress] && view.pressed.id == 10);
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyProhibited];
@@ -98,6 +137,7 @@ int main(void) {
         window.contentView = view;
         assert([window makeFirstResponder:view] && !window.visible);
         standalone(view);
+        choices(view);
 
         LilAXItem items[] = {
             {LilAXTab, 7, 10, 4, 140, 24}, {LilAXTab, 9, 150, 4, 140, 24},

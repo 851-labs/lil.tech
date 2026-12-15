@@ -62,8 +62,8 @@ unsafe extern "C" {
     );
 }
 
-/// A label, button or on/off switch in a standalone window. All three use
-/// the same ID space. Keep an ID when its label, position or value changes.
+/// A label, button, switch or radio button in a standalone window. Controls
+/// share one ID space. Keep the ID when the label, position or value changes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ViewControl<'a> {
     item: Item,
@@ -80,22 +80,26 @@ impl<'a> ViewControl<'a> {
     }
 
     pub fn button(id: u32, label: &'a str, bounds: Rect, enabled: bool) -> Self {
-        Self::new(
-            5 | if enabled { 0 } else { Self::DISABLED },
-            id,
-            label,
-            bounds,
-        )
+        Self::new(5 | Self::state(false, enabled), id, label, bounds)
     }
 
     pub fn toggle(id: u32, label: &'a str, bounds: Rect, checked: bool, enabled: bool) -> Self {
-        let state = if checked { Self::CHECKED } else { 0 };
-        Self::new(
-            7 | state | if enabled { 0 } else { Self::DISABLED },
-            id,
-            label,
-            bounds,
-        )
+        Self::new(7 | Self::state(checked, enabled), id, label, bounds)
+    }
+
+    /// One radio button. Use the option's plain label. Its selected state is
+    /// announced separately and is independent of keyboard focus.
+    pub fn choice(id: u32, label: &'a str, bounds: Rect, selected: bool, enabled: bool) -> Self {
+        Self::new(8 | Self::state(selected, enabled), id, label, bounds)
+    }
+
+    fn state(checked: bool, enabled: bool) -> u32 {
+        let value = if checked { Self::CHECKED } else { 0 };
+        if enabled {
+            value
+        } else {
+            value | Self::DISABLED
+        }
     }
 
     fn new(kind: u32, id: u32, label: &'a str, bounds: Rect) -> Self {
@@ -111,8 +115,8 @@ impl<'a> ViewControl<'a> {
 }
 
 /// Publish a standalone group of [Control::Text] and [Control::Button].
-/// Rows belong to workspace or palette views. For switches and disabled
-/// buttons use [publish_view_controls].
+/// Rows belong to workspace or palette views. For switches, radio buttons
+/// and disabled controls use [publish_view_controls].
 pub fn publish_view(controls: &[Control<'_>], focused: Option<u32>) {
     let controls = controls.iter().filter_map(|&control| match control {
         Control::Text(id, text, bounds) => Some(ViewControl::label(id, text, bounds)),
@@ -126,7 +130,7 @@ pub fn publish_view(controls: &[Control<'_>], focused: Option<u32>) {
 /// an empty slice when the controls disappear. Zero and repeated IDs are
 /// omitted. A missing, disabled or noninteractive focus ID clears focus.
 ///
-/// Enabled buttons and switches send [Input::ActivateControl](crate::window::Input::ActivateControl).
+/// Enabled actions send [Input::ActivateControl](crate::window::Input::ActivateControl).
 /// Apply the action in the app and publish the updated value on the next draw.
 pub fn publish_view_controls(controls: &[ViewControl<'_>], focused: Option<u32>) {
     send_view(controls.iter().copied(), focused);

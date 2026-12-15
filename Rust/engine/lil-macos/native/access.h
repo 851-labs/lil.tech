@@ -2,7 +2,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { LilAXTab = 1, LilAXPane, LilAXOption, LilAXRow, LilAXButton, LilAXText, LilAXToggle };
+enum {
+    LilAXTab = 1, LilAXPane, LilAXOption, LilAXRow, LilAXButton, LilAXText,
+    LilAXToggle, LilAXChoice,
+};
 // Standalone snapshots may combine kind with these state bits.
 enum { LilAXChecked = 1 << 8, LilAXDisabled = 1 << 9 };
 
@@ -18,7 +21,7 @@ typedef struct {
 void lil_window_accessibility(const LilAXItem *items, size_t count,
                               uint32_t active_tab, uint32_t focused_pane,
                               const char *const *labels, uint32_t selected_row);
-// A standalone group contains labels, buttons and toggles in reading order.
+// Standalone groups contain labels, buttons, switches and radio buttons in reading order.
 // IDs must be unique and nonzero. A focused ID of zero clears button focus.
 void lil_window_view_accessibility(const LilAXItem *items, size_t count,
                                    const char *const *labels, uint32_t focused);
