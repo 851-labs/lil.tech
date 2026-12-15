@@ -47,6 +47,7 @@ Rust/crates/
 │       ├── commands.rs     Map shortcuts to actions
 │       ├── host.rs         Handle input, advance time and schedule redraws
 │       ├── ipc.rs          Connect a local client to the open workspace
+│       ├── mcp.rs          Pass the operation list and socket client to mcp.m
 │       ├── scene.rs        Draw and hit-test the same pane and tab geometry
 │       ├── view.rs         Translate events, draw a frame and request redraws
 │       ├── theme.rs        Colors, fonts and spacing
@@ -56,7 +57,8 @@ Rust/crates/
 │   ├── src/
 │   │   ├── lib.rs          Advance time, dispatch actions and handle repeats
 │   │   ├── action.rs       Map actions to operations and decide which repeat
-│   │   ├── control.rs      Parse workspace commands and describe the result
+│   │   ├── catalog.rs      Describe the operations and parse their arguments
+│   │   ├── control.rs      Run a command and describe the result
 │   │   └── pointer.rs      Track a press or drag until release
 │   └── tests/
 │       ├── behavior.rs     Replay input through the public API
@@ -125,7 +127,7 @@ Start with private helpers. Use [`pub(super)` or `pub(crate)`](https://doc.rust-
 | --- | --- |
 | The macOS window needs another OS service | Put the native calls in [`lil-macos`](../Rust/crates/lil-macos). Its `native` directory contains the Objective-C adapters. Rust owns the window logic, text masks and drawing commands. |
 | The multiplexer and an app both need to draw text and controls | `lil-ui` with `controls`, `layout`, `text`, `paint`, `hit_test` and `accessibility` modules. The host converts pane rectangles into space for controls. |
-| An agent connects to the host | Start `cli` and `mcp` as modules in `lil-app`. Have both read the same action descriptions. Keep permission checks and workspace lookup together in the host. |
+| An agent connects to the host | [The CLI and MCP](commands.md) read the same action descriptions. A private socket selects the workspace. Finer permissions would belong in the host. |
 | We bring up Windows or Linux | Add `lil-windows` or `lil-linux`. Each translates native events and draws the same portable commands. The executable chooses a backend. The session stays independent of the OS. |
 | An edited app runs in a separate process | Start with the [mail filter](experiments/mail-filter.md). Extract `lil-protocol` when both programs need the same versioned requests, replies and errors. Keep app-specific actions such as `save_filter` in the app. |
 

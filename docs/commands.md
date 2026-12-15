@@ -34,7 +34,31 @@ The [listener](../Rust/crates/lil-app/src/ipc.rs) uses a Unix socket in a privat
 
 One worker waits for requests. It sends each complete line to the UI thread and waits for the reply. A read at rest leaves drawing paused. A change such as a split requests a frame. If the caller times out after sending a change, check `status` before retrying it.
 
-To check the two paths together on macOS, run `python3 crates/lil-app/tests/live.py target/debug/lil`. The [test](../Rust/crates/lil-app/tests/live.py) opens a temporary invisible window, sends the same commands to both sessions and compares all their JSON replies.
+## Connect an MCP client
+
+Keep the window above open. An MCP client can launch `lil` as a local subprocess. In the same shell, run `printf '%s\n' "$PWD/target/debug/lil" "$socket"` to print the two absolute paths. Use the first as the executable and pass `--mcp` and the second path as its two arguments. Here’s an example of those settings.
+
+```json
+{
+  "command": "/path/to/lil.tech/Rust/target/debug/lil",
+  "args": ["--mcp", "/tmp/lil.EXAMPLE/workspace.sock"]
+}
+```
+
+The client calls `tools/list` to discover the workspace commands. For example, to split downward, it calls `pane_split` with `{"direction":"down"}`. Call `layout` with `{}` to check the result. Both the CLI and MCP [use the same operations](../Rust/crates/lil-session/src/catalog.rs). The MCP name replaces the space in a verb with an underscore. Select a tab or pane by passing `{"id":2}` to `tab_select` or `pane_select`.
+
+On macOS the [bridge](../Rust/crates/lil-app/src/mcp.m) uses Foundation to parse JSON. It accepts [MCP over stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio), including [per-request metadata](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) and the [older initialization handshake](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle). It processes one message at a time with a limit of 64 KiB per line. Stopping a client cannot undo a command that already reached the window.
+
+Anyone you let use this connection can run **all workspace commands**, including close. The read-only and destructive hints tell the client what an operation does. They don’t enforce permissions. The bridge exposes no generic shell, file or keyboard input.
+
+On a logged-in Mac, run the [protocol checks](../Rust/crates/lil-app/tests/mcp.py) and the [end-to-end check](../Rust/crates/lil-app/tests/live.py) after building the app.
+
+```sh
+python3 crates/lil-app/tests/mcp.py target/debug/lil
+python3 crates/lil-app/tests/live.py target/debug/lil
+```
+
+The second check uses a temporary, invisible window. It compares the CLI and MCP replies with the results of the same commands in a fresh headless session.
 
 ## Commands
 

@@ -7,17 +7,21 @@ import sys
 import tempfile
 import time
 
+sys.dont_write_bytecode = True
+from mcp import exchange, initialize, rpc
+
 
 def check(program, path):
     commands = ["status", "pane split down", "layout", "tab new", "tab move left",
                 "tab select 1", "pane select 1", "tab select 2", "tab close",
                 "tab select 2", "pane split bottom", "layout"]
+    tools = ["layout", "tab select 2", "pane split down", "layout", "pane select 1"]
     headless = subprocess.run(
-        [program, "--headless"], input="\n".join(commands) + "\n", text=True,
+        [program, "--headless"], input="\n".join(commands + tools) + "\n", text=True,
         capture_output=True, check=True, timeout=4,
     )
     replies = [json.loads(line) for line in headless.stdout.splitlines()]
-    assert len(replies) == len(commands)
+    assert len(replies) == len(commands) + len(tools)
     assert replies[2]["layout"][0]["y"] < replies[2]["layout"][1]["y"]
     assert replies[5]["tabs"] == [2, 1] and replies[5]["active_tab"] == 1
     assert replies[9]["error"] == "tab_gone"
@@ -38,11 +42,22 @@ def check(program, path):
             )
             assert result.returncode == (0 if expected["ok"] else 1), result
             assert json.loads(result.stdout) == expected, (command, result, expected)
+        frames = [
+            initialize(), rpc("notifications/initialized"),
+            rpc("tools/call", 2, name="layout"),
+            rpc("tools/call", 3, name="tab_select", arguments={"id": 2}),
+            rpc("tools/call", 4, name="pane_split", arguments={"direction": "down"}),
+            rpc("tools/call", 5, name="layout"),
+            rpc("tools/call", 6, name="pane_select", arguments={"id": 1}),
+        ]
+        responses = exchange(path, frames)[1:]
+        assert [row["result"]["structuredContent"] for row in responses] == replies[len(commands):]
+        assert responses[1]["result"]["isError"]
         _, log = app.communicate(timeout=5)
         assert app.returncode == 0, log
         assert "Active tab 1, focused pane 1." in log, log
         assert not path.exists(), "the window left its socket behind"
-        print(f"{len(commands)} headless and live replies match. {log.strip()}")
+        print(f"{len(commands)} CLI and {len(tools)} MCP replies match the headless run. {log.strip()}")
 
 
 if __name__ == "__main__":

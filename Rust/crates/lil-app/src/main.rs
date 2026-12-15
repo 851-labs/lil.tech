@@ -6,6 +6,7 @@ mod demo;
 mod host;
 #[cfg(unix)]
 mod ipc;
+mod mcp;
 mod offscreen;
 mod scene;
 mod theme;
@@ -15,6 +16,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "lil [--demo] [--smoke MS] [--listen PATH]
 lil --socket PATH COMMAND
+lil --mcp PATH
 lil --render [demo|tabs|hold] [--scale 1|2]
 lil --headless";
 
@@ -34,6 +36,7 @@ fn run() -> Result<ExitCode, String> {
                 println!("  {}{}    {}", op.verb, arg, op.description);
             }
         }
+        ["--mcp", path] => mcp::serve(std::path::Path::new(path)).map_err(|e| e.to_string())?,
         #[cfg(unix)]
         ["--socket", path, command @ ..] if !command.is_empty() => {
             let reply = ipc::request(std::path::Path::new(path), &command.join(" "))

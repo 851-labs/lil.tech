@@ -38,7 +38,11 @@ Try a command palette. It needs a text field, keyboard navigation, focus, scroll
 
 ## 5. Give people and agents the same actions
 
-Start this alongside the window work. Select a tab by ID from a test, a click and the CLI. Reorder the tab and select it again. Close it and check that the command reports the missing tab even while it's still visible. Then expose the same operations through MCP. The [app design](apps.md) covers discovery, permissions and how to check the result.
+- [x] Select a tab by ID from a test, a click and the CLI. Check it after a reorder and while it’s closing.
+- [x] Use the same [workspace commands](commands.md) from a headless session, a running window and MCP. Compare the results after a split.
+- [ ] Run the same operations from the command palette. Check that each shortcut matches the command beside it.
+
+The [app design](apps.md) covers discovery, permissions and how to check the result. Today a local client with access to the socket can run any workspace command.
 
 ## 6. Edit an app while it's running
 
