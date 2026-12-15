@@ -7,7 +7,7 @@ trap 'rm -rf "$out"' EXIT
 for check in access editor field watch window; do
     xcrun --sdk macosx clang -fobjc-arc -mmacosx-version-min=14.0 \
         -Wall -Wextra -Werror -Wno-unused-parameter "$@" \
-        "tests/$check.m" native/access.m native/editor.m native/field.m native/watch.m \
+        "tests/$check.m" native/access.m native/appearance.m native/editor.m native/field.m native/watch.m \
         -framework AppKit -framework Metal -framework QuartzCore -o "$out/$check"
     "$out/$check"
     echo "$check passed"

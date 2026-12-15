@@ -148,6 +148,7 @@ enum Binding<A> {
 /// Keep each label and control ID stable across rebuilds. Adding a visible
 /// element with ID zero or an ID already in the view panics.
 pub struct Ui<A> {
+    pub(crate) system: Option<crate::SystemStyle>,
     bounds: Rect,
     clip: Rect,
     bindings: HashMap<u32, Binding<A>>,
@@ -160,6 +161,7 @@ pub struct Ui<A> {
 impl<A> Ui<A> {
     pub(crate) fn new(bounds: Rect) -> Self {
         Self {
+            system: None,
             bounds,
             clip: bounds,
             bindings: HashMap::new(),
@@ -168,6 +170,12 @@ impl<A> Ui<A> {
             targets: vec![],
             editors: vec![],
         }
+    }
+
+    /// Window appearance supplied by the host. [Window::system_style](crate::Window::system_style)
+    /// opts a window in. Headless and portable layouts start with no system style.
+    pub fn system_style(&self) -> Option<crate::SystemStyle> {
+        self.system
     }
 
     /// Full window bounds in points, unchanged inside [Self::with_clip].

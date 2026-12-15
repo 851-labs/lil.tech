@@ -157,6 +157,15 @@ impl<A: App> Runtime<A> {
         self.error.take()
     }
 
+    /// Install the host appearance or return to the portable layout with
+    /// `None`. A changed appearance rebuilds the UI and wakes an idle frame.
+    pub fn set_system_style(&mut self, style: Option<crate::SystemStyle>) {
+        if self.ui.system != style {
+            self.ui.system = style;
+            self.rebuild(self.ui.bounds());
+        }
+    }
+
     /// Pass a changed preference to [App::animate] and rebuild the view.
     /// Enabling reduced motion immediately finishes built-in control animations.
     pub fn set_reduced_motion(&mut self, enabled: bool) {
@@ -188,6 +197,7 @@ impl<A: App> Runtime<A> {
 
     fn rebuild(&mut self, bounds: Rect) {
         let mut next = Ui::new(bounds);
+        next.system = self.ui.system;
         self.model.view(&mut next);
         self.stats.views += 1;
         self.buttons.reconcile(&next.targets, bounds);

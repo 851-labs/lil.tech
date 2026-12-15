@@ -179,3 +179,24 @@ fn portable_previews_fit_whole_lines_before_applying_the_parent_clip() {
         Rect::new(0., 20., 200., 25.)
     );
 }
+
+#[test]
+fn an_appearance_change_rebuilds_once_and_preserves_the_editor() {
+    let mut rt = notebook();
+    rt.draw(NOW);
+    let initial = rt.statistics().views;
+    let focused = rt.focused();
+    let dark = lil_ui::SystemStyle {
+        dark: true,
+        ..Default::default()
+    };
+    rt.set_system_style(Some(dark));
+    assert!(rt.needs_frame());
+    rt.draw(NOW);
+    rt.set_system_style(Some(dark));
+    assert!(!rt.needs_frame());
+    assert_eq!(rt.statistics().views, initial + 1);
+    assert_eq!(rt.focused(), focused);
+    rt.set_system_style(None);
+    assert_eq!(rt.statistics().views, initial + 2);
+}

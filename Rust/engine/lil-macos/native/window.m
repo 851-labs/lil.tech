@@ -1,5 +1,6 @@
 #import "window.h"
 #import "access.h"
+#import "appearance.h"
 #import "field.h"
 #import "editor.h"
 #import "watch.h"
@@ -24,6 +25,8 @@ API_AVAILABLE(macos(14.0))
     LilFrame _render;
     CAMetalLayer *_surface;
     CAMetalDisplayLink *_link;
+    LilAppearance _appearance;
+    BOOL _appearanceValid;
     NSSize _lastSize;
     CGFloat _lastScale;
     BOOL _smoke, _pending, _drewFrame, _reduceMotion;
@@ -350,7 +353,28 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     [self requestFrame];
 }
 
+- (void)invalidateAppearance {
+    _appearanceValid = NO;
+    if (self == activeView) [self requestFrame];
+}
+
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    [self invalidateAppearance];
+}
+
+- (void)colorsChanged:(NSNotification *)note { [self invalidateAppearance]; }
+
+- (void)readAppearance:(LilAppearance *)out {
+    if (!_appearanceValid) {
+        LilResolveAppearance(self.effectiveAppearance, &_appearance);
+        _appearanceValid = YES;
+    }
+    *out = _appearance;
+}
+
 - (void)motionChanged:(NSNotification *)note {
+    if (note) [self invalidateAppearance];
     // AppKit also posts this notification for other accessibility settings.
     [self setReduceMotion:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion];
 }
@@ -407,6 +431,8 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     NSNotificationCenter *center = NSWorkspace.sharedWorkspace.notificationCenter;
     [center addObserver:self selector:@selector(motionChanged:)
                    name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(colorsChanged:)
+        name:NSSystemColorsDidChangeNotification object:nil];
     activeView = self;
     _link = [[CAMetalDisplayLink alloc] initWithMetalLayer:_surface];
     _link.delegate = self;
@@ -438,6 +464,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     [_link invalidate];
     [timeout invalidate];
     [center removeObserver:self];
+    [NSNotificationCenter.defaultCenter removeObserver:self name:NSSystemColorsDidChangeNotification object:nil];
     if (keys) [NSEvent removeMonitor:keys];
     window.delegate = nil;
     return _smoke && !_drewFrame ? 2 : 0;
@@ -491,6 +518,15 @@ int lil_window_run(void *context, void *device, LilWindowOptions options,
         view.managedFocus = options.managed_focus;
         return [view run:window device:gpu smoke:options.smoke_ms context:context input:input frame:frame];
     }
+}
+
+bool lil_window_appearance(LilAppearance *out) {
+    if (@available(macOS 14.0, *)) {
+        if (!NSThread.isMainThread || !activeView || !out) return false;
+        [activeView readAppearance:out];
+        return true;
+    }
+    return false;
 }
 
 void lil_window_wake(void) {

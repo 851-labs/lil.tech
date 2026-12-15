@@ -24,6 +24,7 @@ pub struct Window<'a> {
     width: f32,
     height: f32,
     minimum: (f32, f32),
+    system_style: bool,
 }
 
 impl<'a> Window<'a> {
@@ -35,7 +36,17 @@ impl<'a> Window<'a> {
             width,
             height,
             minimum: (1., 1.),
+            system_style: false,
         }
+    }
+
+    /// Use the system title bar above the content. The host supplies
+    /// [Ui::system_style](crate::Ui::system_style) to the window's view.
+    /// A headless session still uses the app's portable layout.
+    #[must_use]
+    pub fn system_style(mut self) -> Self {
+        self.system_style = true;
+        self
     }
 
     /// Set the minimum width and height in points for the window and previews.

@@ -41,9 +41,11 @@ pub(super) fn run<A: App>(
     WindowOptions::new(options.title, bounds.w, bounds.h)
         .min_size(options.minimum.0, options.minimum.1)
         .managed_focus(true)
+        .standard_titlebar(options.system_style)
         .run(
             &mut Host {
                 app: rt,
+                system_style: options.system_style,
                 origin: None,
                 live,
             },
@@ -53,6 +55,7 @@ pub(super) fn run<A: App>(
 
 struct Host<A: App> {
     app: Runtime<A>,
+    system_style: bool,
     origin: Option<Duration>,
     live: Option<Live>,
 }
@@ -78,7 +81,7 @@ impl<A: App> window::Window for Host<A> {
         {
             editors(rt);
         }
-        let drag = matches!(input, Native::Press { y, .. } if y < 32.);
+        let drag = !self.system_style && matches!(input, Native::Press { y, .. } if y < 32.);
         // A delayed arrow or Escape from the previous focus owner must not
         // become a shortcut in the current document.
         if let Native::Edit { field, .. } = input
@@ -140,6 +143,11 @@ impl<A: App> window::Window for Host<A> {
     fn frame(&mut self, at: Duration, width: f32, height: f32) -> (Scene, bool) {
         let at = self.elapsed(at);
         let rt = &mut self.app;
+        if self.system_style
+            && let Some(palette) = lil_macos::appearance::Appearance::current()
+        {
+            rt.set_system_style(Some(palette.into()));
+        }
         let bounds = rt.viewport();
         if (width, height) != (bounds.w, bounds.h) {
             rt.input(at, Event::Resize { width, height });
@@ -154,6 +162,35 @@ impl<A: App> window::Window for Host<A> {
         editors(rt);
         publish_accessibility(rt);
         (scene, rt.needs_frame())
+    }
+}
+
+impl From<lil_macos::appearance::Appearance> for crate::SystemStyle {
+    fn from(p: lil_macos::appearance::Appearance) -> Self {
+        use lil_macos::appearance::SystemColor::*;
+        Self {
+            window: p.color(Window),
+            content: p.color(Content),
+            control: p.color(Control),
+            text: p.color(Label),
+            secondary: p.color(Secondary),
+            separator: p.color(Separator),
+            accent: p.color(Accent),
+            selection: p.color(Selection),
+            selected_text: p.color(SelectedText),
+            blue: p.color(Blue),
+            green: p.color(Green),
+            orange: p.color(Orange),
+            purple: p.color(Purple),
+            red: p.color(Red),
+            yellow: p.color(Yellow),
+            focus: p.color(Focus),
+            body: p.body,
+            caption: p.caption,
+            dark: p.dark,
+            increase_contrast: p.increase_contrast,
+            reduce_transparency: p.reduce_transparency,
+        }
     }
 }
 
@@ -331,6 +368,7 @@ mod tests {
     fn input_and_frames_share_a_clock_relative_to_launch() {
         let mut host = Host {
             app: Runtime::new(Timer::default(), 100., 80.),
+            system_style: false,
             origin: None,
             live: None,
         };

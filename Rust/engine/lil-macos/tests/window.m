@@ -13,6 +13,7 @@ _Static_assert(LilActivateControl == 16 && LilActivateOption == 14 && sizeof(Lil
 
 static int frames, resizes, wakeups, editorRequests;
 static LilEvent last;
+static BOOL expectDark;
 static NSString *query;
 
 static uint32_t input(void *context, const LilEvent *event) {
@@ -334,6 +335,12 @@ static bool frame(void *context, double now, float width, float height, float sc
     [drawable present];
     frames++;
     if (frames == 1) {
+        LilAppearance light, dark, current;
+        _Static_assert(sizeof(LilAppearance) == 76, "Appearance must match Rust");
+        LilResolveAppearance([NSAppearance appearanceNamed:NSAppearanceNameAqua], &light);
+        LilResolveAppearance([NSAppearance appearanceNamed:NSAppearanceNameDarkAqua], &dark);
+        assert(!light.dark && dark.dark && dark.colors[3][0] > light.colors[3][0]);
+        assert(lil_window_appearance(&current) && current.body > 0 && current.caption > 0);
         assert(width == 820 && height == 560);
         NSWindow *window = activeView.window;
         assert(window.ignoresMouseEvents && !window.keyWindow);
@@ -346,7 +353,7 @@ static bool frame(void *context, double now, float width, float height, float sc
         assert([quit.title isEqual:@"Quit 手紙 ✉️"] && [quit.keyEquivalent isEqual:@"q"]);
         assert(quit.action == @selector(performClose:) && quit.target == window);
         dispatch_async(dispatch_get_main_queue(), ^{ events(); });
-    } else {
+    } else if (frames == 2) {
         assert(width == 1050 && height == 700);
         dispatch_async(dispatch_get_main_queue(), ^{
             assert([activeView waitingForInput]);
@@ -361,6 +368,17 @@ static bool frame(void *context, double now, float width, float height, float sc
                 [NSNotification notificationWithName:NSWindowDidChangeBackingPropertiesNotification object:window]];
             assert([activeView waitingForInput]);
             [activeView motionChanged:nil];
+            assert([activeView waitingForInput]);
+            LilAppearance before;
+            assert(lil_window_appearance(&before));
+            expectDark = !before.dark;
+            activeView.appearance = [NSAppearance appearanceNamed:
+                expectDark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+        });
+    } else {
+        LilAppearance after;
+        assert(lil_window_appearance(&after) && after.dark == expectDark);
+        dispatch_async(dispatch_get_main_queue(), ^{
             assert([activeView waitingForInput]);
             dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ lil_window_wake(); });
         });
@@ -380,7 +398,9 @@ int main(void) {
         assert(!activeView && !frames && !resizes);
         int status = lil_window_run(NULL, NULL, options, input, frame);
         assert(!NSApp.active && !NSApp.keyWindow && !activeView && !status);
-        assert(frames == 2 && resizes >= 2 && wakeups == 1);
+        LilAppearance after;
+        assert(!lil_window_appearance(&after));
+        assert(frames == 3 && resizes >= 2 && wakeups == 1);
         lil_window_wake();
         [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
         assert(wakeups == 1);
