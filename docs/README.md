@@ -29,6 +29,21 @@ cargo run -p lil-app -- --demo
 
 The [demo](../Rust/crates/lil-app/src/demo.rs) starts after four seconds. Watch how the panes change direction when the next command arrives. Run `cargo run -p lil-app` from `Rust/` to try the [keyboard shortcuts](../Rust/crates/lil-app/src/commands.rs) yourself.
 
+## Local checks
+
+On a new clone, install [Vite+](https://viteplus.dev/guide/) and the Rust toolchain, then run these commands once from the repository root.
+
+```sh
+vp install
+git config --local core.hooksPath .githooks
+```
+
+The [pre-commit hook](../.githooks/pre-commit) checks staged whitespace and runs `vp check`. When a commit touches `Rust/` it also runs Rust formatting, Clippy and the workspace tests in parallel with the web checks. If you’ve staged only part of an edit, the hook checks a temporary copy of the staged files and leaves your edits alone.
+
+Run `git hook run pre-commit` to check what you’ve staged. A failed check stops the commit. Push each working checkpoint to `main` with `git push origin main`.
+
+GitHub accepts direct pushes from anyone with write access. The hook runs only in clones that enable it. GitHub Actions still handles [site deployments](../.github/workflows/main.yml) and [preview deployments](../.github/workflows/pr.yml) for pull requests.
+
 ## How the new engine should draw a frame
 
 1. **Read input in order.** Several mouse moves can arrive between frames. Keep each timestamp so we can [estimate the tab’s speed](research/chenguini.md#how-the-flick-demo-picks-a-corner) when you let go.

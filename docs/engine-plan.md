@@ -4,7 +4,7 @@
 
 Start with one interaction. If you close a pane while it’s opening, which pane gets the next keystroke? How much of the closing pane can you still see?
 
-Write down what you expect, then make that example run as a test. When a rule changes, review the example and its implementation together. Commit each working change separately and push it to GitHub right away. Merge related checkpoints into `main` through a pull request once `pr-ok` passes.
+Write down what you expect, then make that example run as a test. When a rule changes, review the example and its implementation together. Let the [local checks](README.md#local-checks) run on each small commit and push it to `main` right away.
 
 **On this page**
 
