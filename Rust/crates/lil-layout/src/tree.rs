@@ -12,7 +12,7 @@
 //!
 //! The tree only changes shape at moments when that can't be seen:
 //!
-//! - a split wraps the pane it divides, so the pane's parent never notices;
+//! - a split divides the anchor's share directly on the same axis, or wraps it on the other;
 //! - a child that has left is dropped once its presence has settled on 0;
 //! - a split left with one child is replaced by it;
 //! - a split nested in a split of the same axis is merged into it once its children are at rest.
@@ -384,8 +384,7 @@ impl Node {
         self.insert_beside(anchor, direction, new, 0.5, Spring::from_to(0.0, 1.0), ids)
     }
 
-    /// Wraps `anchor` in a split with `new` on the `direction` side. The wrapper takes the
-    /// anchor's place exactly, so nothing outside it moves.
+    /// Divide the anchor's place without moving the other panes.
     fn insert_beside(
         &mut self,
         anchor: PaneId,
@@ -398,6 +397,35 @@ impl Node {
         let Some(path) = self.path_to(anchor) else {
             return false;
         };
+        if !presence.is_settled()
+            && let Some((&index, path)) = path.split_last()
+            && let Node::Split(parent) = self.node_mut(path)
+            && parent.axis == direction.axis()
+        {
+            // Treat the two panes as siblings immediately. Otherwise closing one
+            // redistributes its space differently before and after normalization.
+            let anchor = &mut parent.children[index];
+            // As the new pane opens, the anchor gives it exactly that much
+            // weight. Copying the anchor's presence into the new weight keeps
+            // their combined share intact even if the anchor is still entering.
+            let transfer = anchor.weight.target() * share;
+            anchor.weight.set_target(anchor.weight.target() - transfer);
+            let mut child = Child {
+                id: ids.next(),
+                node: Node::Leaf(new),
+                weight: anchor.presence.scaled(transfer),
+                presence,
+                exiting: false,
+            };
+            // The original divider still follows the last of the two panes.
+            if direction.is_forward() {
+                std::mem::swap(&mut anchor.id, &mut child.id);
+            }
+            parent
+                .children
+                .insert(index + usize::from(direction.is_forward()), child);
+            return true;
+        }
         self.node_mut(&path)
             .wrap(direction, new, share, presence, ids);
         true

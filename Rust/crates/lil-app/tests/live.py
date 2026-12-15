@@ -14,7 +14,9 @@ from mcp import exchange, initialize, rpc
 def check(program, path):
     commands = ["status", "pane split down", "layout", "tab new", "tab move left",
                 "tab select 1", "pane select 1", "tab select 2", "tab close",
-                "tab select 2", "pane split bottom", "layout"]
+                "tab select 2", "pane split bottom", "layout",
+                "tab new", "pane split right", "pane split right", "pane close", "layout",
+                "tab close"]
     tools = ["layout", "tab select 2", "pane split down", "layout", "pane select 1"]
     headless = subprocess.run(
         [program, "--headless"], input="\n".join(commands + tools) + "\n", text=True,
@@ -26,6 +28,8 @@ def check(program, path):
     assert replies[5]["tabs"] == [2, 1] and replies[5]["active_tab"] == 1
     assert replies[9]["error"] == "tab_gone"
     assert replies[10]["error"] == "invalid_command"
+    left, right = replies[16]["layout"]
+    assert left["width"] > right["width"]
 
     with subprocess.Popen(
         [program, "--listen", path, "--smoke", "2500"], stderr=subprocess.PIPE,

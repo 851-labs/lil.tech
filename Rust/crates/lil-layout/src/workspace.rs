@@ -1606,6 +1606,44 @@ mod tests {
     }
 
     #[test]
+    fn editing_a_same_axis_split_does_not_depend_on_when_it_settles() {
+        for direction in Direction::ALL {
+            let across = match direction.axis() {
+                Axis::Horizontal => Direction::Down,
+                Axis::Vertical => Direction::Right,
+            };
+            for close in [true, false] {
+                let run = |wait: Option<f32>| {
+                    let mut w = workspace();
+                    for _ in 0..2 {
+                        w.split(direction);
+                        match wait {
+                            Some(dt) => {
+                                w.tick(dt);
+                            }
+                            None => w.finish_animations(),
+                        }
+                    }
+                    let before = drawn(&w);
+                    if close {
+                        w.close_pane();
+                    } else {
+                        w.move_to_edge(across);
+                    }
+                    assert_continuous(&before, &drawn(&w), "editing a split");
+                    settle(&mut w);
+                    assert_at_rest(&w);
+                    drawn(&w)
+                };
+                let expected = run(None);
+                for delay in [0., 0.035, 0.15, 0.35] {
+                    assert_within(&expected, &run(Some(delay)), 0.01, "settled panes");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn focus_goes_to_the_neighbor_most_recently_focused() {
         let mut workspace = workspace();
         let right = workspace.split(Direction::Right);

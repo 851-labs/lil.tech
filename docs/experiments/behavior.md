@@ -12,6 +12,7 @@ The [window](../../Rust/crates/lil-app/src/view.rs) and the [tests](../../Rust/c
 - [Hold Next Tab](#hold-next-tab)
 - [Press the key several times](#press-the-key-several-times)
 - [Close a pane while it opens](#close-a-pane-while-it-opens)
+- [Two splits and a close](#two-splits-and-a-close)
 - [Reduce Motion](#reduce-motion)
 - [Move focus as soon as a pane closes](#move-focus-as-soon-as-a-pane-closes)
 - [Read the same frame twice](#read-the-same-frame-twice)
@@ -58,6 +59,12 @@ Measure the width at 100 ms. The six refresh rates should agree within 0.01 poin
 ### Close just before, on or after a frame
 
 Repeat the test with the close at 32, 49.99, 50, 50.01, 65, 70 and 85 ms. Compare the six widths for each close time separately. Moving the close from 32 to 85 ms should change the result.
+
+## Two splits and a close
+
+Split right twice. The three panes get one half, one quarter and one quarter of the available width. Close the last pane. The remaining panes should divide the space in a 2 to 1 ratio, whether you waited for either split to finish or ran all three commands at once.
+
+The first version temporarily nested the second split. Closing the last pane before the animation ended gave its space to its immediate sibling, leaving two equal halves. We now put both panes directly in the parent split and transfer weight as the new pane opens. The [live test](../../Rust/crates/lil-app/tests/live.py) checks that the window agrees with a headless session that settles after each command.
 
 ## Reduce Motion
 
