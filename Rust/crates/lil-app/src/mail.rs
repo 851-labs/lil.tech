@@ -57,6 +57,7 @@ struct Letter {
 #[derive(Default)]
 struct Targets {
     rows: Vec<(u8, Rect)>,
+    title: Rect,
     body: Rect,
     reply: Option<Rect>,
     reload: Option<Rect>,

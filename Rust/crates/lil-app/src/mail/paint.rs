@@ -1,6 +1,7 @@
 use super::{Mail, Targets};
 use crate::{scene, theme, view::View};
 use lil_macos::Paragraph;
+use lil_macos::access::Control;
 use lil_mail::MESSAGES;
 use lil_scene::{Align, Color, Rect, Scene};
 
@@ -47,6 +48,10 @@ const MESSAGES_UI: [Message; 4] = [
         tint: Color::rgb(0xb6c3ff),
     },
 ];
+// Sender actions use their original u8 message IDs.
+const RELOAD: u32 = 256;
+const REVERT: u32 = 257;
+
 const DIM: Color = Color::rgb(0xa3a3b4);
 const RULE: Color = Color::rgb(0x353541);
 const LEADING: f32 = 23.;
@@ -88,6 +93,54 @@ impl Paint<'_> {
 }
 
 impl Mail {
+    /// Describe only the inbox and reader. AppKit owns the reply editor.
+    pub fn controls(&self, viewport: Rect) -> Vec<Control<'static>> {
+        let mut controls = Vec::new();
+        for &(id, rect) in &self.targets.rows {
+            if let Some(bounds) = rect.intersection(viewport) {
+                let sender = MESSAGES_UI[usize::from(id - 1)].name;
+                controls.push(Control::Row(
+                    u32::from(id),
+                    sender,
+                    bounds,
+                    id == self.selected,
+                ));
+            }
+        }
+        for (id, label, target) in [
+            (RELOAD, "Reload", self.targets.reload),
+            (REVERT, "Revert", self.targets.rollback),
+        ] {
+            if let Some(bounds) = target.and_then(|r| r.intersection(viewport)) {
+                controls.push(Control::Button(id, label, bounds));
+            }
+        }
+        let message = &MESSAGES_UI[self.index()];
+        let title = 2 * u32::from(self.selected);
+        if let Some(bounds) = self.targets.title.intersection(viewport) {
+            controls.push(Control::Text(title, message.subject, bounds));
+        }
+        if let Some(bounds) = self.targets.body.intersection(viewport) {
+            controls.push(Control::Text(title + 1, message.body, bounds));
+        }
+        controls
+    }
+
+    pub fn activate_control(&mut self, id: u32, viewport: Rect) -> bool {
+        let visible = |r: Rect| r.intersection(viewport).is_some();
+        match id {
+            RELOAD if self.targets.reload.is_some_and(visible) => self.reload(),
+            REVERT if self.targets.rollback.is_some_and(visible) => self.rollback(),
+            _ => u8::try_from(id).is_ok_and(|id| {
+                self.targets
+                    .rows
+                    .iter()
+                    .any(|&(row, r)| row == id && visible(r))
+                    && self.select(id)
+            }),
+        }
+    }
+
     /// Draw in the workspace's normal order so a departing tab can cover
     /// neither the next tab's content nor its focus ring.
     pub fn draw(&mut self, view: &mut View, native: bool) -> Scene {
@@ -247,6 +300,7 @@ impl Mail {
             w,
             if large { 38. } else { 27. },
         );
+        self.targets.title = title;
         p.label(
             title,
             message.subject,

@@ -7,7 +7,7 @@ use std::time::Duration;
 use lil_layout::{Axis, PaneId, TabId};
 use lil_macos::access::{self, Item};
 use lil_macos::window::{self, Cursor, Edit, Input, Mode, Response, TextField, Window};
-use lil_scene::Scene;
+use lil_scene::{Rect, Scene};
 use lil_session::control;
 
 use crate::commands::CMD;
@@ -218,7 +218,9 @@ impl App {
                 }
                 submit = true;
             }
-            Input::ActivateTab(_) | Input::FocusPane(_) => return Some(Response::default()),
+            Input::ActivateTab(_) | Input::FocusPane(_) | Input::ActivateControl(_) => {
+                return Some(Response::default());
+            }
             Input::Cancel => dismiss = true,
             _ => return None,
         }
@@ -326,6 +328,17 @@ impl Window for App {
                 .as_mut()
                 .is_some_and(|m| view.hit(x, y) == Hit::Pane(m.pane) && m.scroll(x, y, delta)),
             Input::ActivateOption(_) => false,
+            Input::ActivateControl(id) => {
+                let (w, h) = view.size();
+                if let Some(mail) = &mut self.mail
+                    && live_pane(view, mail.pane)
+                    && mail.activate_control(id, Rect::new(0., 0., w, h))
+                {
+                    view.session.press_pane(view.session.time(), mail.pane);
+                    reply.handled = true;
+                }
+                reply.handled
+            }
             Input::FileChanged => self
                 .mail
                 .as_mut()
@@ -337,13 +350,8 @@ impl Window for App {
                 reply.handled
             }
             Input::FocusPane(id) => {
-                let session = &mut view.session;
-                let workspace = session.workspace();
-                // A cached accessibility element can outlive the pane it describes.
-                if workspace.pane_ids().contains(&PaneId(id))
-                    && (!workspace.is_zoomed() || workspace.focused_pane() == PaneId(id))
-                {
-                    session.press_pane(session.time(), PaneId(id));
+                if live_pane(view, PaneId(id)) {
+                    view.session.press_pane(view.session.time(), PaneId(id));
                     reply.handled = true;
                 }
                 reply.handled
@@ -380,14 +388,27 @@ impl Window for App {
             access::publish_options(menu.options());
         } else {
             let selection = self.view.session.selection();
-            access::publish(
-                &items(&self.view),
+            let controls = self
+                .mail
+                .as_ref()
+                .filter(|m| live_pane(&self.view, m.pane))
+                .map(|m| m.controls(scene.viewport()))
+                .unwrap_or_default();
+            access::publish_controls(
+                items(&self.view),
                 selection.active_tab.0,
                 selection.focused_pane.0,
+                &controls,
             );
         }
         (scene, more)
     }
+}
+
+// An accessibility client can retain a control after its pane closes or leaves the active tab.
+fn live_pane(view: &View, id: PaneId) -> bool {
+    let workspace = view.session.workspace();
+    workspace.pane_ids().contains(&id) && (!workspace.is_zoomed() || workspace.focused_pane() == id)
 }
 
 /// Keep the order from layout. Geometry comes from the frame we just drew.
@@ -676,6 +697,41 @@ mod tests {
         app.input(ms(7), key('w'), false);
         assert!(!app.input(ms(8), Input::FocusPane(2), false).handled);
         assert_eq!(app.view.session.selection().focused_pane, PaneId(3));
+    }
+
+    #[test]
+    fn mail_controls_cannot_cross_the_palette_or_act_on_hidden_and_closed_panes() {
+        let mut app = App::new(View::new(1040., 680., None));
+        app.mail = Some(Mail::new(PaneId(1), None));
+        let frame = |app: &mut App| {
+            app.frame(ms(0), 1040., 680.);
+        };
+        let send = |app: &mut App, input| app.input(ms(0), input, true).handled;
+        frame(&mut app);
+        assert!(send(&mut app, Input::ActivateControl(1)));
+        assert!(!send(&mut app, Input::ActivateOption(1)));
+        assert!(send(&mut app, key('k')));
+        assert!(!send(&mut app, Input::ActivateControl(4)));
+        assert!(app.menu.is_some());
+        assert!(send(&mut app, key('k')));
+        assert!(send(&mut app, key('t')));
+        assert!(!send(&mut app, Input::ActivateControl(4)));
+        assert!(send(&mut app, Input::ActivateTab(1)));
+        assert!(send(&mut app, key('d')));
+        frame(&mut app);
+        let zoom = || Input::Key {
+            key: 13,
+            modifiers: CMD | crate::commands::SHIFT,
+            repeated: false,
+        };
+        assert!(send(&mut app, zoom()));
+        assert!(!send(&mut app, Input::ActivateControl(4)));
+        assert!(send(&mut app, zoom()));
+        frame(&mut app);
+        assert!(send(&mut app, Input::ActivateControl(4)));
+        assert_eq!(app.view.session.selection().focused_pane, PaneId(1));
+        assert!(send(&mut app, key('w')));
+        assert!(!send(&mut app, Input::ActivateControl(1)));
     }
 
     #[test]

@@ -41,6 +41,8 @@ Open the command palette with ⌘K. While it’s open, AppKit exposes the search
 
 Run [`crates/lil-macos/tests/check.sh`](../../Rust/crates/lil-macos/tests/check.sh) from `Rust/`. It sends events directly to its own hidden views. It checks keyboard modifiers, a drag outside the window, resizing, loss of focus and a late wake after close. It also checks that reordered tabs keep their accessibility elements and closed panes stop accepting presses.
 
+In the [sample inbox](mail-filter.md#try-it-in-a-pane), AppKit exposes the visible senders, selected message, subject, body and available filter buttons. The reply field stays a native text field. Tab 1, pane 1, message 1 and palette result 1 can all exist in the same session. The [window test](../../Rust/crates/lil-macos/tests/window.m) presses each one and checks which action runs. Opening the palette disables the old message controls, even if a client still has references to them.
+
 The [text field test](../../Rust/crates/lil-macos/tests/field.m) selects an emoji and starts composing Japanese text. While the character is still marked, it moves the field and checks the candidate window’s anchor. The native editor keeps its selection, undo stack and uncommitted text. Clipboard shortcuts go to a test editor so the test leaves your clipboard alone. A live input method and VoiceOver still need a manual pass.
 
 ## What should match?

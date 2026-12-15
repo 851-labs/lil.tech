@@ -3,6 +3,8 @@
 #include <assert.h>
 
 _Static_assert(sizeof(LilEvent) == 64, "Event must match Rust");
+_Static_assert(LilActivateControl == 16 && LilActivateOption == 14 && sizeof(LilAXItem) == 24,
+               "Accessibility events must match Rust");
 
 static int frames, resizes, wakeups;
 static LilEvent last;
@@ -41,7 +43,36 @@ static void pointer(NSEventType type, float x, float y) {
     assert(last.x == x && last.y == y && last.modifiers == LilShift);
 }
 
+// The same ID can name a tab, pane, message and command. Press each in turn.
+static void accessibility(void) {
+    const LilAXItem items[] = {
+        {LilAXTab, 1, 15, 10, 100, 24}, {LilAXPane, 1, 10, 44, 300, 180},
+        {LilAXRow, 1, 12, 46, 80, 25}, {LilAXButton, 256, 12, 78, 80, 25},
+        {LilAXText, 1, 100, 46, 150, 120},
+    };
+    const char *labels[] = {NULL, NULL, "Ada", "Reload", "Some mail"};
+    lil_window_accessibility(items, 5, 1, 1, labels, 1);
+    NSArray *children = activeView.accessibilityChildren;
+    assert(children.count == 5);
+    assert([children[0] accessibilityPerformPress] && last.kind == LilActivateTab && last.key == 1);
+    assert([children[1] accessibilityPerformPress] && last.kind == LilFocusPane && last.key == 1);
+    assert([children[2] accessibilityPerformPress] && last.kind == LilActivateControl && last.key == 1);
+    assert([children[3] accessibilityPerformPress] && last.kind == LilActivateControl && last.key == 256);
+    assert(![children[4] accessibilityPerformPress] && last.key == 256);
+    const LilAXItem menu[] = {{LilAXOption, 1, 20, 80, 240, 28}};
+    const char *commands[] = {"split pane right"};
+    lil_window_options(menu, 1, commands, 1);
+    for (NSAccessibilityElement *child in children) assert(![child accessibilityPerformPress]);
+    NSAccessibilityElement *option = activeView.accessibilityChildren.firstObject;
+    assert([option accessibilityPerformPress] && last.kind == LilActivateOption && last.key == 1);
+    lil_window_accessibility(items, 5, 1, 1, labels, 1);
+    assert(![option accessibilityPerformPress]);
+    assert([activeView.accessibilityChildren[2] accessibilityPerformPress] && last.kind == LilActivateControl);
+    assert(![children[2] accessibilityPerformPress]);
+}
+
 static void events(void) {
+    accessibility();
     NSEventModifierFlags cmd = NSEventModifierFlagCommand, shift = NSEventModifierFlagShift;
     NSEventModifierFlags alt = NSEventModifierFlagOption, ctrl = NSEventModifierFlagControl;
     key(2, @"D", cmd | shift | alt, 'd', LilCommand | LilShift | LilOption);

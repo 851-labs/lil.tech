@@ -6,7 +6,7 @@ enum {
     LilKeyDown = 1, LilMouseDown, LilMouseMoved, LilMouseDragged, LilMouseUp,
     LilCancel, LilResize, LilMotionPreference, LilCommandsReady,
     LilActivateTab, LilFocusPane, LilScroll, LilEdit, LilActivateOption,
-    LilFileChanged = 15,
+    LilFileChanged = 15, LilActivateControl,
 };
 enum { LilCommand = 1, LilShift = 2, LilOption = 4, LilControl = 8 };
 enum {
@@ -27,7 +27,7 @@ typedef struct {
 } LilEvent;
 
 // For key down, key is the unmodified UTF-16 unit, including function keys.
-// For LilActivateTab and LilFocusPane, key is the stable tab or pane ID.
+// For accessibility events, key is the stable ID within that kind of action.
 // Return a bitmask of responses. Only a press can start a window drag.
 typedef uint32_t (*LilInput)(void *context, const LilEvent *event);
 // Present the borrowed BGRA8Unorm CAMetalDrawable and return true to continue.

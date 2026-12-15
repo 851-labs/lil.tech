@@ -4,6 +4,10 @@
 @property LilAXItem item;
 @end
 
+@interface LilAccessibleView ()
+@property (nonatomic, strong, readonly) LilAXChild *selectedRow;
+@end
+
 @implementation LilAXChild
 
 - (BOOL)accessibilityNotifiesWhenDestroyed { return YES; }
@@ -18,11 +22,13 @@
 }
 
 - (BOOL)isAccessibilitySelected {
-    return _item.kind != LilAXPane && [self.accessibilityParent accessibilityValue] == self;
+    LilAccessibleView *view = self.accessibilityParent;
+    return _item.kind == LilAXRow ? view.selectedRow == self : view.accessibilityValue == self;
 }
 
 - (id)accessibilityValue {
-    return _item.kind == LilAXTab ? @(self.isAccessibilitySelected) : nil;
+    if (_item.kind == LilAXText) return [super accessibilityValue];
+    return (_item.kind == LilAXTab || _item.kind == LilAXRow) ? @(self.isAccessibilitySelected) : nil;
 }
 
 - (BOOL)isAccessibilityFocused {
@@ -31,7 +37,7 @@
 }
 
 - (BOOL)accessibilityPerformPress {
-    if (!NSThread.isMainThread) return NO;
+    if (!NSThread.isMainThread || _item.kind == LilAXText) return NO;
     LilAccessibleView *view = self.accessibilityParent;
     return [view activateAccessibilityItem:_item];
 }
@@ -43,6 +49,7 @@
 
 - (BOOL)isAccessibilitySelectorAllowed:(SEL)selector {
     if (selector == @selector(setAccessibilityFocused:)) return _item.kind == LilAXPane;
+    if (selector == @selector(accessibilityPerformPress)) return self.accessibilityParent && _item.kind != LilAXText;
     return [super isAccessibilitySelectorAllowed:selector];
 }
 
@@ -87,9 +94,15 @@ static NSNumber *accessibilityKey(uint32_t kind, uint32_t identifier) {
     child.accessibilityWindow = self.window;
     child.accessibilityTopLevelUIElement = self.window;
     child.accessibilityEnabled = YES;
-    if (item.kind == LilAXOption) {
-        child.accessibilityRole = NSAccessibilityButtonRole;
-        child.accessibilityIdentifier = [NSString stringWithFormat:@"lil.option.%u", item.id];
+    if (item.kind >= LilAXOption) {
+        NSString *name;
+        switch (item.kind) {
+            case LilAXRow: name = @"row"; child.accessibilityRole = NSAccessibilityRadioButtonRole; break;
+            case LilAXText: name = @"text"; child.accessibilityRole = NSAccessibilityStaticTextRole; break;
+            case LilAXOption: name = @"option"; child.accessibilityRole = NSAccessibilityButtonRole; break;
+            default: name = @"button"; child.accessibilityRole = NSAccessibilityButtonRole; break;
+        }
+        child.accessibilityIdentifier = [NSString stringWithFormat:@"lil.%@.%u", name, item.id];
         return child;
     }
     child.accessibilityRole = tab ? NSAccessibilityRadioButtonRole : NSAccessibilityGroupRole;
@@ -101,16 +114,17 @@ static NSNumber *accessibilityKey(uint32_t kind, uint32_t identifier) {
 
 - (void)updateAccessibility:(const LilAXItem *)items count:(size_t)count
                   activeTab:(uint32_t)tab focusedPane:(uint32_t)pane {
-    [self updateAccessibility:items count:count labels:NULL selected:tab focusedPane:pane];
+    [self updateAccessibility:items count:count labels:NULL selected:tab
+                  focusedPane:pane selectedRow:0 modal:NO];
 }
 
 - (void)updateAccessibility:(const LilAXItem *)items count:(size_t)count
                      labels:(const char *const *)labels selected:(uint32_t)selected
-                focusedPane:(uint32_t)pane {
+                focusedPane:(uint32_t)pane selectedRow:(uint32_t)row modal:(BOOL)modal {
     if (!items && count) return;
     // A spring moving a rectangle doesn't change the tree or its observers.
-    BOOL changed = _children.count != count || _options != (labels != NULL);
-    _options = labels != NULL;
+    BOOL changed = _children.count != count || _options != modal;
+    _options = modal;
     for (size_t i = 0; !changed && i < count; i++) {
         LilAXChild *child = _children[i];
         changed = child.item.kind != items[i].kind || child.item.id != items[i].id;
@@ -122,14 +136,15 @@ static NSNumber *accessibilityKey(uint32_t kind, uint32_t identifier) {
         NSMutableArray *tabs = [NSMutableArray array], *panes = [NSMutableArray array];
         for (size_t i = 0; i < count; i++) {
             LilAXItem item = items[i];
-            if (_options ? item.kind != LilAXOption :
-                (item.kind != LilAXTab && item.kind != LilAXPane)) continue;
+            if (item.kind < LilAXTab || item.kind > LilAXText || (item.kind == LilAXOption) != modal) continue;
+            if (item.kind >= LilAXOption && (!labels || !labels[i])) continue;
             NSNumber *name = accessibilityKey(item.kind, item.id);
             if (_elements[name]) continue;
             LilAXChild *child = removed[name] ?: [self newChild:item];
             [removed removeObjectForKey:name];
             child.item = item;
-            if (_options) child.accessibilityLabel = [NSString stringWithUTF8String:labels[i]];
+            if (item.kind == LilAXText) child.accessibilityValue = @(labels[i]);
+            else if (item.kind >= LilAXOption) child.accessibilityLabel = @(labels[i]);
             _elements[name] = child;
             [(item.kind == LilAXTab ? tabs : panes) addObject:child];
         }
@@ -140,20 +155,28 @@ static NSNumber *accessibilityKey(uint32_t kind, uint32_t identifier) {
         _children = next;
     }
 
-    LilAXChild *oldSelected = _selected, *oldPane = _focused;
+    LilAXChild *oldSelected = _selected, *oldPane = _focused, *oldRow = _selectedRow;
     _selected = _elements[accessibilityKey(_options ? LilAXOption : LilAXTab, selected)];
     _focused = _elements[accessibilityKey(LilAXPane, pane)];
+    _selectedRow = row ? _elements[accessibilityKey(LilAXRow, row)] : nil;
     if (changed) {
         for (LilAXChild *child in removed.objectEnumerator) {
             child.accessibilityParent = nil;
             child.accessibilityWindow = nil;
             child.accessibilityTopLevelUIElement = nil;
             child.accessibilityEnabled = NO;
+            if (child.item.kind == LilAXText) child.accessibilityValue = nil;
+            if (child.item.kind >= LilAXOption) child.accessibilityLabel = nil;
             NSAccessibilityPostNotification(child, NSAccessibilityUIElementDestroyedNotification);
             child.accessibilityElement = NO;
         }
         NSAccessibilityPostNotificationWithUserInfo(self, NSAccessibilityLayoutChangedNotification,
             @{NSAccessibilityUIElementsKey: _children});
+    }
+    if (_selectedRow != oldRow) {
+        if (oldRow.accessibilityParent)
+            NSAccessibilityPostNotification(oldRow, NSAccessibilityValueChangedNotification);
+        if (_selectedRow) NSAccessibilityPostNotification(_selectedRow, NSAccessibilityValueChangedNotification);
     }
     if (_selected != oldSelected) {
         if (oldSelected.accessibilityParent)

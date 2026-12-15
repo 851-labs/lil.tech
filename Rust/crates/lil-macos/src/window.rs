@@ -42,6 +42,7 @@ pub enum Input {
     ActivateTab(u32),
     FocusPane(u32),
     ActivateOption(u32),
+    ActivateControl(u32),
     Scroll {
         x: f32,
         y: f32,
@@ -288,6 +289,7 @@ impl Event {
             },
             14 => Input::ActivateOption(self.key),
             15 => Input::FileChanged,
+            16 => Input::ActivateControl(self.key),
             _ => return None,
         })
     }

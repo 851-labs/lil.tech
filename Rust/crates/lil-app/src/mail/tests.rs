@@ -1,5 +1,6 @@
 use super::*;
 use crate::view::View;
+use lil_macos::access::Control;
 use std::time::{Duration, Instant};
 use std::{fs, thread};
 
@@ -92,4 +93,61 @@ fn two_saves_while_typing_preserve_the_editor_and_skip_the_superseded_build() {
     assert_eq!(mail.filter.current().ids(), [1, 4]);
     assert_eq!(mail.letters[3].scroll, 38.);
     assert_eq!(mail.field().unwrap().initial, "See you at noon.");
+}
+
+#[test]
+fn mail_accessibility_only_describes_the_visible_reader_and_filtered_rows() {
+    let (mut mail, mut view) = mailbox(480., 400.);
+    mail.edit(Edit::Changed, "private reply".into());
+    let viewport = mail.draw(&mut view, true).viewport();
+    let controls = mail.controls(viewport);
+    assert!(matches!(controls.as_slice(), [
+        Control::Row(1, "Ada Park", _, false),
+        Control::Row(4, "Dani Lee", _, true),
+        Control::Text(_, "Lunch on Thursday", _),
+        Control::Text(_, body, _),
+    ] if body.contains("courtyard") && !body.contains("private reply")));
+    assert!(!mail.activate_control(2, viewport));
+    assert!(mail.activate_control(1, viewport));
+    mail.draw(&mut view, true);
+    assert!(matches!(
+        mail.controls(viewport)[2],
+        Control::Text(_, "A few notes on the proofs", _)
+    ));
+    assert!(!mail.activate_control(4, Rect::default()));
+    view.resize(180., 300.);
+    let tiny = mail.draw(&mut view, true).viewport();
+    assert!(mail.controls(tiny).is_empty() && !mail.activate_control(1, tiny));
+}
+
+#[test]
+fn mail_accessibility_revalidates_the_current_filter_and_button_visibility() {
+    let (mut mail, mut view) = mailbox(820., 560.);
+    let path = std::env::temp_dir().join(format!("lil-access-{}.rs", std::process::id()));
+    fs::File::create_new(&path).unwrap();
+    fs::write(&path, "pub fn matches(_:bool, _: &str)->bool {false}").unwrap();
+    mail.filter = LiveFilter::new(Some(&path), || {});
+    let viewport = mail.draw(&mut view, true).viewport();
+    let button = |m: &Mail, wanted: &str| {
+        m.controls(viewport)
+            .into_iter()
+            .find_map(|control| match control {
+                Control::Button(id, label, _) if label == wanted => Some(id),
+                _ => None,
+            })
+    };
+    assert!(button(&mail, "Revert").is_none());
+    let reload = button(&mail, "Reload").unwrap();
+    assert!(mail.activate_control(reload, viewport));
+    finish(&mut mail);
+    fs::remove_file(&path).unwrap();
+    assert!(!mail.activate_control(1, viewport)); // Previous row is still in the last frame.
+    mail.draw(&mut view, true);
+    let revert = button(&mail, "Revert").unwrap();
+    assert!(mail.activate_control(revert, viewport));
+    assert!(!mail.activate_control(revert, viewport));
+    assert_eq!(mail.filter.current().ids(), [1, 4]);
+    view.resize(500., 420.);
+    mail.draw(&mut view, true);
+    assert!(!mail.activate_control(reload, viewport));
 }
