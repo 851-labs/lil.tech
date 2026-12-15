@@ -7,6 +7,11 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
         return;
     }
+    // docs.rs cross-compiles the Rust API on Linux without the Apple SDK.
+    println!("cargo::rerun-if-env-changed=DOCS_RS");
+    if env::var_os("DOCS_RS").is_some() {
+        return;
+    }
     println!("cargo::rerun-if-changed=native");
     println!("cargo::rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
     let target = env::var("TARGET").unwrap();
