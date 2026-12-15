@@ -290,6 +290,8 @@ fn compact(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle) {
     );
     let summary = if names.is_empty() {
         "No matching components".into()
+    } else if names.len() > 3 {
+        format!("{}  ·  +{} more", names[..3].join("  ·  "), names.len() - 3)
     } else {
         names.join("  ·  ")
     };
@@ -500,12 +502,23 @@ mod tests {
         assert!(has_label(&rt, 309, Page::Fields.name()));
         assert!(rt.input(NOW, edit(COMPACT, "text input")).handled);
         assert!(has_label(&rt, 308, "3 components"));
+        assert!(has_label(
+            &rt,
+            309,
+            "Text Fields  ·  Search  ·  Text Editor"
+        ));
         assert_eq!(rt.model().search, "Seattle");
         assert!(
             rt.input(NOW, Event::Key(KeyPress::new(Key::Escape)))
                 .handled
         );
         assert_eq!(rt.field_value(COMPACT), Some(""));
+        let remaining = Page::ALL.len() - 3;
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| { e.id == 309 && e.label.ends_with(&format!("+{remaining} more")) })
+        );
         assert_eq!(rt.model().search, "Seattle");
         rt.command(NOW, "reset").unwrap();
         assert!(!rt.model().changed());

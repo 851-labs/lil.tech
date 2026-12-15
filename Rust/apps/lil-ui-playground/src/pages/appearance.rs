@@ -1,4 +1,4 @@
-//! Direct comparisons of the symbols, semantic colors and type exposed by lil-ui.
+//! Compare symbol styles, inspect the system palette and try text layouts.
 use super::*;
 
 const SYMBOLS: &[Case] = &[
@@ -10,83 +10,73 @@ let weights = [UltraLight, Thin, Light, Regular,
     Medium, Semibold, Bold, Heavy, Black];
 ui.symbol(Symbol::new("folder").weight(weights[i])
     .fallback(Icon::Folder), bounds, s.accent);"#,
-    ),
+    )
+    .hint("Choose a weight to see how it changes the folder outline."),
     Case::new(
         "Symbol sizes",
         74.,
         r#"let bounds = Rect::new(x, y, size, size);
 let star = Symbol::new("star").fallback(Icon::Star);
 ui.symbol(star, bounds, s.text);"#,
-    ),
+    )
+    .hint("Compare the same star at sizes from 12 to 48 points."),
     Case::new(
         "Outline, fill and tint",
         64.,
         r#"let name = if filled { "heart.fill" } else { "heart" };
 ui.symbol(Symbol::new(name), bounds, s.red);"#,
-    ),
+    )
+    .hint("Switch to Filled to preview the selected state of each icon."),
     Case::new(
         "AppKit images",
         84.,
         r#"let image = Decoration::Symbol("folder", accent);
 if !ui.decorate(id, bounds, image) {
-    ui.icon(Icon::Folder, bounds, tint);
+    let ink = if accent { s.accent } else {
+        s.secondary
+    };
+    ui.icon(Icon::Folder, bounds, ink);
 }"#,
-    ),
+    )
+    .hint("Compare accent and secondary tints on native image views."),
     Case::new(
-        "Portable icons",
-        60.,
+        "Missing names and fallback icons",
+        120.,
         r#"let icons = [
     Icon::Folder, Icon::File, Icon::Star, Icon::Search,
     Icon::ChevronLeft, Icon::ChevronRight,
 ];
-ui.icon(icons[i], bounds, s.text);"#,
-    ),
-    Case::new(
-        "Missing names and fallback icons",
-        76.,
-        r#"let glyph = Symbol::new(name.to_owned());
-ui.symbol(glyph.clone(), first, s.accent);
-ui.symbol(glyph.fallback(Icon::Folder), last,
-    s.accent);"#,
+let symbol = Symbol::new(name.to_owned());
+ui.symbol(symbol.clone(), first, s.accent);
+ui.symbol(symbol.fallback(icons[i]), last, s.accent);"#,
     )
+    .hint("Choose a fallback, type star.fill, then clear the name.")
     .input(4900),
-    Case::new(
-        "Clipped symbols",
-        64.,
-        r#"let clip = Rect { w: bounds.w * fraction, ..bounds };
-let star = Symbol::new("star.fill")
-    .fallback(Icon::Star);
-ui.symbol(star.clone(), bounds, s.separator);
-ui.with_clip(clip, |ui| {
-    ui.symbol(star, bounds, s.orange);
-});"#,
-    ),
-    Case::new(
-        "Non-square bounds",
-        76.,
-        r#"let r = Rect::new(x, y, 76., 32.);
-ui.fill(r, s.text.opacity(0.07), 6.);
-ui.symbol(Symbol::new("star"), r, s.accent);"#,
-    ),
 ];
 
 const COLORS: &[Case] = &[
     Case::new(
         "Semantic color inspector",
         168.,
-        r#"if let Some(s) = ui.system_style() {
-    ui.quad(chip, s.accent, 5., 1., s.separator);
-}"#,
-    ),
+        r#"let s = ui.system_style().unwrap_or_default();
+let colors = [s.accent, s.blue, s.purple, s.red,
+    s.orange, s.yellow, s.green, s.focus, s.window,
+    s.content, s.control, s.separator, s.text,
+    s.secondary, s.selection, s.selected_text];
+ui.quad(chip, colors[i], 5., 1., s.separator);"#,
+    )
+    .hint("Select a swatch to read its hex value and opacity."),
     Case::new(
         "Text and backgrounds",
-        60.,
-        r#"ui.fill(r, s.window, 8.);
-ui.label(id, top, "Window", s.body, s.text,
+        56.,
+        r#"let fill = [s.window, s.content, s.control][i];
+ui.quad(r, fill, 8., 1., s.separator);
+ui.label(id, top, title, s.body, s.text,
     true, Align::Center);
 ui.text(bottom, "Secondary text", s.caption,
     s.secondary, false, Align::Center);"#,
-    ),
+    )
+    .hint("Compare primary and secondary text on three system surfaces."),
     Case::new(
         "Selection and keyboard focus",
         56.,
@@ -97,37 +87,24 @@ ui.custom(id, r, choice, move |scene, state| {
     scene.quad(r, fill, 8., w, s.focus);
 });
 ui.text(r, label, s.body, ink, false, Align::Center);"#,
-    ),
-    Case::new(
-        "System hues and accent",
-        68.,
-        r#"let hues = [s.red, s.orange, s.yellow, s.green,
-    s.blue, s.purple, s.accent];
-ui.fill(bounds, hues[index], radius);"#,
-    ),
+    )
+    .hint("Click First, then press Tab. Only the focus ring moves."),
     Case::new(
         "Opacity over light and dark",
         66.,
-        r#"// The factor is clamped to 0 through 1.
-let tint = s.blue.opacity(factor);
-ui.fill(bounds, tint, 8.);"#,
-    ),
+        r#"let opacity = [0., 0.25, 0.5, 0.75, 1.][i];
+let tint = s.blue.opacity(opacity);
+ui.quad(bounds, tint, 8., 1., s.separator);"#,
+    )
+    .hint("Each swatch puts the same blue over white and black."),
     Case::new(
         "Mixing colors",
-        96.,
-        r#"// Factors outside 0 through 1 use the nearer end.
-let color = start.mix(end, factor);
-ui.fill(bounds, color, 8.);"#,
-    ),
-    Case::new(
-        "RGB and transparency",
-        68.,
-        r#"let blue = Color::rgb(0x3366FF);
-// Color::rgb ignores the high byte.
-let same = Color::rgb(0x803366FF);
-let half = blue.opacity(0.5);
-let clear = Color::TRANSPARENT;"#,
-    ),
+        66.,
+        r#"let amount = [0., 0.05, 0.1, 0.2, 0.4][i];
+let tint = s.control.mix(s.accent, amount);
+ui.quad(bounds, tint, 8., 1., s.separator);"#,
+    )
+    .hint("Compare subtle and strong accent tints for a control background."),
 ];
 
 const TYPOGRAPHY: &[Case] = &[
@@ -136,65 +113,63 @@ const TYPOGRAPHY: &[Case] = &[
         60.,
         r#"let align = [Align::Left, Align::Center,
     Align::Right][index];
-ui.label(630, r, "Sample text", 18.,
+ui.label(630, r, "Project notes", 18.,
     s.text, false, align);"#,
-    ),
+    )
+    .hint("Move the title within a fixed width."),
     Case::new(
         "Body and caption sizes",
         62.,
-        r#"ui.label(631, body, text, s.body, s.text,
+        r#"let text = "Updated yesterday at 4:15 PM";
+ui.label(631, body, text, s.body, s.text,
     false, Align::Left);
 ui.label(632, caption, text, s.caption, s.secondary,
     false, Align::Left);"#,
-    ),
+    )
+    .hint("Compare the system sizes for a main label and a supporting note."),
     Case::new(
         "Regular and bold",
         100.,
-        r#"ui.label(640, left, text, size, s.text,
+        r#"let text = "Chapter 12";
+let size = [13., 20., 28.][i];
+ui.label(640, left, text, size, s.text,
     false, Align::Center);
 ui.label(641, right, text, size, s.text,
     true, Align::Center);"#,
-    ),
+    )
+    .hint("Change the point size to see how much space bold text takes."),
     Case::new(
         "Monospaced and proportional text",
-        64.,
-        r#"ui.label(635, top, text, 16., s.text,
-    false, Align::Left);
-ui.monospace_label(634, bottom, text, 16.,
-    s.text, Align::Left);"#,
-    ),
+        74.,
+        r#"let rows = ["Iris  12.50", "Wren  24.75"];
+for (i, text) in rows.into_iter().enumerate() {
+    ui.label(ids[i], left[i], text, 16., s.text,
+        false, Align::Left);
+    ui.monospace_label(mono[i], right[i], text,
+        16., s.text, Align::Left);
+}"#,
+    )
+    .hint("See how a fixed character width keeps prices aligned."),
     Case::new(
-        "Clipping and ellipsis",
+        "Truncating long filenames",
         112.,
-        r#"ui.label(636, top, text, s.body, s.text,
+        r#"let file = "Golden Gate Bridge at sunset.heic";
+ui.label(636, top, file, s.body, s.text,
     false, Align::Left);
-ui.ellipsized_label(633, bottom, text, s.body,
+ui.ellipsized_label(633, bottom, file, s.body,
     s.text, false, Align::Left);"#,
-    ),
+    )
+    .hint("An ellipsis marks a shortened name. Try Full width to reveal it."),
     Case::new(
         "Unicode and emoji",
         86.,
-        r#"ui.ellipsized_text(bounds, text, 20., s.text,
+        r#"ui.search(6900, field, input, "Enter text to preview");
+let text = if input.is_empty() { demo } else { input };
+ui.ellipsized_text(bounds, text, 20., s.text,
     false, Align::Center);"#,
     )
+    .hint("Enter text in another script or paste an emoji to preview it.")
     .input(6900),
-    Case::new(
-        "Accessible labels and decorative text",
-        64.,
-        r#"ui.label(637, top, text, s.body, s.text,
-    false, Align::Left);
-ui.text(bottom, text, s.body, s.text,
-    false, Align::Left);"#,
-    ),
-    Case::new(
-        "Hard line breaks",
-        58.,
-        r#"let text = "First line\nSecond line";
-ui.monospace(source, text.escape_debug().to_string(),
-    s.body, s.secondary, Align::Left);
-ui.ellipsized_label(665, r, text, s.body,
-    s.text, false, Align::Left);"#,
-    ),
 ];
 
 pub(super) fn cases(page: Page) -> &'static [Case] {
@@ -387,18 +362,8 @@ fn symbols(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle, i
             }
         }
         4 => {
-            for (i, (cell, (_, icon, label))) in row(area, 4., [Weight(1.); 6])
-                .into_iter()
-                .zip(ICONS)
-                .enumerate()
-            {
-                let [glyph, text] = column(cell, 2., [Weight(1.), Fixed(18.)]);
-                ui.icon(icon, square(glyph, 30.), s.text);
-                caption(ui, 470 + i as u32, text, label, s);
-            }
-        }
-        5 => {
-            let [field, first, last] = row(area, 10., [Weight(1.), Fixed(112.), Fixed(112.)]);
+            let [preview, choices] = column(area, 8., [Weight(1.), Fixed(36.)]);
+            let [field, first, last] = row(preview, 10., [Weight(1.), Fixed(112.), Fixed(112.)]);
             let name = app.input(4900);
             ui.search(
                 4900,
@@ -406,49 +371,42 @@ fn symbols(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle, i
                 name,
                 "Symbol name, e.g. star.fill",
             );
-            // Keep the name unchanged so the renderer exercises the same
-            // missing-glyph path for empty and unrecognized names.
-            for (id, cell, label, fallback) in [
-                (4901, first, "No fallback", false),
-                (4902, last, "With fallback", true),
+            let selected = app.get(470);
+            let symbol = Symbol::new(name.to_owned());
+            for (id, cell, label, glyph) in [
+                (4901, first, "No fallback", symbol.clone()),
+                (
+                    4902,
+                    last,
+                    "With fallback",
+                    symbol.fallback(ICONS[selected].1),
+                ),
             ] {
                 let [icon, text] = column(cell, 3., [Weight(1.), Fixed(18.)]);
                 let tile = square(icon, 48.);
                 ui.fill(tile, s.text.opacity(0.055), 8.);
-                let glyph = Symbol::new(name.to_owned());
-                let glyph = if fallback {
-                    glyph.fallback(Icon::Folder)
-                } else {
-                    glyph
-                };
                 ui.symbol(glyph, tile.inset(8.), s.accent);
                 caption(ui, id, text, label, s);
             }
-        }
-        6 => {
-            let [control, sample] =
-                row(centered(area, 350., area.h), 24., [Weight(1.), Fixed(64.)]);
-            let selected = segments(app, ui, control, 4200, ["25%", "50%", "100%"]);
-            let bounds = square(sample, 54.);
-            let clip = Rect {
-                w: bounds.w * [0.25, 0.5, 1.][selected],
-                ..bounds
-            };
-            let star = Symbol::new("star.fill").fallback(Icon::Star);
-            ui.symbol(star.clone(), bounds, s.separator);
-            ui.with_clip(clip, |ui| ui.symbol(star, bounds, s.orange));
-        }
-        7 => {
-            for (i, (cell, (w, h))) in row(area, 8., [Weight(1.); 3])
+            let [label, icons] = row(choices, 4., [Fixed(96.), Weight(1.)]);
+            ui.label(
+                4903,
+                label,
+                "Fallback icon",
+                s.body,
+                s.text,
+                false,
+                Align::Left,
+            );
+            for (i, (cell, (_, icon, name))) in row(icons, 4., [Weight(1.); 6])
                 .into_iter()
-                .zip([(32., 48.), (48., 48.), (76., 32.)])
+                .zip(ICONS)
                 .enumerate()
             {
-                let [sample, text] = column(cell, 4., [Weight(1.), Fixed(18.)]);
-                let r = centered(sample, w, h);
-                ui.fill(r, s.text.opacity(0.07), 6.);
-                ui.symbol(Symbol::new("star"), r, s.accent);
-                caption(ui, 480 + i as u32, text, format!("{w} × {h} pt"), s);
+                let on = selected == i;
+                let action = Control::choice(name, on, Command::Set(470, i));
+                choice(ui, 470 + i as u32, cell, action, on, s);
+                ui.icon(icon, square(cell, 22.), if on { s.accent } else { s.text });
             }
         }
         _ => unreachable!(),
@@ -580,74 +538,32 @@ fn colors(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle, in
                 ui.text(r, label, s.body, ink, false, Align::Center);
             }
         }
-        3 => {
-            let hues = [
-                ("Red", s.red),
-                ("Orange", s.orange),
-                ("Yellow", s.yellow),
-                ("Green", s.green),
-                ("Blue", s.blue),
-                ("Purple", s.purple),
-                ("Accent", s.accent),
-            ];
-            for (i, (r, (label, color))) in row(area, 4., [Weight(1.); 7])
-                .into_iter()
-                .zip(hues)
-                .enumerate()
-            {
-                let [sample, text] = column(r, 2., [Weight(1.), Fixed(18.)]);
-                ui.fill(square(sample, 38.), color, 19.);
-                caption(ui, 550 + i as u32, text, label, s);
-            }
-        }
-        4 | 5 => {
-            let (samples, pair) = if index == 5 {
-                let [control, samples] = column(area, 8., [Fixed(30.), Weight(1.)]);
-                let i = segments(
-                    app,
-                    ui,
-                    centered(control, 302., 30.),
-                    5400,
-                    ["Blue to purple", "Red to yellow"],
-                );
-                (samples, Some([(s.blue, s.purple), (s.red, s.yellow)][i]))
+        3 | 4 => {
+            let opacity = index == 3;
+            let (base, amounts) = if opacity {
+                (570, [0., 0.25, 0.5, 0.75, 1.])
             } else {
-                (area, None)
+                (580, [0., 0.05, 0.1, 0.2, 0.4])
             };
-            let factors = [-0.25, 0., 0.25, 0.5, 0.75, 1., 1.25];
-            for (i, (r, factor)) in row(samples, 8., [Weight(1.); 7])
+            for (i, (cell, amount)) in row(area, 8., [Weight(1.); 5])
                 .into_iter()
-                .zip(factors)
+                .zip(amounts)
                 .enumerate()
             {
-                let [sample, text] = column(r, 4., [Weight(1.), Fixed(18.)]);
-                if let Some((start, end)) = pair {
-                    ui.fill(sample, start.mix(end, factor), 8.);
-                } else {
+                let [sample, text] = column(cell, 4., [Weight(1.), Fixed(18.)]);
+                if opacity {
                     split_background(ui, sample, 8.);
-                    ui.quad(sample, s.blue.opacity(factor), 8., 1., s.separator);
+                    ui.quad(sample, s.blue.opacity(amount), 8., 1., s.separator);
+                } else {
+                    ui.quad(sample, s.control.mix(s.accent, amount), 8., 1., s.separator);
                 }
-                let id = if pair.is_some() { 580 } else { 570 };
-                caption(ui, id + i as u32, text, format!("{:.0}%", factor * 100.), s);
-            }
-        }
-        6 => {
-            let blue = Color::rgb(0x3366ff);
-            let samples = [
-                ("0x3366FF", blue),
-                ("0x803366FF", Color::rgb(0x803366ff)),
-                ("50% opacity", blue.opacity(0.5)),
-                ("Transparent", Color::TRANSPARENT),
-            ];
-            for (i, (r, (label, color))) in row(area, 12., [Weight(1.); 4])
-                .into_iter()
-                .zip(samples)
-                .enumerate()
-            {
-                let [sample, text] = column(r, 5., [Weight(1.), Fixed(18.)]);
-                split_background(ui, sample, 8.);
-                ui.quad(sample, color, 8., 1., s.separator);
-                caption(ui, 590 + i as u32, text, label, s);
+                caption(
+                    ui,
+                    base + i as u32,
+                    text,
+                    format!("{:.0}%", amount * 100.),
+                    s,
+                );
             }
         }
         _ => unreachable!(),
@@ -659,7 +575,7 @@ fn split_background(ui: &mut Ui<Command>, sample: Rect, radius: f32) {
     let radius = radius - 1.;
     let [light, dark] = row(sample, 0., [Weight(1.); 2]);
     ui.with_clip(light, |ui| ui.fill(sample, Color::rgb(0xffffff), radius));
-    ui.with_clip(dark, |ui| ui.fill(sample, Color::rgb(0x111111), radius));
+    ui.with_clip(dark, |ui| ui.fill(sample, Color::rgb(0x000000), radius));
 }
 
 fn typography(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle, index: usize) {
@@ -684,7 +600,15 @@ fn typography(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle
             let align = [Align::Left, Align::Center, Align::Right][selected];
             let r = centered(sample, sample.w, 48.);
             ui.fill(r, s.text.opacity(0.05), 8.);
-            ui.label(630, r.inset(10.), "Sample text", 18., s.text, false, align);
+            ui.label(
+                630,
+                r.inset(10.),
+                "Project notes",
+                18.,
+                s.text,
+                false,
+                align,
+            );
         }
         1 => {
             let [body, caption] = column(area, 4., [Weight(1.); 2]);
@@ -697,7 +621,7 @@ fn typography(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle
                 ui.label(
                     id,
                     sample,
-                    "Aa Bb Cc Dd Ee Ff   0123456789",
+                    "Updated yesterday at 4:15 PM",
                     size,
                     ink,
                     false,
@@ -727,17 +651,41 @@ fn typography(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle
                 [(640, left, "Regular", false), (641, right, "Bold", true)]
             {
                 let [sample, label] = column(cell, 2., [Weight(1.), Fixed(18.)]);
-                ui.label(id, sample, "Aa Bb 123", size, s.text, bold, Align::Center);
+                ui.label(id, sample, "Chapter 12", size, s.text, bold, Align::Center);
                 caption(ui, id + 4, label, name, s);
             }
         }
         3 => {
-            let [top, bottom] = column(area, 4., [Weight(1.); 2]);
-            let top = line(ui, 642, top, "Proportional");
-            let bottom = line(ui, 643, bottom, "Monospaced");
-            let text = "iiii  WWWW  1111  8888  0OlI";
-            ui.label(635, top, text, 16., s.text, false, Align::Left);
-            ui.monospace_label(634, bottom, text, 16., s.text, Align::Left);
+            let [left, right] = row(area, 14., [Weight(1.); 2]);
+            for (column_id, cell, title) in
+                [(642, left, "Proportional"), (643, right, "Monospaced")]
+            {
+                let [heading, first, second] = column(
+                    centered(cell, 144., cell.h),
+                    2.,
+                    [Fixed(18.), Weight(1.), Weight(1.)],
+                );
+                ui.label(
+                    column_id,
+                    heading,
+                    title,
+                    s.caption.max(11.),
+                    s.secondary,
+                    false,
+                    Align::Left,
+                );
+                for (i, (r, text)) in [first, second]
+                    .into_iter()
+                    .zip(["Iris  12.50", "Wren  24.75"])
+                    .enumerate()
+                {
+                    if column_id == 642 {
+                        ui.label([635, 646][i], r, text, 16., s.text, false, Align::Left);
+                    } else {
+                        ui.monospace_label([634, 647][i], r, text, 16., s.text, Align::Left);
+                    }
+                }
+            }
         }
         4 => {
             let [bar, top, bottom] = column(area, 8., [Fixed(30.), Weight(1.), Weight(1.)]);
@@ -746,12 +694,12 @@ fn typography(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle
                 ui,
                 centered(bar, 282., 30.),
                 6200,
-                ["128 pt", "Full width", "4 pt"],
+                ["128 pt", "192 pt", "Full width"],
             );
-            let text = "A line of text that extends past the edge";
-            for (id, r, title) in [(636, top, "Clip"), (633, bottom, "Ellipsis")] {
+            let text = "Golden Gate Bridge at sunset.heic";
+            for (id, r, title) in [(636, top, "Default"), (633, bottom, "Ellipsis")] {
                 let mut sample = line(ui, id + 20, r, title);
-                sample.w = [128., sample.w, 4.][i];
+                sample.w = [128., 192., sample.w][i];
                 ui.fill(sample, s.text.opacity(0.07), 3.);
                 if id == 633 {
                     ui.ellipsized_label(id, sample, text, s.body, s.text, false, Align::Left);
@@ -775,26 +723,6 @@ fn typography(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle
                 value
             };
             ui.ellipsized_text(sample, text, 20., s.text, false, Align::Center);
-        }
-        6 => {
-            let [top, bottom] = column(area, 4., [Weight(1.); 2]);
-            let top = line(ui, 660, top, "Label");
-            let bottom = line(ui, 661, bottom, "Decoration");
-            let text = "Sample text";
-            ui.label(637, top, text, s.body, s.text, false, Align::Left);
-            ui.text(bottom, text, s.body, s.text, false, Align::Left);
-        }
-        7 => {
-            let [source, result] = row(area, 18., [Weight(1.), Weight(1.)]);
-            let text = "First line\nSecond line";
-            ui.monospace(
-                source,
-                text.escape_debug().to_string(),
-                s.body,
-                s.secondary,
-                Align::Left,
-            );
-            ui.ellipsized_label(665, result, text, s.body, s.text, false, Align::Left);
         }
         _ => unreachable!(),
     }
@@ -874,23 +802,40 @@ mod tests {
     }
 
     #[test]
+    fn tab_moves_the_focus_ring_without_changing_the_selected_color() {
+        let mut rt = example(Page::Colors);
+        rt.invoke(NOW, "case", Some("Selection and keyboard focus"))
+            .unwrap();
+        rt.input(NOW, Event::Input(Input::Activate(530)));
+        assert_eq!(rt.focused(), Some(530));
+        rt.input(NOW, Event::Input(Input::Tab { reverse: false }));
+        assert_eq!(rt.focused(), Some(531));
+        assert_eq!(rt.model().get(530), 0);
+        rt.input(NOW, Event::Input(Input::Space { repeated: false }));
+        assert_eq!(rt.model().get(530), 1);
+    }
+
+    #[test]
     fn separate_symbol_controls_preserve_their_values_until_reset() {
         let mut rt = example(Page::Symbols);
         rt.invoke(NOW, "case", Some("3")).unwrap();
         rt.input(NOW, Event::Input(Input::Activate(4101)));
-        rt.invoke(NOW, "case", Some("7")).unwrap();
-        rt.input(NOW, Event::Input(Input::Activate(4201)));
-        assert!(rt.draw(NOW).commands().iter().any(|cmd| matches!(
-            cmd, scene::Command::Symbol { symbol, slot }
-            if symbol.name == "star.fill" && slot.clip.w == slot.bounds.w / 2.
-        )));
+        rt.invoke(NOW, "case", Some("Missing names and fallback icons"))
+            .unwrap();
+        for (i, (_, icon, _)) in ICONS.iter().enumerate() {
+            rt.input(NOW, Event::Input(Input::Activate(470 + i as u32)));
+            assert!(rt.draw(NOW).commands().iter().any(|cmd| matches!(
+                cmd, scene::Command::Symbol { symbol, .. }
+                if symbol.name.is_empty() && symbol.fallback == Some(*icon)
+            )));
+        }
         rt.invoke(NOW, "case", Some("3")).unwrap();
         assert!(rt.draw(NOW).commands().iter().any(|cmd| matches!(
             cmd, scene::Command::Symbol { symbol, .. } if symbol.name == "heart.fill"
         )));
         rt.command(NOW, "reset").unwrap();
         assert_eq!(rt.model().get(4100), 0);
-        assert_eq!(rt.model().get(4200), 0);
+        assert_eq!(rt.model().get(470), 0);
     }
 
     #[test]
@@ -905,7 +850,7 @@ mod tests {
             rt.input(NOW, Event::Input(Input::Activate(id)));
             assert!(rt.draw(NOW).commands().iter().any(|cmd| matches!(
                 cmd, scene::Command::Text(t)
-                if t.text == "Sample text" && t.align == align
+                if t.text == "Project notes" && t.align == align
             )));
         }
         rt.invoke(NOW, "case", Some("4")).unwrap();
@@ -919,9 +864,9 @@ mod tests {
     }
 
     #[test]
-    fn narrow_and_clipped_labels_preserve_the_entire_accessible_string() {
+    fn truncated_rows_preserve_the_entire_accessible_filename() {
         let mut rt = example(Page::Typography);
-        rt.invoke(NOW, "case", Some("Clipping and ellipsis"))
+        rt.invoke(NOW, "case", Some("Truncating long filenames"))
             .unwrap();
         let label = rt
             .elements()
@@ -930,7 +875,11 @@ mod tests {
             .unwrap()
             .label
             .clone();
-        for (id, width) in [(6202, 4.), (6200, 128.)] {
+        assert_eq!(label, "Golden Gate Bridge at sunset.heic");
+        rt.input(NOW, Event::Input(Input::Activate(6202)));
+        let full = rt.bounds(633).unwrap().w;
+        assert!(full > 192.);
+        for (id, width) in [(6201, 192.), (6200, 128.), (6202, full)] {
             rt.input(NOW, Event::Input(Input::Activate(id)));
             let scene = rt.draw(NOW);
             for (id, overflow) in [
@@ -948,13 +897,56 @@ mod tests {
     }
 
     #[test]
+    fn tight_bounds_preserve_the_symbol_frame_and_full_accessibility_label() {
+        struct NarrowRow;
+        impl lil_ui::App for NarrowRow {
+            type Action = ();
+
+            fn view(&self, ui: &mut Ui<()>) {
+                let bounds = Rect::new(0., 0., 48., 32.);
+                ui.with_clip(Rect { w: 24., ..bounds }, |ui| {
+                    ui.symbol(Symbol::new("star.fill"), bounds, Color::rgb(0x3366ff));
+                });
+                let text = Rect::new(48., 0., 4., 32.);
+                ui.ellipsized_label(1, text, "Notes.txt", 13., Color::rgb(0), false, Align::Left);
+            }
+
+            fn update(&mut self, (): ()) -> Result<(), String> {
+                Ok(())
+            }
+        }
+        let mut rt = Runtime::new(NarrowRow, 52., 32.);
+        let scene = rt.draw(NOW);
+        assert!(scene.commands().iter().any(|cmd| matches!(
+            cmd, scene::Command::Symbol { slot, .. }
+            if slot.bounds == Rect::new(8., 0., 32., 32.)
+                && slot.clip == Rect::new(8., 0., 16., 32.)
+        )));
+        assert!(scene.commands().iter().any(|cmd| matches!(
+            cmd, scene::Command::Text(t)
+            if t.bounds.w == 4. && t.overflow == scene::TextOverflow::Ellipsis
+        )));
+        assert_eq!(rt.elements()[0].label, "Notes.txt");
+    }
+
+    #[test]
     fn custom_symbol_names_and_unicode_samples_stay_out_of_inspection() {
-        for (page, id, value) in [
-            (Page::Symbols, 4900, "nonexistent.symbol.name"),
-            (Page::Typography, 6900, "日本語 🇯🇵 café"),
+        for (page, title, id, value) in [
+            (
+                Page::Symbols,
+                "Missing names and fallback icons",
+                4900,
+                "nonexistent.symbol.name",
+            ),
+            (
+                Page::Typography,
+                "Unicode and emoji",
+                6900,
+                "日本語 🇯🇵 café",
+            ),
         ] {
             let mut rt = example(page);
-            rt.invoke(NOW, "case", Some("6")).unwrap();
+            rt.invoke(NOW, "case", Some(title)).unwrap();
             rt.input(NOW, Event::Input(Input::Activate(id)));
             rt.input(
                 NOW,
