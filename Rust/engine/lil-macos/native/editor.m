@@ -1,0 +1,112 @@
+#import "editor.h"
+
+@implementation LilEditor {
+    void (^_changed)(NSString *);
+    NSUndoManager *_history;
+    NSString *_reported;
+}
+
+- (instancetype)initWithFrame:(NSRect)frame text:(NSString *)text
+                     onChange:(void (^)(NSString *))changed {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+
+    self.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    self.backgroundColor = [NSColor colorWithSRGBRed:0.09 green:0.094 blue:0.12 alpha:1];
+    self.hasVerticalScroller = YES;
+    self.autohidesScrollers = YES;
+
+    _textView = [[NSTextView alloc] initWithFrame:(NSRect){NSZeroPoint, self.contentSize}];
+    _textView.richText = NO;
+    _textView.importsGraphics = NO;
+    _textView.allowsUndo = YES;
+    _textView.backgroundColor = self.backgroundColor;
+    _textView.font = [NSFont systemFontOfSize:16];
+    _textView.textColor = NSColor.labelColor;
+    _textView.insertionPointColor = NSColor.labelColor;
+    _textView.textContainerInset = NSMakeSize(20, 16);
+    _textView.textContainer.lineFragmentPadding = 0;
+    _textView.minSize = NSMakeSize(0, self.contentSize.height);
+    _textView.maxSize = NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX);
+    _textView.horizontallyResizable = NO;
+    _textView.verticallyResizable = YES;
+    _textView.autoresizingMask = NSViewWidthSizable;
+    _textView.textContainer.widthTracksTextView = YES;
+    _textView.string = text;
+    self.documentView = _textView;
+
+    _changed = [changed copy];
+    _reported = [text copy];
+    _history = [NSUndoManager new];
+    _textView.delegate = self;
+    return self;
+}
+
+- (void)setFrame:(NSRect)frame {
+    if (NSEqualRects(frame, self.frame)) return;
+    [super setFrame:frame];
+    _textView.minSize = NSMakeSize(0, self.contentSize.height);
+    [_textView.inputContext invalidateCharacterCoordinates];
+}
+
+- (NSUndoManager *)undoManagerForTextView:(NSTextView *)view { return _history; }
+
+- (void)reportChange {
+    if (!_changed || _textView.hasMarkedText || [_reported isEqualToString:_textView.string]) return;
+    _reported = [_textView.string copy];
+    _changed(_reported);
+}
+
+- (void)textDidChange:(NSNotification *)notification { [self reportChange]; }
+
+- (BOOL)replaceText:(NSString *)text {
+    if (_textView.hasMarkedText) return NO;
+    if ([_textView.string isEqualToString:text]) return YES;
+
+    // A model edit is undoable, but shouldn't echo to its sender.
+    NSRange selection = _textView.selectedRange;
+    NSString *prior = _reported;
+    _reported = [text copy];
+    [_textView breakUndoCoalescing];
+    BOOL changed = [_textView performValidatedReplacementInRange:NSMakeRange(0, _textView.string.length)
+        withAttributedString:[[NSAttributedString alloc] initWithString:text]];
+    [_textView breakUndoCoalescing];
+    if (!changed) {
+        _reported = prior;
+        return NO;
+    }
+    NSUInteger start = MIN(selection.location, text.length);
+    _textView.selectedRange = NSMakeRange(start, MIN(selection.length, text.length - start));
+    return YES;
+}
+
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+    NSTextView *view = self.textView;
+    NSEventModifierFlags flags = event.modifierFlags;
+    if (self.window.firstResponder != view || view.hasMarkedText ||
+        !(flags & NSEventModifierFlagCommand) ||
+        (flags & (NSEventModifierFlagOption | NSEventModifierFlagControl)))
+        return [super performKeyEquivalent:event];
+
+    NSString *key = event.charactersIgnoringModifiers.lowercaseString;
+    if ([key isEqualToString:@"z"]) {
+        if (flags & NSEventModifierFlagShift) [_history redo];
+        else [_history undo];
+        [self reportChange];
+    } else if (flags & NSEventModifierFlagShift) return [super performKeyEquivalent:event];
+    else if ([key isEqualToString:@"a"]) [view selectAll:nil];
+    else if ([key isEqualToString:@"c"]) [view copy:nil];
+    else if ([key isEqualToString:@"x"]) [view cut:nil];
+    else if ([key isEqualToString:@"v"]) [view pasteAsPlainText:nil];
+    else return [super performKeyEquivalent:event];
+    return YES;
+}
+
+- (void)close {
+    _changed = nil;
+    _textView.delegate = nil;
+    if (self.window.firstResponder == _textView) [self.window makeFirstResponder:self.superview];
+    [_history removeAllActions];
+    [self removeFromSuperview];
+}
+@end

@@ -2,7 +2,7 @@
 //! run synchronously on the main thread. Workers may only call [wake].
 
 use std::cell::RefCell;
-use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::ffi::{CString, c_char, c_int, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::ptr::NonNull;
@@ -84,6 +84,51 @@ pub fn set_field(field: Option<TextField<'_>>) {
     let Rect { x, y, w, h } = field.bounds;
     // SAFETY: Both NUL-terminated strings are valid until AppKit copies them.
     unsafe { lil_window_field(field.id.get(), x, y, w, h, value.as_ptr(), hint.as_ptr()) }
+}
+
+/// A scrollable plain-text document. Committed edits arrive as
+/// [Input::Edit] with this field ID and [Edit::Changed].
+pub struct TextEditor<'a> {
+    pub id: std::num::NonZeroU32,
+    pub bounds: Rect,
+    pub text: &'a str,
+    /// Change this for deliberate model edits. Typing needs no increment.
+    pub revision: u64,
+}
+
+/// Mount a document, update its frame, or close it with `None`. Reusing
+/// the ID and revision preserves selection, undo history and composition.
+/// A new revision replaces the text as an undoable edit without echoing it.
+/// Returns false outside a window, for invalid bounds, or when composition
+/// prevents changing the document. Check [editor_is_composing] before writes.
+pub fn set_editor(editor: Option<TextEditor<'_>>) -> bool {
+    let Some(editor) = editor else {
+        // SAFETY: ID zero closes the editor without reading any bytes.
+        return unsafe { lil_window_editor(0, 0., 0., 0., 0., std::ptr::null(), 0, 0) };
+    };
+    let Rect { x, y, w, h } = editor.bounds;
+    if ![x, y, w, h].into_iter().all(f32::is_finite) || w <= 0. || h <= 0. {
+        return false;
+    }
+    // SAFETY: AppKit only reads the borrowed UTF-8 bytes during this call.
+    unsafe {
+        lil_window_editor(
+            editor.id.get(),
+            x,
+            y,
+            w,
+            h,
+            editor.text.as_ptr(),
+            editor.text.len(),
+            editor.revision,
+        )
+    }
+}
+
+/// On the main thread, reports whether the multiline editor has marked text.
+pub fn editor_is_composing() -> bool {
+    // SAFETY: The bridge checks thread affinity and the active window.
+    unsafe { lil_window_editor_is_composing() }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -314,12 +359,13 @@ struct Event {
     reduce_motion: u32,
     scroll: f32,
     field_id: u32,
-    text: *const c_char,
+    text: *const u8,
+    text_len: usize,
 }
-const _: () = assert!(size_of::<Event>() == 64);
+const _: () = assert!(size_of::<Event>() == 72);
 
 impl Event {
-    // The text of an edit must be a valid C string until this function returns.
+    // For an edit, text points to text_len bytes until this function returns.
     unsafe fn input(&self) -> Option<Input> {
         let (x, y) = (self.x, self.y);
         Some(match self.kind {
@@ -359,10 +405,11 @@ impl Event {
                     5 => Edit::Down,
                     _ => return None,
                 },
-                // SAFETY: An edit borrows the field's NUL-terminated string for this call.
-                text: unsafe { CStr::from_ptr(self.text) }
-                    .to_string_lossy()
-                    .into_owned(),
+                // SAFETY: The native text view lends this UTF-8 slice for the callback.
+                text: String::from_utf8_lossy(unsafe {
+                    std::slice::from_raw_parts(self.text, self.text_len)
+                })
+                .into_owned(),
             },
             14 => Input::ActivateOption(self.key),
             15 => Input::FileChanged,
@@ -420,6 +467,17 @@ unsafe extern "C" {
         value: *const c_char,
         hint: *const c_char,
     );
+    fn lil_window_editor(
+        id: u32,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        text: *const u8,
+        length: usize,
+        revision: u64,
+    ) -> bool;
+    fn lil_window_editor_is_composing() -> bool;
     fn lil_window_wake();
     fn lil_window_watch(path: *const c_char) -> bool;
     fn lil_window_run(

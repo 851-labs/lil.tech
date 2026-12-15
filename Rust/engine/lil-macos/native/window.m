@@ -1,6 +1,7 @@
 #import "window.h"
 #import "access.h"
 #import "field.h"
+#import "editor.h"
 #import "watch.h"
 #import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
@@ -17,10 +18,14 @@ API_AVAILABLE(macos(14.0))
     CGFloat _lastScale;
     BOOL _smoke, _pending, _drewFrame, _reduceMotion;
     LilField *_field;
+    LilEditor *_editor;
+    uint32_t _editorID;
+    uint64_t _revision;
     LilFileWatch *_watch;
     uint32_t _fieldID;
 }
-- (uint32_t)send:(uint32_t)kind event:(NSEvent *)event key:(uint32_t)key text:(const char *)text;
+- (uint32_t)send:(uint32_t)kind event:(NSEvent *)event key:(uint32_t)key
+           field:(uint32_t)field text:(NSString *)text;
 @end
 
 // Only the main thread reads this. A late wake cannot call a dropped context.
@@ -29,7 +34,7 @@ static LilView *activeView API_AVAILABLE(macos(14.0));
 static void fieldEvent(void *context, uint32_t kind, const char *value) {
     if (@available(macOS 14.0, *)) {
         if (context == (__bridge void *)activeView)
-            [activeView send:LilEdit event:nil key:kind text:value];
+            [activeView send:LilEdit event:nil key:kind field:0 text:@(value)];
     }
 }
 
@@ -67,17 +72,54 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     }
 }
 
+- (BOOL)editorIsComposing { return _editor.textView.hasMarkedText; }
+
+- (BOOL)editor:(uint32_t)identifier frame:(NSRect)frame
+          text:(const uint8_t *)bytes length:(size_t)length revision:(uint64_t)revision {
+    if (_editorID == identifier) {
+        if (!identifier) return YES;
+        _editor.frame = frame;
+        if (_revision == revision) return YES;
+    }
+    if (self.editorIsComposing) return NO;
+    if (!identifier) {
+        [_editor close];
+        _editor = nil;
+        _editorID = 0;
+        return YES;
+    }
+    NSString *text = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
+    if (!text) return NO;
+    if (_editorID == identifier) {
+        if (![_editor replaceText:text]) return NO;
+    } else {
+        [_editor close];
+        __weak LilView *view = self;
+        _editor = [[LilEditor alloc] initWithFrame:frame text:text onChange:^(NSString *value) {
+            [view send:LilEdit event:nil key:LilFieldChanged field:identifier text:value];
+        }];
+        _editorID = identifier;
+        [self addSubview:_editor];
+        [self.window makeFirstResponder:_editor.textView];
+    }
+    _revision = revision;
+    return YES;
+}
+
 - (NSArray *)accessibilityChildren {
     NSArray *items = super.accessibilityChildren;
+    if (_editor) items = [items arrayByAddingObject:_editor];
     return _field ? [items arrayByAddingObject:_field] : items;
 }
 
 - (id)accessibilityFocusedUIElement {
+    if (_editor && self.window.firstResponder == _editor.textView) return _editor.textView;
     return _field.currentEditor ? _field : super.accessibilityFocusedUIElement;
 }
 
 - (id)accessibilityHitTest:(NSPoint)point {
     if (_field && NSPointInRect(point, _field.accessibilityFrame)) return _field;
+    if (_editor && NSPointInRect(point, _editor.accessibilityFrame)) return _editor.textView;
     return [super accessibilityHitTest:point];
 }
 
@@ -106,7 +148,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 }
 
 - (uint32_t)send:(uint32_t)kind event:(NSEvent *)event {
-    return [self send:kind event:event key:0 text:NULL];
+    return [self send:kind event:event key:0 field:0 text:nil];
 }
 
 - (BOOL)activateAccessibilityItem:(LilAXItem)item {
@@ -119,16 +161,18 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
         case LilAXButton: kind = LilActivateControl; break;
         default: return NO;
     }
-    return ([self send:kind event:nil key:item.id text:NULL] & LilHandled) != 0;
+    return ([self send:kind event:nil key:item.id field:0 text:nil] & LilHandled) != 0;
 }
 
-- (uint32_t)send:(uint32_t)kind event:(NSEvent *)event key:(uint32_t)key text:(const char *)text {
+- (uint32_t)send:(uint32_t)kind event:(NSEvent *)event key:(uint32_t)key
+           field:(uint32_t)field text:(NSString *)text {
     if (self != activeView) return 0;
     NSSize size = self.bounds.size;
     LilEvent e = {
         .time = CACurrentMediaTime(), .kind = kind, .key = key,
         .width = size.width, .height = size.height, .scale = _surface.contentsScale,
-        .reduce_motion = _reduceMotion, .text = text, .field_id = kind == LilEdit ? _fieldID : 0,
+        .reduce_motion = _reduceMotion, .field_id = kind == LilEdit ? (field ?: _fieldID) : 0,
+        .text = text.UTF8String, .text_len = [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding],
     };
     NSEventModifierFlags flags = event.modifierFlags;
     if (flags & NSEventModifierFlagCommand) e.modifiers |= LilCommand;
@@ -173,7 +217,9 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 - (void)mouseExited:(NSEvent *)event { [self mouseMoved:event]; }
 
 - (void)mouseMoved:(NSEvent *)event {
-    if (_field && NSPointInRect([self convertPoint:event.locationInWindow fromView:nil], _field.frame)) {
+    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    if (_editor && NSPointInRect(point, _editor.frame)) return;
+    if (_field && NSPointInRect(point, _field.frame)) {
         [NSCursor.IBeamCursor set];
         return;
     }
@@ -224,6 +270,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 - (void)windowWillClose:(NSNotification *)note {
     activeView = nil;
     [_watch invalidate];
+    [_editor close];
     [_field close];
     _field = nil;
     [self updateAccessibility:NULL count:0 activeTab:0 focusedPane:0];
@@ -260,8 +307,9 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     // native window actions. Unbound keys still reach the app menu.
     id keys = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
         handler:^NSEvent *(NSEvent *event) {
-            // Text composition and editing shortcuts belong to the field editor.
-            if (self->_field.currentEditor && !(event.modifierFlags & NSEventModifierFlagCommand)) return event;
+            // Hand typing and composition to the focused native text view.
+            if ([window.firstResponder isKindOfClass:NSTextView.class] &&
+                !(event.modifierFlags & NSEventModifierFlagCommand)) return event;
             if (window.keyWindow && ([self send:LilKeyDown event:event] & LilHandled)) return nil;
             return event;
         }];
@@ -294,6 +342,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     // Also tear down on an external stop. No callback can outlive context.
     activeView = nil;
     [_watch invalidate];
+    [_editor close];
     [_field close];
     [_link invalidate];
     [timeout invalidate];
@@ -389,6 +438,22 @@ void lil_window_field(uint32_t identifier, float x, float y, float width, float 
             [activeView field:identifier frame:NSMakeRect(x, y, width, height)
                         value:value placeholder:placeholder];
     }
+}
+
+bool lil_window_editor(uint32_t identifier, float x, float y, float width, float height,
+                       const uint8_t *text, size_t length, uint64_t revision) {
+    if (@available(macOS 14.0, *)) {
+        return NSThread.isMainThread && [activeView editor:identifier frame:NSMakeRect(x, y, width, height)
+                                                      text:text length:length revision:revision];
+    }
+    return false;
+}
+
+bool lil_window_editor_is_composing(void) {
+    if (@available(macOS 14.0, *)) {
+        return NSThread.isMainThread && activeView.editorIsComposing;
+    }
+    return false;
 }
 
 void lil_window_view_accessibility(const LilAXItem *items, size_t count,

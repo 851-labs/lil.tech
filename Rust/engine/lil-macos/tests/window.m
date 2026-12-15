@@ -3,7 +3,7 @@
 #include <assert.h>
 
 _Static_assert(sizeof(LilWindowOptions) == 32, "Window options must match Rust");
-_Static_assert(sizeof(LilEvent) == 64, "Event must match Rust");
+_Static_assert(sizeof(LilEvent) == 72, "Event must match Rust");
 _Static_assert(LilActivateControl == 16 && LilActivateOption == 14 && sizeof(LilAXItem) == 24,
                "Accessibility events must match Rust");
 
@@ -19,7 +19,8 @@ static uint32_t input(void *context, const LilEvent *event) {
     assert(NSThread.isMainThread && !NSApp.active && !NSApp.keyWindow);
     assert(event->time >= last.time);
     last = *event;
-    if (event->kind == LilEdit) query = @(event->text);
+    if (event->kind == LilEdit)
+        query = [[NSString alloc] initWithBytes:event->text length:event->text_len encoding:NSUTF8StringEncoding];
     if (event->kind == LilResize) resizes++;
     if (event->kind == LilCommandsReady) {
         wakeups++;
@@ -76,6 +77,40 @@ static void accessibility(void) {
     assert(![children[2] accessibilityPerformPress]);
 }
 
+static void multiline(void) {
+    const uint8_t initial[] = "one\n🌊\0two";
+    const uint8_t model[] = "updated";
+    assert(lil_window_editor(12, 90, 80, 300, 180, initial, sizeof(initial) - 1, 1));
+    NSTextView *body = (NSTextView *)activeView.window.firstResponder;
+    assert([body isKindOfClass:NSTextView.class] && body.string.length == 10);
+    assert(activeView.accessibilityFocusedUIElement == body);
+    [body insertText:@"!" replacementRange:NSMakeRange(body.string.length, 0)];
+    assert(last.kind == LilEdit && last.key == LilFieldChanged && last.field_id == 12);
+    assert(last.text_len == sizeof(initial) && [query isEqual:body.string]);
+
+    body.selectedRange = NSMakeRange(4, 2);
+    assert(lil_window_editor(12, 90, 80, 420, 200, model, sizeof(model) - 1, 1));
+    assert(activeView.window.firstResponder == body && [body.string isEqual:query]);
+    assert(NSEqualRanges(body.selectedRange, NSMakeRange(4, 2)));
+    [body setMarkedText:@"じ" selectedRange:NSMakeRange(1, 0) replacementRange:body.selectedRange];
+    assert(lil_window_editor_is_composing());
+    assert(!lil_window_editor(12, 90, 80, 420, 200, model, sizeof(model) - 1, 2));
+    assert(!lil_window_editor(13, 90, 80, 420, 200, model, sizeof(model) - 1, 1));
+    assert(!lil_window_editor(0, 0, 0, 0, 0, NULL, 0, 0));
+    assert(body.hasMarkedText);
+    [body insertText:@"字" replacementRange:body.markedRange];
+    assert(!lil_window_editor_is_composing() && [body.string isEqual:query]);
+
+    NSString *committed = query;
+    assert(lil_window_editor(12, 90, 80, 420, 200, model, sizeof(model) - 1, 2));
+    assert([body.string isEqual:@"updated"] && query == committed && body.undoManager.canUndo);
+    assert(lil_window_editor(13, 90, 80, 420, 200, initial, sizeof(initial) - 1, 1));
+    NSTextView *next = (NSTextView *)activeView.window.firstResponder;
+    assert(next != body && !next.undoManager.canUndo && next.string.length == 10);
+    assert(lil_window_editor(0, 0, 0, 0, 0, NULL, 0, 0));
+    assert(activeView.window.firstResponder == activeView);
+}
+
 static void events(void) {
     accessibility();
     NSEventModifierFlags cmd = NSEventModifierFlagCommand, shift = NSEventModifierFlagShift;
@@ -124,6 +159,7 @@ static void events(void) {
     assert([editor.string isEqual:@"See you"]);
     lil_window_field(0, 0, 0, 0, 0, NULL, NULL);
     assert(activeView.window.firstResponder == activeView);
+    multiline();
     [activeView.window setContentSize:NSMakeSize(1050, 700)];
 }
 

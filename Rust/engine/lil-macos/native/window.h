@@ -1,5 +1,6 @@
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 enum {
@@ -24,6 +25,7 @@ typedef struct {
     float scroll;
     uint32_t field_id; // Only for LilEdit. Identifies the editor that sent the event.
     const char *text; // Borrowed UTF-8 for LilEdit. key is a LilField action.
+    size_t text_len;
 } LilEvent;
 
 // For key down, key is the unmodified UTF-16 unit, including function keys.
@@ -55,3 +57,9 @@ bool lil_window_watch(const char *path);
 // A new ID mounts the editor. The same ID only updates geometry. Zero closes it.
 void lil_window_field(uint32_t identifier, float x, float y, float width, float height,
                       const char *value, const char *placeholder);
+
+// One multiline editor. Reusing id and revision only updates its frame.
+// UTF-8 is borrowed during this call. A zero identifier closes the editor.
+bool lil_window_editor(uint32_t identifier, float x, float y, float width, float height,
+                       const uint8_t *text, size_t length, uint64_t revision);
+bool lil_window_editor_is_composing(void);
