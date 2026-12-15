@@ -54,6 +54,23 @@ test("all page and section matches resolve to an actual heading", () => {
   }
 });
 
+test("re-exported types keep links to their definitions and method sources", () => {
+  const geometry = "/Rust/engine/lil-geometry/src/lib.rs#L";
+  for (const name of ["arrange", "input", "scene", "ui"]) {
+    const path = `docs/api/lil-${name}/Rect.html`;
+    const { document } = parseHTML(read(path));
+    const source = document.querySelector(".resources a")?.getAttribute("href");
+    assert.ok(source?.includes(geometry), path);
+    const methods = document.querySelectorAll(".method-heading");
+    assert.ok(methods.length > 0, path);
+    for (const method of methods) {
+      const link = method.querySelector("a.source")?.getAttribute("href");
+      assert.ok(link?.includes(geometry), `${path}#${method.querySelector("h3").id}`);
+    }
+    assert.ok(document.querySelector('a[href="/docs/api/lil-geometry/Axis"]'), path);
+  }
+});
+
 test("identifiers, natural language and pasteable Rust paths reach the right page", () => {
   const search = searchIndex(entries);
   for (const [term, path] of [

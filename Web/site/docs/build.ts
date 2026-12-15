@@ -25,7 +25,9 @@ function cargo(command: string, ...args: string[]) {
   });
 }
 
-cargo("doc", "--no-deps", "--all-features", "--target", mac, ...crates.flatMap((c) => ["-p", c]));
+// Dependencies must finish documenting before rustdoc resolves links on
+// re-exports such as lil_scene::Rect. Only engine crates become site pages.
+cargo("doc", "--all-features", "--target", mac, ...crates.flatMap((c) => ["-p", c]));
 cargo("build", "--release", "--manifest-path", join(home, "spring/Cargo.toml"), "--target", wasm);
 
 const chapters = [
