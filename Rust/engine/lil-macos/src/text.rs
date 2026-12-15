@@ -2,6 +2,7 @@
 //! Keeping the two separate preserves the system font's optical sizing.
 
 pub(super) mod paragraph;
+pub(super) mod truncate;
 
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};

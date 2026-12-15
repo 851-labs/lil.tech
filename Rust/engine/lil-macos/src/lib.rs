@@ -28,3 +28,4 @@ pub mod window;
 
 pub use metal::{Image, Renderer};
 pub use text::paragraph::{Paragraph, ParagraphLine, PreparedParagraph};
+pub use text::truncate::truncate_line;
