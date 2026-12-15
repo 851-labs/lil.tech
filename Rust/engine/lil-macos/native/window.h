@@ -42,6 +42,7 @@ typedef struct {
     float width, height, min_width, min_height; // Content sizes in points.
     uint32_t smoke_ms;
     bool managed_focus;
+    bool standard_titlebar; // AppKit owns the title bar outside the content rect.
 } LilWindowOptions;
 
 // Main thread only. Borrows context and the optional MTLDevice until return.

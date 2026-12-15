@@ -7,6 +7,16 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalDisplayLink.h>
 
+// Keep the layer-hosting view a leaf. The parent receives canvas events
+// and can mount AppKit controls above this surface without changing Metal.
+@interface LilSurface : NSView
+@end
+
+@implementation LilSurface
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+- (BOOL)isAccessibilityElement { return NO; }
+@end
+
 API_AVAILABLE(macos(14.0))
 @interface LilView : LilAccessibleView <NSWindowDelegate, CAMetalDisplayLinkDelegate> {
     void *_context;
@@ -371,8 +381,12 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     _surface = CAMetalLayer.layer;
     _surface.device = device;
     _surface.pixelFormat = MTLPixelFormatBGRA8Unorm;
-    self.layer = _surface;
     self.wantsLayer = YES;
+    LilSurface *canvas = [[LilSurface alloc] initWithFrame:self.bounds];
+    canvas.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    canvas.layer = _surface;
+    canvas.wantsLayer = YES;
+    [self addSubview:canvas];
     window.contentView = self;
     window.delegate = self;
     [window makeFirstResponder:self];
@@ -457,16 +471,18 @@ int lil_window_run(void *context, void *device, LilWindowOptions options,
                                         : NSApplicationActivationPolicyRegular];
         [app finishLaunching];
         NSRect rect = NSMakeRect(0, 0, options.width, options.height);
-        NSWindow *window = [[NSWindow alloc] initWithContentRect:rect
-            styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
-                      NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable |
-                      NSWindowStyleMaskFullSizeContentView
+        NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+            NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable;
+        if (!options.standard_titlebar) style |= NSWindowStyleMaskFullSizeContentView;
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:rect styleMask:style
             backing:NSBackingStoreBuffered defer:NO];
         window.releasedWhenClosed = NO;
         window.title = title;
-        window.titleVisibility = NSWindowTitleHidden;
-        window.titlebarAppearsTransparent = YES;
-        window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
+        if (!options.standard_titlebar) {
+            window.titleVisibility = NSWindowTitleHidden;
+            window.titlebarAppearsTransparent = YES;
+            window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
+        }
         window.tabbingMode = NSWindowTabbingModeDisallowed;
         window.contentMinSize = NSMakeSize(options.min_width, options.min_height);
         [window center];

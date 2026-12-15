@@ -326,6 +326,11 @@ static bool frame(void *context, double now, float width, float height, float sc
     id<CAMetalDrawable> drawable = (__bridge id<CAMetalDrawable>)p;
     assert(!NSApp.active && !NSApp.keyWindow && activeView.window.alphaValue == 0);
     assert(drawable.texture.width == width * scale && drawable.texture.height == height * scale);
+    NSView *surface = activeView.subviews.firstObject;
+    assert([surface.layer isKindOfClass:CAMetalLayer.class]);
+    assert(surface.subviews.count == 0 && NSEqualRects(surface.frame, activeView.bounds));
+    assert(![surface hitTest:NSMakePoint(10, 10)]);
+    assert(![activeView.layer isKindOfClass:CAMetalLayer.class]);
     [drawable present];
     frames++;
     if (frames == 1) {

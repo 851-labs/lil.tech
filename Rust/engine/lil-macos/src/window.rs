@@ -3,7 +3,7 @@
 //! Both [`Window`] callbacks run synchronously on the main thread. Workers can
 //! queue work for the app and call [`wake`]. Coordinates are in points measured
 //! right and down from the top-left corner of the content area, including the
-//! transparent title bar.
+//! transparent title bar unless [WindowOptions::standard_titlebar] is enabled.
 
 use std::cell::RefCell;
 use std::ffi::{CString, c_char, c_int, c_void};
@@ -323,6 +323,7 @@ pub struct WindowOptions<'a> {
     min_width: f32,
     min_height: f32,
     managed_focus: bool,
+    standard_titlebar: bool,
 }
 
 impl<'a> WindowOptions<'a> {
@@ -337,6 +338,7 @@ impl<'a> WindowOptions<'a> {
             min_width: 1.,
             min_height: 1.,
             managed_focus: false,
+            standard_titlebar: false,
         }
     }
 
@@ -362,6 +364,14 @@ impl<'a> WindowOptions<'a> {
     #[must_use]
     pub fn managed_focus(mut self, enabled: bool) -> Self {
         self.managed_focus = enabled;
+        self
+    }
+
+    /// Let AppKit draw the title and handle dragging above the content.
+    /// By default the content extends under the traffic lights.
+    #[must_use]
+    pub fn standard_titlebar(mut self, enabled: bool) -> Self {
+        self.standard_titlebar = enabled;
         self
     }
 
@@ -415,6 +425,7 @@ impl<'a> WindowOptions<'a> {
             min_height: self.min_height,
             smoke_ms,
             managed_focus: self.managed_focus,
+            standard_titlebar: self.standard_titlebar,
         };
         // SAFETY: AppKit rejects nested and off-main runs. The UTF-8 title,
         // device and callback state live through the call, which detaches all
@@ -520,6 +531,7 @@ struct NativeOptions {
     min_height: f32,
     smoke_ms: u32,
     managed_focus: bool,
+    standard_titlebar: bool,
 }
 
 #[repr(C)]
