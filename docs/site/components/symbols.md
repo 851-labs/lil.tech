@@ -4,6 +4,8 @@ SF Symbols are named icons from the installed macOS catalog that you can size, t
 
 ## Usage
 
+Pass [`Ui::symbol`](/docs/api/lil-ui/Ui#method.symbol) a named symbol, a rectangle in window points and a color. The renderer centers the glyph inside the largest square that fits. A slot 28 points wide and 20 points tall leaves four points on each side.
+
 ```rust
 use lil_ui::{Color, Icon, Rect, Symbol, SymbolWeight, Ui};
 
@@ -16,18 +18,91 @@ pub fn folder_icon<A>(ui: &mut Ui<A>) {
 }
 ```
 
-## Size and alignment
+## Try it in UI Playground
 
-The shorter side of the rectangle sets the size of the square that holds the symbol. The slot above is 28 points wide and 20 points tall, leaving four points on either side of a centered 20-point square. Clipping trims the visible part of the symbol without moving its center.
+From `Rust/` on macOS, open [Symbols](https://github.com/851-labs/lil.tech/blob/main/Rust/apps/lil-ui-playground/src/pages/appearance.rs). Choose a weight to change the folder outline. In **Outline, fill and tint**, switch between **Outline** and **Filled** to compare the two states of each icon.
 
-`Symbol::new` accepts a string literal or an owned `String`. The default weight is `SymbolWeight::Regular`. Use `.weight(...)` to match nearby text. The renderer uses the supplied color as a monochrome tint.
+```sh
+cargo run --locked --offline -p lil-ui-playground -- --action symbols
+```
 
-## Missing symbols
+## Weight, fill and tint
 
-If the renderer cannot resolve a name, it draws the fallback icon in the same square with the same tint and clip. Without a fallback, that space stays empty.
+The nine [symbol weights](/docs/api/lil-ui/SymbolWeight) range from `UltraLight` to `Black`. The default is `Regular`. A filled symbol has its own name in the catalog. Here a favorite gets a filled heart, a heavier stroke and a red tint while its rectangle stays fixed.
 
-[Files](https://github.com/851-labs/lil.tech/blob/main/Rust/apps/lil-files/src/view.rs) pairs `magnifyingglass` with `Icon::Search` for an empty results list. For a portable icon on every host, call `ui.icon(Icon::Search, slot, color)` directly.
+```rust
+use lil_ui::{Color, Rect, Symbol, SymbolWeight, Ui};
 
-## Accessible actions
+pub fn heart<A>(ui: &mut Ui<A>, rect: Rect, favorite: bool) {
+    let (name, weight, tint) = if favorite {
+        ("heart.fill", SymbolWeight::Semibold, Color::rgb(0xef4561))
+    } else {
+        ("heart", SymbolWeight::Regular, Color::rgb(0x8993a4))
+    };
+    ui.symbol(Symbol::new(name).weight(weight), rect, tint);
+}
+```
 
-A symbol is decorative and has no focus target. For a clickable glyph, pass `ButtonFace::Symbol("folder")` to a [system button](/docs/components/button) labeled **Open folder**. Inside a [custom control](/docs/components/custom), use [`Scene::symbol`](/docs/api/lil-scene) to draw the glyph in the control’s bounds.
+## Symbol sizes
+
+In **Symbol sizes**, compare the stars at different point sizes. Give each symbol a square of the desired size. The renderer handles the display scale. This example draws a 20-point star at the center of a toolbar slot.
+
+```rust
+use lil_ui::{Color, Icon, Rect, Symbol, Ui};
+
+pub fn star<A>(ui: &mut Ui<A>, slot: Rect, tint: Color) {
+    let side = 20_f32.min(slot.w).min(slot.h);
+    let x = slot.x + (slot.w - side) / 2.;
+    let y = slot.y + (slot.h - side) / 2.;
+    let bounds = Rect::new(x, y, side, side);
+    let star = Symbol::new("star").fallback(Icon::Star);
+    ui.symbol(star, bounds, tint);
+}
+```
+
+## AppKit images
+
+Use [`Decoration::Symbol`](/docs/api/lil-ui/Decoration#variant.Symbol) for a noninteractive image in a [system-styled macOS window](/docs/guides/macos). Set the second argument to `true` for the accent tint or `false` for the secondary tint. Give each decoration a unique, nonzero ID.
+
+```rust
+use lil_ui::{Decoration, Rect, Ui};
+
+pub fn document<A>(ui: &mut Ui<A>, rect: Rect, accent: bool) -> bool {
+    ui.decorate(441, rect, Decoration::Symbol("doc", accent))
+}
+```
+
+A `true` result means the host accepted the decoration request. If the image only partly fits or the window lacks a system style, `decorate` returns `false` and you can draw a portable [icon](/docs/api/lil-ui/Icon) in its place.
+
+## Missing names and fallback icons
+
+Choose **Search** as the fallback, enter `star.fill`, then clear the name. Both previews initially show a star. Once the name is empty, **With fallback** shows a magnifying glass and **No fallback** stays blank.
+
+On the canvas, [`Symbol::fallback`](/docs/api/lil-ui/Symbol#method.fallback) supplies a portable outline in the same bounds and tint when the renderer cannot resolve a name. [Files](https://github.com/851-labs/lil.tech/blob/main/Rust/apps/lil-files/src/view.rs) pairs `magnifyingglass` with `Icon::Search` this way.
+
+## Symbol button
+
+A canvas symbol has no focus target. For a clickable glyph, pass a symbol face to a [system button](/docs/components/button). Its label becomes the tooltip and accessible name. On the portable canvas the button displays the label.
+
+```rust
+use lil_ui::{ButtonFace, Control, Rect, Ui};
+
+#[derive(Clone, Copy)]
+pub struct OpenFolder;
+
+pub fn open_folder(ui: &mut Ui<OpenFolder>, rect: Rect) {
+    let button = Control::button("Open folder", OpenFolder);
+    ui.system_button(42, rect, button, ButtonFace::Symbol("folder"));
+}
+```
+
+## API reference
+
+| API | Use |
+| --- | --- |
+| [`Ui::symbol`](/docs/api/lil-ui/Ui#method.symbol) | Draw a tinted glyph in canvas paint order. |
+| [`Symbol::fallback`](/docs/api/lil-ui/Symbol#method.fallback) | Supply a vector icon when a name cannot be resolved. |
+| [`Ui::icon`](/docs/api/lil-ui/Ui#method.icon) | Draw a portable outline directly. |
+| [`Ui::decorate`](/docs/api/lil-ui/Ui#method.decorate) | Request an image from AppKit. |
+| [`Ui::with_clip`](/docs/api/lil-ui/Ui#method.with_clip) | Limit drawing to a parent region without shifting the glyph. |
+| [`Scene::symbol`](/docs/api/lil-scene/Scene#method.symbol) | Draw a glyph inside a [custom control](/docs/components/custom). |

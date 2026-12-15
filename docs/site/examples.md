@@ -1,14 +1,41 @@
 # Example apps
 
-Run five standalone Rust apps to explore keyboard shortcuts, searchable preferences, large lists, text editing and springs. Each launch starts a fresh session. **Closing the window discards your changes**, including notes and pins.
+Explore six Rust apps. Try components in UI Playground or record motion in the spring playground.
 
-From the repository root, enter the Rust workspace once.
+From the repository root, enter the Rust workspace.
 
 ```sh
 cd Rust
 ```
 
-The commands below open [macOS windows](/docs/guides/macos). For a [headless session](/docs/guides/headless), add `-- --headless` after the package name, then enter `list` to discover the app’s actions.
+These commands open [macOS windows](/docs/guides/macos). **Closing the window discards changes**, including notes and pins. For [headless mode](/docs/guides/headless), use `-- --headless` after the package name and enter `list` to discover actions.
+
+## UI Playground
+
+Each live example includes a Rust snippet. Open the menu gallery at **Checkbox items**.
+
+```sh
+cargo run --offline --locked -p lil-ui-playground -- \
+  --action menus --action 'case Checkbox items'
+```
+
+Right-click the target and choose **Bold**, then repeat with **Italic**. Both stay checked. Each `.checked()` call reads a separate flag. Click **Copy code** to reuse the snippet.
+
+Scroll through the examples or use Page Up and Page Down. Press ⌘F to search the sidebar by component or example name.
+
+| Sidebar group | Component guides |
+| --- | --- |
+| Controls | [Buttons](/docs/components/button), [Switches](/docs/components/switch), [Segmented Control](/docs/components/segmented-control), [Context Menus](/docs/components/context-menu), [Custom Controls](/docs/components/custom) |
+| Text input | [Text Fields](/docs/components/text-field), [Search](/docs/components/search), [Text Editor](/docs/components/editor) |
+| Appearance | [Symbols](/docs/components/symbols), [Colors](/docs/components/colors), [Typography](/docs/components/typography), [Glass](/docs/components/glass), [Window](/docs/components/window) |
+
+## Spring playground
+
+```sh
+cargo run --offline --locked -p lil-playground
+```
+
+Click **Reverse**, catch the moving puck and throw it back. Choose **Replay at ¼×** and drag across the graph to inspect the velocity at release. The [recording code](https://github.com/851-labs/lil.tech/blob/main/Rust/apps/lil-playground/src/motion.rs) uses that velocity to start the next [spring](/docs/guides/motion). With reduced motion enabled, the puck jumps straight to its target and replay is unavailable.
 
 ## Calculator
 
@@ -47,11 +74,3 @@ cargo run --offline --locked -p lil-notes
 ```
 
 Press ⌘N and type a long sentence. Select a few words, then narrow the window until the selection wraps. The native [editor](/docs/components/editor) manages selection and undo. The [notebook model](https://github.com/851-labs/lil.tech/blob/main/Rust/apps/lil-notes/src/model.rs) tracks each document’s ID and revision so it can reject stale [agent edits](/docs/guides/agents).
-
-## Playground
-
-```sh
-cargo run --offline --locked -p lil-playground
-```
-
-Click **Reverse**, catch the moving puck and throw it back. Choose **Replay at ¼×** and drag across the graph to inspect the velocity at release. The [recording code](https://github.com/851-labs/lil.tech/blob/main/Rust/apps/lil-playground/src/motion.rs) uses that velocity to start the next [spring](/docs/guides/motion). With reduced motion enabled, the puck jumps straight to its target and replay is unavailable.

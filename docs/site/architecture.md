@@ -37,3 +37,9 @@ cargo run --offline --locked -q -p lil-ui --example counter -- \
 ```
 
 Look for `views=2 frames=1`. The runtime built the initial view, then rebuilt it after `add`. Only the second view reached the [headless](/docs/guides/headless) draw call.
+
+## Trace a native menu action
+
+In [UI Playground](https://github.com/851-labs/lil.tech/blob/main/Rust/apps/lil-ui-playground/src/pages/menus.rs), `Ui::context_menu` associates a region with an owner ID and a list of commands. AppKit presents the [context menu](/docs/components/context-menu). When you choose **Blue**, the host sends the command ID back to the runtime, which dispatches the corresponding action to `App::update`.
+
+A test can read the entries with `runtime.system_controls().menu_entries()` and pass the owner and command IDs to `Runtime::activate_menu`. The runtime ignores a command if it disappeared, became disabled or now belongs to a different owner.

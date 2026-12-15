@@ -4,7 +4,7 @@ lil is a Rust engine for building native apps. You can run the same app in a mac
 
 <!-- spring -->
 
-## Run the playground
+## Run the spring playground
 
 You'll need a Mac running macOS 14 or later, Xcode, and [rustup](https://rustup.rs/). The repository pins the Rust toolchain and includes all eight engine crates.
 
@@ -16,9 +16,19 @@ cargo run --locked --offline -p lil-playground
 
 Drag the puck and let go. Click **Reverse** while it’s still moving. The target changes immediately, but the puck keeps its velocity. The [motion guide](/docs/guides/motion) explains how to do that with a spring.
 
+## Explore UI Playground
+
+UI Playground pairs each live control with the Rust code that builds it. Close the spring window and run this command from `Rust/` to open the [context menu gallery](/docs/components/context-menu).
+
+```sh
+cargo run --locked --offline -p lil-ui-playground -- --action menus
+```
+
+Right-click the target under **Basic actions** and choose **Blue**. Find the matching `MenuItem::new` in the Rust snippet and click **Copy code**. Scroll through the other examples or press ⌘F to search the sidebar by name.
+
 ## Try it headless
 
-From the same `Rust` directory, send a few commands to Calculator. This works on Linux and Windows too, using a shell that supports `printf`.
+From the same `Rust/` directory, send a few commands to Calculator. This works on Linux and Windows too, using a shell that supports `printf`.
 
 ```sh
 printf 'digit-1\ndigit-2\nadd\ndigit-3\nequals\n' | \
