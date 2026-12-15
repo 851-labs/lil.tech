@@ -34,6 +34,7 @@ The [demo](../Rust/crates/lil-app/src/demo.rs) starts after four seconds. Run `c
 
 | [Shortcut](../Rust/crates/lil-app/src/commands.rs) | Action |
 | --- | --- |
+| ⌘K | Search workspace commands and open tabs |
 | ⌘D / ⇧⌘D | Split right / down |
 | ⌥⌘D / ⇧⌥⌘D | Split left / up |
 | ⌘W / ⇧⌘W | Close the current pane / tab |

@@ -6,18 +6,28 @@ use std::time::Duration;
 
 use lil_layout::{Axis, PaneId, TabId};
 use lil_macos::access::{self, Item};
-use lil_macos::window::{self, Cursor, Input, Mode, Response, Window};
+use lil_macos::window::{self, Cursor, Edit, Input, Mode, Response, TextField, Window};
 use lil_scene::Scene;
 use lil_session::control;
 
+use crate::commands::CMD;
 use crate::ipc::Server;
+use crate::menu::{Menu, PLACEHOLDER};
 use crate::scene::Hit;
 use crate::view::{Pointer, View};
 
-pub fn open(demo: bool, smoke: Option<NonZeroU32>, listen: Option<&Path>) -> Result<(), String> {
+pub fn open(
+    demo: bool,
+    smoke: Option<NonZeroU32>,
+    listen: Option<&Path>,
+    palette: bool,
+) -> Result<(), String> {
     let (width, height) = if demo { (820., 560.) } else { (1040., 680.) };
     let lead = demo.then_some(if smoke.is_some() { 0. } else { 4. });
     let mut app = App::new(View::new(width, height, lead));
+    if palette {
+        app.menu = Some(Menu::new(&app.view.session, width, height));
+    }
     if let Some(path) = listen {
         app.server = Some(
             Server::listen(path, window::wake).map_err(|e| format!("{} — {e}", path.display()))?,
@@ -45,6 +55,7 @@ struct App {
     last: Option<Duration>,
     frames: usize,
     server: Option<Server>,
+    menu: Option<Menu>,
 }
 
 impl App {
@@ -54,6 +65,7 @@ impl App {
             last: None,
             frames: 0,
             server: None,
+            menu: None,
         }
     }
 
@@ -90,12 +102,87 @@ impl App {
         }
         redraw
     }
+
+    fn sync_field(&self) {
+        window::set_field(self.menu.as_ref().map(|menu| TextField {
+            id: NonZeroU32::MIN,
+            bounds: menu.field(),
+            initial: menu.choices.query(),
+            placeholder: PLACEHOLDER,
+        }));
+    }
+
+    /// Keep the palette modal for workspace input. The field editor still
+    /// receives standard editing shortcuts, composition and clipboard commands.
+    fn menu_input(&mut self, event: &Input) -> Option<Response> {
+        let mut response = Response {
+            handled: true,
+            redraw: true,
+            ..Response::default()
+        };
+        if let Input::Key {
+            key,
+            modifiers: CMD,
+            repeated,
+        } = event
+            && *key == 'k' as u32
+        {
+            if !repeated {
+                if self.menu.take().is_none() {
+                    self.view.cancel();
+                    let (w, h) = self.view.size();
+                    self.menu = Some(Menu::new(&self.view.session, w, h));
+                }
+                self.sync_field();
+            }
+            return Some(response);
+        }
+        let menu = self.menu.as_mut()?;
+        let mut dismiss = false;
+        let mut submit = false;
+        match event {
+            Input::Key { .. } => return Some(Response::default()),
+            Input::Edit { action, text } => {
+                menu.choices.set_query(text);
+                match action {
+                    Edit::Changed => {}
+                    Edit::Up => menu.choices.step(false),
+                    Edit::Down => menu.choices.step(true),
+                    Edit::Submit => submit = true,
+                    Edit::Cancel => dismiss = true,
+                }
+            }
+            Input::Scroll { delta, .. } => response.redraw = menu.scroll(*delta),
+            Input::Move { x, y, .. } => response.redraw = menu.hover(*x, *y),
+            Input::Press { x, y } => {
+                dismiss = !menu.contains(*x, *y);
+                menu.press(*x, *y);
+            }
+            Input::Release { x, y } => submit = menu.release(*x, *y),
+            Input::Cancel => dismiss = true,
+            _ => return None,
+        }
+        if submit && let Some(entry) = menu.choices.selected() {
+            let at = self.view.session.time();
+            control::execute(&mut self.view.session, at, &entry.id);
+            dismiss = true;
+        }
+        if dismiss {
+            self.menu = None;
+        }
+        Some(response)
+    }
 }
 
 impl Window for App {
     fn input(&mut self, at: Duration, input: Input, reduce_motion: bool) -> Response {
         self.view.reduce_motion = reduce_motion;
         let moving = self.advance(at);
+        if let Some(mut response) = self.menu_input(&input) {
+            response.redraw |= moving;
+            self.pause(response.redraw);
+            return response;
+        }
         let mut reply = Response::default();
         let view = &mut self.view;
         let changed = match input {
@@ -161,7 +248,12 @@ impl Window for App {
         let more = self.advance(at);
         self.pause(more);
         self.frames += 1;
-        let scene = self.view.draw();
+        let mut scene = self.view.draw();
+        if let Some(menu) = &mut self.menu {
+            menu.resize(width, height);
+            menu.draw(&mut scene, true);
+        }
+        self.sync_field();
         let selection = self.view.session.selection();
         access::publish(
             &items(&self.view),
@@ -252,6 +344,69 @@ mod tests {
         assert_eq!(app.view.session.time().as_millis(), 1020);
         assert!(app.view.session.workspace().held_tab().is_none());
         assert!(!app.view.session.has_pointer_capture());
+    }
+
+    #[test]
+    fn submit_in_the_palette_matches_a_shortcut_and_a_headless_command() {
+        let mut app = App::new(View::new(820., 560., None));
+        let mut shortcut = App::new(View::new(820., 560., None));
+        let mut headless = View::new(820., 560., None);
+        assert!(app.input(ms(0), key('k'), false).handled);
+        let edit = |action| Input::Edit {
+            action,
+            text: "split".into(),
+        };
+        for action in [Edit::Changed, Edit::Down, Edit::Submit] {
+            app.input(ms(0), edit(action), false);
+        }
+        assert!(app.menu.is_none());
+        let down = Input::Key {
+            key: 'd' as u32,
+            modifiers: CMD | crate::commands::SHIFT,
+            repeated: false,
+        };
+        shortcut.input(ms(0), down, false);
+        control::execute(&mut headless.session, ms(0), "pane split down");
+        let target = headless.session.workspace().settled_panes();
+        assert_eq!(target.len(), 2);
+        assert!(target[1].1.y > target[0].1.y);
+        assert_eq!(app.view.session.workspace().settled_panes(), target);
+        assert_eq!(shortcut.view.session.workspace().settled_panes(), target);
+        for at in [20, 50, 65, 150] {
+            let (pal, _) = app.frame(ms(at), 820., 560.);
+            let (keys, _) = shortcut.frame(ms(at), 820., 560.);
+            assert_eq!(pal.commands(), keys.commands());
+        }
+    }
+
+    #[test]
+    fn cancel_an_empty_search_or_click_outside_without_touching_the_workspace() {
+        let mut app = App::new(View::new(820., 560., None));
+        app.input(ms(0), key('k'), false);
+        app.input(
+            ms(1),
+            Input::Edit {
+                action: Edit::Submit,
+                text: "no match".into(),
+            },
+            false,
+        );
+        assert!(app.menu.is_some());
+        let reply = app.input(ms(2), Input::Press { x: 10., y: 20. }, false);
+        assert!(!reply.drag_window);
+        assert!(app.menu.is_none());
+        assert!(!app.view.session.has_pointer_capture());
+        app.input(ms(3), key('k'), false);
+        app.input(
+            ms(4),
+            Input::Edit {
+                action: Edit::Cancel,
+                text: String::new(),
+            },
+            false,
+        );
+        assert!(app.menu.is_none());
+        assert_eq!(app.view.session.workspace().tab_ids(), [TabId(1)]);
     }
 
     #[test]

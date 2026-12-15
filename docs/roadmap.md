@@ -34,13 +34,16 @@ Linux and Windows can implement their own window, text and graphics code later. 
 
 ## 4. Build controls we can reuse
 
-Try a command palette. It needs a text field, keyboard navigation, focus, scrolling, selection and accessibility. Putting it in a second app will tell us which parts belong in the engine. Check text input with an input method, and click a word after resizing the window enough to rewrap a line.
+- [x] Open the command palette with ⌘K. Search, use the arrow keys or scroll, then press Return or click a result. Escape returns to the workspace.
+- [x] Give [the field editor](experiments/native-rendering.md#input-and-accessibility) a stable identity and keep selection, marked text and undo across redraws.
+- [ ] Expose the filtered results to accessibility clients.
+- [ ] Reuse the controls in another app. Click a word after resizing enough to rewrap a line.
 
 ## 5. Give people and agents the same actions
 
 - [x] Select a tab by ID from a test, a click and the CLI. Check it after a reorder and while it’s closing.
 - [x] Use the same [workspace commands](commands.md) from a headless session, a running window and MCP. Compare the results after a split.
-- [ ] Run the same operations from the command palette. Check that each shortcut matches the command beside it.
+- [x] Run the same operations from the command palette. Check that each shortcut matches the command beside it.
 
 The [app design](apps.md) covers discovery, permissions and how to check the result. Today a local client with access to the socket can run any workspace command.
 

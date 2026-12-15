@@ -60,6 +60,10 @@ impl View {
         view
     }
 
+    pub fn size(&self) -> (f32, f32) {
+        (self.width, self.height)
+    }
+
     pub fn resize(&mut self, width: f32, height: f32) {
         if (self.width, self.height) != (width, height) {
             self.width = width;

@@ -1,5 +1,6 @@
 //! Shortcuts for workspace actions and the two commands local to the window.
 
+#[cfg(test)]
 use lil_layout::Direction::{Down, Left, Right, Up};
 use lil_session::Action;
 
@@ -23,6 +24,89 @@ const CMD_CTRL: u32 = CMD | CTRL;
 const CMD_CTRL_SHIFT: u32 = CMD | CTRL | SHIFT;
 const CTRL_SHIFT: u32 = CTRL | SHIFT;
 
+// A shortcut points at the same command the CLI would submit. The palette
+// derives the displayed chord from these exact key and modifier values.
+pub const SHORTCUTS: &[(u32, char, &str, &str)] = &[
+    (CMD, 't', "tab new", "new tab"),
+    (CMD, 'd', "pane split right", "split pane right"),
+    (CMD_SHIFT, 'd', "pane split down", "split pane down"),
+    (CMD_ALT, 'd', "pane split left", "split pane left"),
+    (CMD_ALT_SHIFT, 'd', "pane split up", "split pane up"),
+    (CMD_SHIFT, '\r', "pane zoom", "toggle pane zoom"),
+    (CMD, 'w', "pane close", "close pane"),
+    (CMD_SHIFT, 'w', "tab close", "close tab"),
+    (CMD_SHIFT, ']', "tab next", "next tab"),
+    (CMD_SHIFT, '[', "tab prev", "previous tab"),
+    (CMD_ALT_SHIFT, '\u{f702}', "tab move left", "move tab left"),
+    (
+        CMD_ALT_SHIFT,
+        '\u{f703}',
+        "tab move right",
+        "move tab right",
+    ),
+    (CMD, ']', "pane focus next", "focus next pane"),
+    (CMD, '[', "pane focus prev", "focus previous pane"),
+    (CMD_ALT, '\u{f702}', "pane focus left", "focus pane left"),
+    (CMD_ALT, '\u{f703}', "pane focus right", "focus pane right"),
+    (CMD_ALT, '\u{f700}', "pane focus up", "focus pane up"),
+    (CMD_ALT, '\u{f701}', "pane focus down", "focus pane down"),
+    (CMD_CTRL, '\u{f702}', "pane resize left", "resize pane left"),
+    (
+        CMD_CTRL,
+        '\u{f703}',
+        "pane resize right",
+        "resize pane right",
+    ),
+    (CMD_CTRL, '\u{f700}', "pane resize up", "resize pane up"),
+    (CMD_CTRL, '\u{f701}', "pane resize down", "resize pane down"),
+    (CMD_SHIFT, '\u{f702}', "pane swap left", "swap pane left"),
+    (CMD_SHIFT, '\u{f703}', "pane swap right", "swap pane right"),
+    (CMD_SHIFT, '\u{f700}', "pane swap up", "swap pane up"),
+    (CMD_SHIFT, '\u{f701}', "pane swap down", "swap pane down"),
+    (
+        CMD_CTRL_SHIFT,
+        '\u{f702}',
+        "pane move left",
+        "move pane to left edge",
+    ),
+    (
+        CMD_CTRL_SHIFT,
+        '\u{f703}',
+        "pane move right",
+        "move pane to right edge",
+    ),
+    (
+        CMD_CTRL_SHIFT,
+        '\u{f700}',
+        "pane move up",
+        "move pane to top edge",
+    ),
+    (
+        CMD_CTRL_SHIFT,
+        '\u{f701}',
+        "pane move down",
+        "move pane to bottom edge",
+    ),
+];
+
+pub fn chord(modifiers: u32, key: char) -> String {
+    let mut keys = String::new();
+    for (mask, symbol) in [(CTRL, '⌃'), (ALT, '⌥'), (SHIFT, '⇧'), (CMD, '⌘')] {
+        if modifiers & mask != 0 {
+            keys.push(symbol);
+        }
+    }
+    keys.push(match key {
+        '\u{f700}' => '↑',
+        '\u{f701}' => '↓',
+        '\u{f702}' => '←',
+        '\u{f703}' => '→',
+        '\r' => '↩',
+        c => c.to_ascii_uppercase(),
+    });
+    keys
+}
+
 /// Translate the first lowercase UTF-16 unit of an AppKit key event.
 /// Unbound combinations pass through to the window's other key handlers.
 pub fn key_command(key: u32, modifiers: u32) -> Option<Command> {
@@ -35,45 +119,25 @@ pub fn key_command(key: u32, modifiers: u32) -> Option<Command> {
         key => (key, modifiers),
     };
 
-    let action = match (modifiers, key) {
-        (CMD, 'd') => Action::Split(Right),
-        (CMD_SHIFT, 'd') => Action::Split(Down),
-        (CMD_ALT, 'd') => Action::Split(Left),
-        (CMD_ALT_SHIFT, 'd') => Action::Split(Up),
-        (CMD, 'w') => Action::ClosePane,
-        (CMD, ']') => Action::FocusNext { forward: true },
-        (CMD, '[') => Action::FocusNext { forward: false },
-        (CMD_SHIFT, '\r') => Action::ToggleZoom,
-
-        (CMD, 't') => Action::NewTab,
-        (CMD_SHIFT, 'w') => Action::CloseTab,
-        (CMD_SHIFT, ']') | (CTRL, '\t') => Action::NextTab { forward: true },
-        (CMD_SHIFT, '[') | (CTRL_SHIFT, '\t') => Action::NextTab { forward: false },
-        (CMD, '1'..='9') => Action::GoToTab(key as usize - '1' as usize),
-
+    let (key, modifiers) = match (modifiers, key) {
+        (CTRL, '\t') => (']', CMD_SHIFT),
+        (CTRL_SHIFT, '\t') => ('[', CMD_SHIFT),
+        (CMD, '1'..='9') => {
+            return Some(Command::Workspace(Action::GoToTab(
+                key as usize - '1' as usize,
+            )));
+        }
         (CMD_SHIFT, 'm') => return Some(Command::ToggleSlowMotion),
         (CMD_SHIFT, 'p') => return Some(Command::PlayDemo),
-
-        _ => {
-            let direction = match key {
-                '\u{f700}' => Up,
-                '\u{f701}' => Down,
-                '\u{f702}' => Left,
-                '\u{f703}' => Right,
-                _ => return None,
-            };
-            match (modifiers, direction) {
-                (CMD_ALT, _) => Action::Focus(direction),
-                (CMD_CTRL, _) => Action::Resize(direction),
-                (CMD_SHIFT, _) => Action::Swap(direction),
-                (CMD_CTRL_SHIFT, _) => Action::MoveToEdge(direction),
-                (CMD_ALT_SHIFT, Left) => Action::MoveTab { forward: false },
-                (CMD_ALT_SHIFT, Right) => Action::MoveTab { forward: true },
-                _ => return None,
-            }
-        }
+        _ => (key, modifiers),
     };
-    Some(Command::Workspace(action))
+    let (_, _, line, _) = SHORTCUTS
+        .iter()
+        .find(|(mods, k, _, _)| *mods == modifiers && *k == key)?;
+    match lil_session::catalog::parse(line)? {
+        lil_session::control::Command::Run(action) => Some(Command::Workspace(action)),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

@@ -7,17 +7,20 @@ mod host;
 #[cfg(unix)]
 mod ipc;
 mod mcp;
+mod menu;
 mod offscreen;
+mod palette;
 mod scene;
 mod theme;
 mod view;
+mod workspace_palette;
 
 use std::process::ExitCode;
 
-const USAGE: &str = "lil [--demo] [--smoke MS] [--listen PATH]
+const USAGE: &str = "lil [--demo] [--palette] [--smoke MS] [--listen PATH]
 lil --socket PATH COMMAND
 lil --mcp PATH
-lil --render [demo|tabs|hold] [--scale 1|2]
+lil --render [demo|tabs|hold|palette] [--scale 1|2]
 lil --headless";
 
 fn run() -> Result<ExitCode, String> {
@@ -75,11 +78,13 @@ fn native(args: &[&str]) -> Result<(), String> {
     let mut args = args.iter().copied().peekable();
     if args.next_if_eq(&"--render").is_none() {
         let mut demo = false;
+        let mut palette = false;
         let mut smoke = None;
         let mut listen = None;
         while let Some(arg) = args.next() {
             match arg {
                 "--demo" if !demo => demo = true,
+                "--palette" if !palette => palette = true,
                 "--smoke" if smoke.is_none() => {
                     smoke = Some(args.next().and_then(|s| s.parse().ok()).ok_or(usage)?)
                 }
@@ -89,7 +94,7 @@ fn native(args: &[&str]) -> Result<(), String> {
                 _ => return Err(usage.into()),
             }
         }
-        return host::open(demo, smoke, listen);
+        return host::open(demo, smoke, listen, palette);
     }
     let name = args.next_if(|arg| !arg.starts_with('-'));
     let scene = offscreen::Scene::named(name).ok_or(usage)?;

@@ -34,6 +34,8 @@ pub enum Scene {
     Tabs,
     /// Keys held down until they repeat.
     Hold,
+    /// A single frame of the command palette with a sample query.
+    Palette,
 }
 
 impl Scene {
@@ -42,13 +44,14 @@ impl Scene {
             None | Some("demo") => Some(Scene::Demo),
             Some("tabs") => Some(Scene::Tabs),
             Some("hold") => Some(Scene::Hold),
+            Some("palette") => Some(Scene::Palette),
             Some(_) => None,
         }
     }
 
     fn steps(self) -> &'static [Step] {
         match self {
-            Scene::Demo => &[],
+            Scene::Demo | Scene::Palette => &[],
             Scene::Tabs => TABS,
             Scene::Hold => HOLD,
         }
@@ -307,12 +310,23 @@ pub fn render(
     mut present: impl FnMut(&lil_scene::Scene) -> Result<(), String>,
 ) -> Result<View, String> {
     let mut view = View::new(820., 560., (scene == Scene::Demo).then_some(0.5));
+    if scene == Scene::Palette {
+        view.run(Command::Workspace(Action::Split(Direction::Right)));
+        view.session.finish_animations();
+        let mut drawing = view.draw();
+        let mut menu = crate::menu::Menu::new(&view.session, 820., 560.);
+        menu.choices.set_query("pane");
+        menu.choices.step(true);
+        menu.draw(&mut drawing, false);
+        present(&drawing)?;
+        return Ok(view);
+    }
 
     // Start below the tab bar or outside the window. The real cursor should
     // never highlight a divider as it passes underneath.
     let pointer = match scene {
         Scene::Tabs => (520.0, 150.0),
-        Scene::Hold | Scene::Demo => (-1.0, -1.0),
+        _ => (-1.0, -1.0),
     };
     view.pointer(Pointer::Move { pressed: false }, pointer.0, pointer.1);
     let mut play = Play {
@@ -364,6 +378,7 @@ mod tests {
             let tabs: Vec<_> = workspace.tab_ids().into_iter().map(|tab| tab.0).collect();
             match scene {
                 Scene::Demo => assert_eq!(tabs, [1]),
+                Scene::Palette => unreachable!(),
                 Scene::Tabs => {
                     assert_eq!(tabs, [1, 5, 4, 2]);
                     assert_eq!(workspace.active_tab(), TabId(4));
