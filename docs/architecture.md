@@ -1,27 +1,99 @@
-[Engine notes](README.md) / [Desktop prototype](engine-plan.md)
+[Engine notes](README.md) / [First app](getting-started.md) / [Roadmap](roadmap.md)
 
 # Crates and modules
 
-The [Rust workspace](../Rust/Cargo.toml) has three folders. A crate’s location tells you who owns its behavior.
+[`lil-ui`](../Rust/engine/lil-ui/src/lib.rs) is the simplest way to build an app. It re-exports the common types and runs the app in a window or headless. You can also depend on an individual library. A spring simulation only needs `lil-motion`.
 
-| Folder | What belongs here | Example |
-| --- | --- | --- |
-| [engine](../Rust/engine/) | Reusable building blocks, including platform backends | Measure a paragraph or draw a rectangle. |
-| [apps](../Rust/apps/) | Apps we build with the engine | Keep a draft open while the inbox filter reloads. |
-| [multiplexer](../Rust/multiplexer/) | The desktop window, tabs, panes and commands | Decide which pane gets the next key when you close a tab. |
-
-An app can use the engine on its own. The desktop can host an app. Engine crates depend only on other engine crates, the standard library and OS APIs.
-
-**On this page**
-
-- [Why separate the session?](#why-separate-the-session)
-  - [How Mail fits in](#how-mail-fits-in)
 - [Where the code goes](#where-the-code-goes)
+- [From input to a frame](#from-input-to-a-frame)
+- [Platform adapters](#platform-adapters)
+- [Native windows and editable apps](#native-windows-and-editable-apps)
+- [When to split a crate](#when-to-split-a-crate)
+- [Why separate the session?](#why-separate-the-session)
 - [Selecting a tab](#selecting-a-tab)
 - [Trying a different spring solver](#trying-a-different-spring-solver)
-- [When to split a crate](#when-to-split-a-crate)
-- [Native windows and editable apps](#native-windows-and-editable-apps)
 - [Rust projects worth reading](#rust-projects-worth-reading)
+
+## Where the code goes
+
+The [workspace](../Rust/Cargo.toml) has three folders. Engine code can depend on other engine crates, the standard library and the OS. The [isolation test](../Rust/tests/standalone.py) checks the dependency declarations and builds a counter without any sources from `apps/` or `multiplexer/`.
+
+```text
+Rust/
+├── engine/
+│   ├── lil-ui/           App callbacks, runtime, controls and window entry point
+│   ├── lil-actions/      Typed action catalog, CLI and MCP
+│   ├── lil-arrange/      Rows, columns, grids and virtual lists
+│   ├── lil-geometry/     Rectangles, hit testing, axes and directions
+│   ├── lil-input/        Focus, keyboard activation, pointer capture and drags
+│   ├── lil-motion/       Springs and timestamps
+│   ├── lil-scene/        Shapes, icons, text and clips for one frame
+│   └── lil-macos/        AppKit, accessibility, native editing, Core Text and Metal
+├── apps/
+│   ├── lil-calculator/   Decimal arithmetic, keypad and shortcuts
+│   ├── lil-settings/     Filtering, themes, switches and choices
+│   ├── lil-files/        Folder model, selection, virtual rows and pins
+│   ├── lil-notes/        Document identity, revisions and text editing
+│   ├── lil-playground/   Dragging, retargeting, frame inspection and replay
+│   └── lil-mail/         Earlier experiment with editable source in a pane
+└── multiplexer/
+    ├── lil-app/          Desktop executable and workspace commands
+    ├── lil-session/      Desktop event timing, command routing and held keys
+    └── lil-layout/       Split panes and tab movement
+```
+
+For example, [`lil-arrange`](../Rust/engine/lil-arrange/src/lib.rs) distributes space between children. [Files](../Rust/apps/lil-files/src/view.rs) decides how wide a column needs to be to show a size. [`lil-layout`](../Rust/multiplexer/lil-layout/src/workspace.rs) owns the desktop’s rules for splitting a pane. An app can use rows and columns without bringing in those rules.
+
+## From input to a frame
+
+Take a switch in [Settings](../Rust/apps/lil-settings/src/view.rs). The control has an ID, a rectangle, an accessible label, a value and an action. The ID stays attached to the setting when it moves in a sorted list.
+
+1. The host translates the OS event into [`Event`](../Rust/engine/lil-ui/src/app.rs) with the elapsed time since launch. [`Runtime`](../Rust/engine/lil-ui/src/runtime.rs) advances motion to that instant. Late events use the last timestamp.
+2. The app can handle the event directly, for example to scroll or drag. For ordinary clicks, [`lil-input`](../Rust/engine/lil-input/src/lib.rs) remembers which control was pressed. Releasing outside it cancels the click. Tab moves focus. Space, Return and accessibility activation can run the same action.
+3. [`App::update`](../Rust/engine/lil-ui/src/app.rs) changes the setting. The runtime asks `view` for the new controls, then keeps or clears focus and capture by ID. A new [CLI or MCP request](apps.md) can reach the same code through `invoke`.
+4. The host asks for a [scene](../Rust/engine/lil-scene/src/lib.rs) at the next display time. Commands are in paint order. A clipped control keeps its original geometry for drawing and only its visible area receives clicks.
+5. The host draws the frame and checks `needs_frame()`. While something moves, it schedules another frame. Once motion settles and the last change has been drawn, the display link can pause.
+
+**What happens on hover?** The [UI builder](../Rust/engine/lil-ui/src/ui.rs) keeps the last layout and the painters. Hover and press shading use keyed springs and can redraw that layout without running `view`. A successful app action, resize or changing app animation can rebuild the view. The renderer still draws a whole frame. Files limits the number of rows it constructs, and the Mac renderer caches text.
+
+**Where does animation run?** The CPU samples [springs](../Rust/engine/lil-motion/src/animations.rs) on the window thread. To reverse motion at 65 ms, sample at 65 ms and change the target while preserving position and velocity. Metal draws the result. A slow app callback can still delay the next frame. The [Playground tests](../Rust/apps/lil-playground/src/tests.rs) substitute exact timestamps for a display clock.
+
+## Platform adapters
+
+A new backend can depend on `lil-ui` with `default-features = false`. Create a `Runtime` with the app and the window dimensions. Use the same monotonic clock for input and display timestamps. The [portable host test](../Rust/engine/lil-ui/tests/backend.rs) shows how to drive this from another crate.
+
+| Host responsibility | Public API | Mac implementation |
+| --- | --- | --- |
+| Deliver input and preferences | `input`, `set_reduced_motion`, `viewport` | [AppKit event adapter](../Rust/engine/lil-ui/src/window/macos.rs) |
+| Request a frame | `Reply::redraw` and `needs_frame` | [AppKit window and display link](../Rust/engine/lil-macos/native/window.m) |
+| Draw the current content | `draw` or `draw_with`, then `Scene::commands` | [Metal renderer](../Rust/engine/lil-macos/src/metal.rs) |
+| Wrap text with system fonts | `DrawOptions::paragraph` | [Core Text paragraph painter](../Rust/engine/lil-ui/src/window/macos/paragraph.rs) |
+| Manage editing and composition | `native_editors`, `focused`, `Event::Edit` | [Single-line field](../Rust/engine/lil-macos/native/field.m) and [document editor](../Rust/engine/lil-macos/native/editor.m) |
+| Expose accessible controls | `elements`, `focused` and `Input::Activate(id)` | [Standalone accessibility group](../Rust/engine/lil-macos/src/access.rs) |
+
+For a host with native text widgets, set `DrawOptions::native_editors`. The scene then leaves space for one focused single-line field and one mounted document. The host should synchronize them **after input as well as after drawing**. If a shortcut changes documents and someone immediately types, both events may arrive before the next display refresh. [The rapid typing test](../Rust/tests/rapid.m) covers that case.
+
+The host has access to actual user text. Use `elements` or `inspect` for routine diagnostics and keep private text out of control names. [Editor revisions](../Rust/engine/lil-ui/src/ui.rs) distinguish an external replacement from ordinary typing. AppKit keeps selection and undo while the mounted document stays the same.
+
+## Native windows and editable apps
+
+Today `Window::run` opens one macOS window. A different OS needs its own event loop, renderer, text system, input method support and accessibility bridge. The app model and portable controls can stay the same. The [checks](experiments/standalone.md) distinguish cross-compilation from running an actual window.
+
+[`Ui::custom`](getting-started.md#draw-a-custom-control) lets an app supply a different appearance for a button, toggle or choice. For interactive graphics, [Playground](../Rust/apps/lil-playground/src/main.rs) receives pointer events and controls its own springs. For complete control over the drawing commands, start with `lil-scene`.
+
+[Mail](experiments/mail-filter.md) is an earlier experiment in the desktop. It recompiles a trusted Rust file and keeps the previous filter running if the edit fails. The five standalone apps have no general hot reload or store. [Apps and agents](apps.md#editing-an-installed-app) describes what remains.
+
+## When to split a crate
+
+| What do we want to change? | Where I’d start |
+| --- | --- |
+| Compare two ways to estimate drag speed | Two private functions with the same input samples. Replay one drag through both. |
+| Make a long file easier to read | Move related code into a private module. [Drag tracking](../Rust/engine/lil-input/src/drag.rs) lives next to button handling in `lil-input`. |
+| Keep AppKit out of headless tests | Make the [native adapter](../Rust/engine/lil-ui/Cargo.toml) optional and run tests with `--no-default-features`. |
+| Let multiple backends implement a service | Define the smallest trait the caller needs once we know how the implementations differ. |
+| Speed up building after an edit | [Measure the build](https://doc.rust-lang.org/cargo/reference/timings.html) before splitting. A long chain of crates can leave each waiting for the previous one. |
+
+Start with private helpers. Use [`pub(super)` or `pub(crate)`](https://doc.rust-lang.org/reference/visibility-and-privacy.html) when another module needs access. Keep the public names in `lib.rs`, as [`lil-ui`](../Rust/engine/lil-ui/src/lib.rs) does. If two crates keep needing each other’s private state, consider putting those modules back together.
 
 ## Why separate the session?
 
@@ -49,26 +121,10 @@ The [desktop](../Rust/multiplexer/lil-app/src/mail.rs) knows which pane holds th
 
 The `mail-demo` feature on `lil-app` is enabled by default so `--mail` works in a fresh checkout. Run `cargo tree -p lil-app --no-default-features -e normal` to see what ships in a build without the example.
 
-## Where the code goes
-
-To change a shortcut, start in [`commands.rs`](../Rust/multiplexer/lil-app/src/commands.rs). To change how it behaves when held, start in [`action.rs`](../Rust/multiplexer/lil-session/src/action.rs).
+<details>
+<summary>Desktop prototype files</summary>
 
 ```text
-Rust/engine/
-├── lil-geometry/           Rectangles, intersections, axes and directions
-├── lil-motion/             Springs, retargeting and when to stop
-├── lil-scene/              Ordered shapes, text and nested clips for one frame
-└── lil-macos/              AppKit window, display link, Core Text and Metal
-
-Rust/apps/
-└── lil-mail/
-    ├── filter.rs           The editable message filter
-    ├── examples/terminal/  Run the filter from a terminal
-    └── src/
-        ├── live.rs         Rebuild and check the filter after a save
-        ├── pane.rs         Keep replies, selection and scroll position per message
-        └── pane/paint.rs   Draw the inbox and reflow the open message
-
 Rust/multiplexer/
 ├── lil-app/
 │   └── src/
@@ -112,6 +168,8 @@ Spring calculations run on the CPU, on the UI thread in the app. `session.advanc
 
 **Layout owns the rectangles.** A drag starts when input crosses the threshold. Layout then moves the tab and makes room for it. A frame describes where the tabs and panes are. The window decides how to draw them. We can test focus without a GPU, check clipping [offscreen](../Rust/multiplexer/lil-app/src/offscreen.rs) and measure latency in a real window.
 
+</details>
+
 ## Selecting a tab
 
 Suppose Mail moves from third to first. The numbered shortcut `Action::GoToTab(2)` still selects the third tab. A script that saved Mail’s `TabId` can follow it to its new position.
@@ -136,32 +194,6 @@ We tried this in a temporary copy. Replacing the closed-form calculation with nu
 The pane that “vanished” was already about 28 points beyond the content area. A tiny rounding difference put its tab exactly at the cutoff where layout stops including it in the frame. The [experiment](experiments/spring-solvers.md) shows how to reproduce that result.
 
 I’d keep the closed-form solver. It can advance over a long pause in one calculation. When we change it, I’d run both sets of tests. The spring tests check the math. The layout tests catch what happens when a rounded value changes a decision.
-
-## When to split a crate
-
-| What do we want to change? | Where I’d start |
-| --- | --- |
-| Compare two ways to estimate drag speed | Two private functions with the same input samples. Replay one drag through both. |
-| Make a long file easier to read | Move related code into a private module. About half of [`workspace.rs`](../Rust/multiplexer/lil-layout/src/workspace.rs) is tests. |
-| Keep AppKit out of headless tests | Give the session its own [dependency list](../Rust/multiplexer/lil-session/Cargo.toml). |
-| Let multiple backends implement a service | Define the smallest trait the caller needs once we know how the implementations differ. |
-| Speed up building after an edit | [Measure the build](https://doc.rust-lang.org/cargo/reference/timings.html) before splitting. A long chain of crates can leave each waiting for the previous one. |
-
-Start with private helpers. Use [`pub(super)` or `pub(crate)`](https://doc.rust-lang.org/reference/visibility-and-privacy.html) when another module needs access. Keep the public names in `lib.rs`, as [`lil-layout`](../Rust/multiplexer/lil-layout/src/lib.rs) already does. If two crates keep needing each other’s private state, I’d put those modules back together.
-
-## Native windows and editable apps
-
-`lil-session` and `lil-layout` belong to the multiplexer. A reusable UI engine should be able to draw a mail app on its own, with no knowledge of tabs or split panes. I’d wait to create each new crate until we’re building the feature that needs it.
-
-| When | What I’d add |
-| --- | --- |
-| The macOS window needs another OS service | Put the native calls in [`lil-macos`](../Rust/engine/lil-macos). Its `native` directory contains the Objective-C adapters. Rust owns the window logic, text masks and drawing commands. |
-| The multiplexer and an app both need to draw text and controls | `lil-ui` with `controls`, `layout`, `text`, `paint`, `hit_test` and `accessibility` modules. The host converts pane rectangles into space for controls. |
-| An agent connects to the host | [The CLI and MCP](commands.md) read the same action descriptions. A private socket selects the workspace. Finer permissions would belong in the host. |
-| We bring up Windows or Linux | Add `lil-windows` or `lil-linux`. Each translates native events and draws the same portable commands. The executable chooses a backend. The session stays independent of the OS. |
-| An edited app runs in a separate process | Start with the [mail filter](experiments/mail-filter.md). Extract `lil-protocol` when both programs need the same versioned requests, replies and errors. Keep app-specific actions such as `save_filter` in the app. |
-
-The [Rust workspace](../Rust/Cargo.toml) uses the standard library, our crates and OS APIs. For live editing we also need to preserve state, check the new version and [keep the last working one available](apps.md#editing-an-installed-app).
 
 ## Rust projects worth reading
 
