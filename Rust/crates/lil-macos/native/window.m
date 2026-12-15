@@ -13,6 +13,8 @@ API_AVAILABLE(macos(14.0))
     LilFrame _render;
     CAMetalLayer *_surface;
     CAMetalDisplayLink *_link;
+    NSSize _lastSize;
+    CGFloat _lastScale;
     BOOL _smoke, _pending, _drewFrame, _reduceMotion;
     LilField *_field;
     LilFileWatch *_watch;
@@ -182,23 +184,41 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 }
 
 - (void)windowDidResignKey:(NSNotification *)note { [self send:LilCancel event:nil]; }
-- (void)windowDidChangeOcclusionState:(NSNotification *)note { [self requestFrame]; }
-- (void)windowDidChangeBackingProperties:(NSNotification *)note { [self updateSize]; }
+- (void)windowDidChangeOcclusionState:(NSNotification *)note {
+    // Smoke windows are always invisible. Occlusion only gates visible windows.
+    if (!_smoke) [self requestFrame];
+}
+- (void)windowDidChangeBackingProperties:(NSNotification *)note {
+    [self updateSize];
+    // A visible window can also change color profile at the same scale.
+    if (!_smoke) [self requestFrame];
+}
 - (void)windowDidResize:(NSNotification *)note { [self updateSize]; }
 
 - (void)updateSize {
     NSSize size = self.bounds.size;
     CGFloat scale = self.window.backingScaleFactor;
+    CGSize pixels = CGSizeMake(round(size.width * scale), round(size.height * scale));
+    if (NSEqualSizes(size, _lastSize) && scale == _lastScale &&
+        CGSizeEqualToSize(pixels, _surface.drawableSize)) return;
+    _lastSize = size;
+    _lastScale = scale;
     _surface.contentsScale = scale;
-    _surface.drawableSize = CGSizeMake(round(size.width * scale), round(size.height * scale));
+    _surface.drawableSize = pixels;
     [self send:LilResize event:nil];
     [self requestFrame];
 }
 
-- (void)motionChanged:(NSNotification *)note {
-    _reduceMotion = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+- (void)setReduceMotion:(BOOL)reduceMotion {
+    if (_reduceMotion == reduceMotion) return;
+    _reduceMotion = reduceMotion;
     [self send:LilMotionPreference event:nil];
     [self requestFrame];
+}
+
+- (void)motionChanged:(NSNotification *)note {
+    // AppKit also posts this notification for other accessibility settings.
+    [self setReduceMotion:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion];
 }
 
 - (void)windowWillClose:(NSNotification *)note {

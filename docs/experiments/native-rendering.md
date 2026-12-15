@@ -27,6 +27,8 @@ cargo run -p lil-app -- --demo --smoke 16500
 
 The [wake example](../../Rust/crates/lil-macos/examples/wake.rs) requests three frames, waits a quarter second, then sends a message from a worker. There should be one more frame. Across four runs here, the next draw callback started 4.5 to 7.8 ms after the message reached the main thread. This measurement ends before the GPU presents the frame.
 
+The [idle check](../../Rust/crates/lil-macos/tests/window.m) sends the hidden window four notifications while the display link is paused. Changing visibility, announcing the same size or scale, and repeating an unchanged Reduce Motion setting should all leave it asleep. A real resize and a message from a worker still wake it.
+
 An idle window drew once. The demo drew 1,504 frames on this Mac and finished on tab 1 with pane 4 focused. The number of frames depends on the display. In smoke mode the timer starts immediately and the window closes after the requested number of milliseconds.
 
 ## Clicking a word after a resize

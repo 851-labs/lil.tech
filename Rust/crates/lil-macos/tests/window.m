@@ -6,6 +6,10 @@ _Static_assert(sizeof(LilEvent) == 64, "Event must match Rust");
 _Static_assert(LilActivateControl == 16 && LilActivateOption == 14 && sizeof(LilAXItem) == 24,
                "Accessibility events must match Rust");
 
+@implementation LilView (IdleCheck)
+- (BOOL)waitingForInput { return !_pending && _link.paused; }
+@end
+
 static int frames, resizes, wakeups;
 static LilEvent last;
 static NSString *query;
@@ -94,8 +98,11 @@ static void events(void) {
     assert(last.kind == LilMouseUp);
     [activeView windowDidResignKey:[NSNotification notificationWithName:NSWindowDidResignKeyNotification object:activeView.window]];
     assert(last.kind == LilCancel);
+    BOOL current = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    [activeView setReduceMotion:!current];
+    assert(last.kind == LilMotionPreference && last.reduce_motion != current);
     [activeView motionChanged:nil];
-    assert(last.kind == LilMotionPreference);
+    assert(last.kind == LilMotionPreference && last.reduce_motion == current);
 
     lil_window_field(1, 50, 40, 200, 22, "split", "Search");
     NSTextView *editor = (NSTextView *)activeView.window.firstResponder;
@@ -130,7 +137,22 @@ static bool frame(void *context, double now, float width, float height, float sc
         dispatch_async(dispatch_get_main_queue(), ^{ events(); });
     } else {
         assert(width == 1050 && height == 700);
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ lil_window_wake(); });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            assert([activeView waitingForInput]);
+            NSWindow *window = activeView.window;
+            [activeView windowDidChangeOcclusionState:
+                [NSNotification notificationWithName:NSWindowDidChangeOcclusionStateNotification object:window]];
+            assert([activeView waitingForInput]);
+            [activeView windowDidResize:
+                [NSNotification notificationWithName:NSWindowDidResizeNotification object:window]];
+            assert([activeView waitingForInput]);
+            [activeView windowDidChangeBackingProperties:
+                [NSNotification notificationWithName:NSWindowDidChangeBackingPropertiesNotification object:window]];
+            assert([activeView waitingForInput]);
+            [activeView motionChanged:nil];
+            assert([activeView waitingForInput]);
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ lil_window_wake(); });
+        });
     }
     return false;
 }
