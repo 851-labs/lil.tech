@@ -1,0 +1,37 @@
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+#include <stdbool.h>
+
+// Keep in sync with controls.rs. All inputs are borrowed until return.
+// Segments of a single group must be contiguous and share the group ID.
+enum {
+    LilPush = 1, LilProminent, LilSymbol, LilSwitch, LilSegment, LilSearch,
+    LilFlexible, LilContextItem, LilGlass, LilImage
+};
+enum { LilEnabled = 1, LilSelected = 2, LilGray = 4, LilOrange = 8, LilAccent = 16 };
+typedef struct {
+    uint32_t kind, id, group, flags;
+    float x, y, w, h, size;
+    const char *label, *symbol, *value;
+} LilControlSpec;
+
+void lil_window_controls(const LilControlSpec *items, size_t count, uint32_t focused);
+
+#ifdef __OBJC__
+#import <AppKit/AppKit.h>
+
+@interface LilControls : NSObject
+- (instancetype)initWithHost:(NSView *)host;
+@property (nonatomic, copy) BOOL (^activate)(uint32_t identifier);
+@property (nonatomic, copy) void (^edit)(uint32_t identifier, uint32_t command, NSString *value);
+@property (nonatomic, copy) BOOL (^tab)(BOOL reverse);
+@property (nonatomic, readonly) NSArray<NSControl *> *children;
+@property (nonatomic, readonly) NSControl *focus;
+@property (nonatomic, readonly) BOOL composing;
+- (void)update:(const LilControlSpec *)items count:(size_t)count focused:(uint32_t)focused;
+- (NSMenu *)menuAtPoint:(NSPoint)point;
+- (BOOL)moveSegment:(NSInteger)step;
+- (void)close;
+@end
+#endif

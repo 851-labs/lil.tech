@@ -2,6 +2,7 @@
 #import "access.h"
 #import "appearance.h"
 #import "field.h"
+#import "controls.h"
 #import "editor.h"
 #import "watch.h"
 #import <AppKit/AppKit.h>
@@ -31,6 +32,7 @@ API_AVAILABLE(macos(14.0))
     CGFloat _lastScale;
     BOOL _smoke, _pending, _drewFrame, _reduceMotion;
     LilField *_field;
+    LilControls *_controls;
     LilEditor *_editor;
     uint32_t _editorID;
     uint64_t _revision;
@@ -112,7 +114,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 }
 
 - (BOOL)editorIsComposing {
-    return _editor.textView.hasMarkedText || [(NSTextView *)_field.currentEditor hasMarkedText];
+    return _controls.composing || _editor.textView.hasMarkedText || [(NSTextView *)_field.currentEditor hasMarkedText];
 }
 
 - (BOOL)labelEditor:(NSString *)label {
@@ -148,6 +150,12 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
         }];
         _editorID = identifier;
         _editor.managedFocus = _managedFocus;
+        if (!(self.window.styleMask & NSWindowStyleMaskFullSizeContentView)) {
+            _editor.appearance = nil;
+            _editor.backgroundColor = NSColor.textBackgroundColor;
+            _editor.textView.backgroundColor = _editor.backgroundColor;
+            _editor.textView.font = [NSFont preferredFontForTextStyle:NSFontTextStyleBody options:@{}];
+        }
         if (_managedFocus) _editor.onAccessibilityFocus = ^{
             if (!view.editorIsComposing)
                 [view send:LilActivateControl event:nil key:identifier field:0 text:nil];
@@ -160,20 +168,49 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     return YES;
 }
 
+- (void)controls:(const LilControlSpec *)items count:(size_t)count focused:(uint32_t)focused {
+    if (!_controls && count) {
+        _controls = [[LilControls alloc] initWithHost:self];
+        __weak LilView *view = self;
+        _controls.activate = ^BOOL(uint32_t identifier) {
+            if (view.editorIsComposing) return NO;
+            return ([view send:LilActivateControl event:nil key:identifier field:0 text:nil] & LilHandled) != 0;
+        };
+        _controls.edit = ^(uint32_t identifier, uint32_t command, NSString *value) {
+            [view send:LilEdit event:nil key:command field:identifier text:value];
+        };
+        _controls.tab = ^BOOL(BOOL reverse) {
+            LilEvent event = { .kind = LilKeyDown, .key = NSTabCharacter, .modifiers = reverse ? LilShift : 0 };
+            return ([view deliver:event] & LilHandled) != 0;
+        };
+    }
+    [_controls update:items count:count focused:focused];
+}
+
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+    return [_controls menuAtPoint:p] ?: [super menuForEvent:event];
+}
+
 - (NSArray *)accessibilityChildren {
     NSArray *items = super.accessibilityChildren;
+    if (_controls.children.count) items = [items arrayByAddingObjectsFromArray:_controls.children];
     if (_editor) items = [items arrayByAddingObject:_editor];
     return _field ? [items arrayByAddingObject:_field] : items;
 }
 
 - (id)accessibilityFocusedUIElement {
     if (_editor && self.window.firstResponder == _editor.textView) return _editor.textView;
+    if (_controls.focus) return _controls.focus;
     return _field.currentEditor ? _field : super.accessibilityFocusedUIElement;
 }
 
 - (id)accessibilityHitTest:(NSPoint)point {
     if (_field && NSPointInRect(point, _field.accessibilityFrame)) return _field;
     if (_editor && NSPointInRect(point, _editor.accessibilityFrame)) return _editor.textView;
+    for (NSControl *child in _controls.children.reverseObjectEnumerator)
+        if (NSPointInRect(point, child.accessibilityFrame))
+            return [child accessibilityHitTest:point] ?: child;
     return [super accessibilityHitTest:point];
 }
 
@@ -291,6 +328,13 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
                 key.length == 1 && [editing containsString:key]) return NO;
         }
     }
+    if (!(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagOption |
+                                 NSEventModifierFlagShift | NSEventModifierFlagControl)) &&
+        event.charactersIgnoringModifiers.length == 1) {
+        unichar key = [event.charactersIgnoringModifiers characterAtIndex:0];
+        if ((key == NSLeftArrowFunctionKey || key == NSRightArrowFunctionKey) &&
+            [_controls moveSegment:key == NSLeftArrowFunctionKey ? -1 : 1]) return YES;
+    }
     return ([self send:LilKeyDown event:event] & LilHandled) != 0;
 }
 
@@ -384,6 +428,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     [_watch invalidate];
     [_editor close];
     [_field close];
+    [_controls close];
     _field = nil;
     [self updateAccessibility:NULL count:0 activeTab:0 focusedPane:0];
     [_link invalidate];
@@ -461,6 +506,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     [_watch invalidate];
     [_editor close];
     [_field close];
+    [_controls close];
     [_link invalidate];
     [timeout invalidate];
     [center removeObserver:self];
@@ -517,6 +563,12 @@ int lil_window_run(void *context, void *device, LilWindowOptions options,
         LilView *view = [[LilView alloc] initWithFrame:rect];
         view.managedFocus = options.managed_focus;
         return [view run:window device:gpu smoke:options.smoke_ms context:context input:input frame:frame];
+    }
+}
+
+void lil_window_controls(const LilControlSpec *items, size_t count, uint32_t focused) {
+    if (@available(macOS 14.0, *)) {
+        if (NSThread.isMainThread) [activeView controls:items count:count focused:focused];
     }
 }
 

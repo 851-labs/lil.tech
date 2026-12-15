@@ -24,6 +24,7 @@ fn main() {
     for name in [
         "access",
         "appearance",
+        "controls",
         "editor",
         "field",
         "metal",
