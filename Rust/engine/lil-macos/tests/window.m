@@ -11,7 +11,7 @@ _Static_assert(LilActivateControl == 16 && LilActivateOption == 14 && sizeof(Lil
 - (BOOL)waitingForInput { return !_pending && _link.paused; }
 @end
 
-static int frames, resizes, wakeups;
+static int frames, resizes, wakeups, editorRequests;
 static LilEvent last;
 static NSString *query;
 
@@ -21,6 +21,11 @@ static uint32_t input(void *context, const LilEvent *event) {
     last = *event;
     if (event->kind == LilEdit)
         query = [[NSString alloc] initWithBytes:event->text length:event->text_len encoding:NSUTF8StringEncoding];
+    if (event->kind == LilActivateControl && event->key == 12) {
+        // The managed host applies focus synchronously from its input callback.
+        editorRequests++;
+        assert(lil_window_focus_editor(true));
+    }
     if (event->kind == LilResize) resizes++;
     if (event->kind == LilCommandsReady) {
         wakeups++;
@@ -128,6 +133,8 @@ static void searchWhileEditing(NSTextView *body) {
 
     [field setMarkedText:@"に" selectedRange:NSMakeRange(1, 0) replacementRange:NSMakeRange(0, 0)];
     assert(lil_window_editor_is_composing() && field.hasMarkedText);
+    [body setAccessibilityFocused:YES];
+    assert(window.firstResponder == field && last.kind != LilActivateControl);
     assert(![window makeFirstResponder:body] && !lil_window_focus_editor(true));
     assert(lil_window_editor(13, 90, 80, 380, 200, NULL, 0, 1));
     assert(!lil_window_editor(13, 90, 80, 380, 200, (const uint8_t *)"new", 3, 2));
@@ -158,6 +165,11 @@ static void multiline(void) {
     assert(lil_window_set_editor_label("Body") && lil_window_set_editor_label("本文 📝"));
     assert([body.accessibilityLabel isEqual:@"本文 📝"]);
     assert([body.accessibilityIdentifier isEqual:@"lil.editor.12"]);
+    assert(!editorRequests && lil_window_focus_editor(false));
+    [body setAccessibilityFocused:YES];
+    assert(editorRequests == 1 && activeView.window.firstResponder == body);
+    [body setAccessibilityFocused:YES];
+    assert(editorRequests == 1);
     [body insertText:@"!" replacementRange:NSMakeRange(body.string.length, 0)];
     assert(last.kind == LilEdit && last.key == LilFieldChanged && last.field_id == 12);
     assert(last.text_len == sizeof(initial) && [query isEqual:body.string]);
@@ -172,7 +184,7 @@ static void multiline(void) {
         modifierFlags:0 timestamp:0 windowNumber:activeView.window.windowNumber context:nil
         eventNumber:0 clickCount:1 pressure:0.5];
     [activeView editorPressed:down];
-    assert(last.kind == LilActivateControl && last.key == 12);
+    assert(last.kind == LilActivateControl && last.key == 12 && editorRequests == 2);
     assert(lil_window_focus_editor(true) && activeView.window.firstResponder == body);
     assert(![activeView handleKey:keyEvent(6, @"z", NSEventModifierFlagCommand)]);
     assert([activeView handleKey:keyEvent(45, @"n", NSEventModifierFlagCommand)]);
@@ -205,6 +217,8 @@ static void multiline(void) {
     assert(activeView.window.firstResponder == activeView && lil_window_focus_editor(true));
     NSTextView *next = (NSTextView *)activeView.window.firstResponder;
     assert(next != body && !next.undoManager.canUndo && next.string.length == 10);
+    [body setAccessibilityFocused:YES];
+    assert(activeView.window.firstResponder == next && editorRequests == 2);
     assert([next.accessibilityIdentifier isEqual:@"lil.editor.13"]);
     searchWhileEditing(next);
     assert(lil_window_editor(0, 0, 0, 0, 0, NULL, 0, 0));

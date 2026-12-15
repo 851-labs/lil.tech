@@ -134,6 +134,10 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
         }];
         _editorID = identifier;
         _editor.managedFocus = _managedFocus;
+        if (_managedFocus) _editor.onAccessibilityFocus = ^{
+            if (!view.editorIsComposing)
+                [view send:LilActivateControl event:nil key:identifier field:0 text:nil];
+        };
         _editor.textView.accessibilityIdentifier = [NSString stringWithFormat:@"lil.editor.%u", identifier];
         [self addSubview:_editor];
         if (!_managedFocus) [self.window makeFirstResponder:_editor.textView];

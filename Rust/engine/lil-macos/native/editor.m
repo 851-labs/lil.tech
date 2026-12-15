@@ -1,5 +1,22 @@
 #import "editor.h"
 
+@interface LilDocumentView : NSTextView
+@property (nonatomic, weak) LilEditor *editor;
+@end
+
+@implementation LilDocumentView
+- (void)setAccessibilityFocused:(BOOL)focused {
+    // Ask the host before the next edit. Applying its decision through
+    // makeFirstResponder: does not send another accessibility request.
+    LilEditor *editor = self.editor;
+    if (focused && editor.onAccessibilityFocus) {
+        if (self.window && self.window.firstResponder != self) editor.onAccessibilityFocus();
+        return;
+    }
+    [super setAccessibilityFocused:focused];
+}
+@end
+
 @implementation LilEditor {
     void (^_changed)(NSString *);
     NSUndoManager *_history;
@@ -16,7 +33,9 @@
     self.hasVerticalScroller = YES;
     self.autohidesScrollers = YES;
 
-    _textView = [[NSTextView alloc] initWithFrame:(NSRect){NSZeroPoint, self.contentSize}];
+    LilDocumentView *body = [[LilDocumentView alloc] initWithFrame:(NSRect){NSZeroPoint, self.contentSize}];
+    body.editor = self;
+    _textView = body;
     _textView.richText = NO;
     _textView.importsGraphics = NO;
     _textView.allowsUndo = YES;
@@ -118,6 +137,7 @@
 
 - (void)close {
     _changed = nil;
+    _onAccessibilityFocus = nil;
     _textView.delegate = nil;
     if (self.window.firstResponder == _textView) [self.window makeFirstResponder:self.superview];
     [_history removeAllActions];

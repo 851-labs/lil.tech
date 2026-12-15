@@ -74,8 +74,9 @@ pub enum Input {
     FocusPane(u32),
     /// Accessibility requested activation of this modal option ID.
     ActivateOption(u32),
-    /// Accessibility activated a control, or the user clicked the multiline
-    /// editor with [`WindowOptions::managed_focus`] enabled. Carries its ID.
+    /// Accessibility activated a control. With [`WindowOptions::managed_focus`],
+    /// a click or accessibility focus request on the multiline editor also
+    /// sends this event. Carries the control or editor ID.
     ActivateControl(u32),
     /// Vertical scrolling at the pointer position.
     Scroll {
@@ -350,8 +351,9 @@ impl<'a> WindowOptions<'a> {
     /// This is disabled by default.
     ///
     /// When enabled, a single-line field forwards Tab and Shift-Tab as
-    /// [`Input::Key`] and accepts model changes through [`set_field`]. Clicking
-    /// the multiline editor sends [`Input::ActivateControl`] with its ID.
+    /// [`Input::Key`] and accepts model changes through [`set_field`]. A click or
+    /// accessibility focus request on the multiline editor sends
+    /// [`Input::ActivateControl`] with its ID.
     /// Mounting it leaves focus alone until [`focus_editor`] is called.
     /// Both editors protect marked text during focus changes and keep
     /// standard selection, clipboard and undo shortcuts within AppKit.
