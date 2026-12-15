@@ -50,6 +50,8 @@ Cheng Lou’s [animation guide](https://github.com/chenglou/chenguini/blob/b4518
 
 ## Build order
 
+The [crate map](architecture.md) shows where each step fits. The first change would let the window and the headless tests use the same code for input and timing.
+
 1. **Run without a window.** Give the Rust engine a clock, input events and a way to read [the current frame](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-layout/src/workspace.rs#L574-L627). Point the tests at that code. Skip a redraw or add one. The same pane should still get the next key, and the closing pane should disappear at the same time.
 2. **Draw the split offscreen.** The [existing GPUI demo](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-app/src/offscreen.rs#L1-L19) uses an invisible window. We can compare its output with our renderer at 1× and 2×. Look for a gap at the divider, text outside a pane or a focus ring behind the wrong tab.
 3. **Try it in a real window.** Keep window creation, input, text and GPU calls in a small macOS layer. Call the OS directly from Rust to avoid third-party dependencies. Linux and Windows can supply their own implementations later. Measure input to display, idle wakeups and the first key after rest.
