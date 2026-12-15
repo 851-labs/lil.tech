@@ -1,56 +1,88 @@
-[Engine notes](README.md) / [Desktop prototype](engine-plan.md)
+[Engine notes](README.md) / [Build your first app](getting-started.md)
 
 # Apps and agents
 
-The [lil desktop](README.md#lil-desktop) manages tabs and panes. An app owns its data and decides what you can do with it. If a mail app already has an archive command, an agent can call it. If you want a new way to filter your inbox, the agent needs access to the code.
-
-We want to support both compiled apps and apps that ship with editable source. Today the [sample inbox](experiments/mail-filter.md) can reload one trusted Rust file. Distributing whole apps through a store is still a proposal.
-
-**On this page**
+In [Notes](../Rust/apps/lil-notes/src/lib.rs), you can click **New note**, press ⌘N or ask an agent to call `new-note`. All three send `Cmd::New` to the same model. The app decides which operations an agent can discover. A password field, for example, shouldn’t automatically become a tool just because it’s on screen.
 
 - [One operation, several interfaces](#one-operation-several-interfaces)
+- [Choose a session](#choose-a-session)
+- [Working at the same time](#working-at-the-same-time)
 - [Checking the result](#checking-the-result)
 - [Editing an installed app](#editing-an-installed-app)
-- [Working at the same time](#working-at-the-same-time)
 - [What Diri does in Odin](#what-diri-does-in-odin)
 
 ## One operation, several interfaces
 
-**The app defines each operation once.** When you click Save Filter, the button calls the same function that an agent or a headless test would call. The app declares the operation’s name, inputs, result and required permission. The host uses that description to generate a CLI command and a [Model Context Protocol (MCP) tool](https://modelcontextprotocol.io/specification/2025-11-25/server/tools).
+[`App::ACTIONS`](../Rust/engine/lil-ui/src/app.rs) lists the public names, descriptions and typed actions. [`lil-actions`](../Rust/engine/lil-actions/src/lib.rs) uses the list to answer CLI discovery and generate [MCP tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools). Two entries from Notes illustrate both supported argument shapes.
 
-For example, a mail client might expose three operations.
+```rust
+Action::new("new-note", "Create an empty note", Cmd::New),
+Action::text("replace-note", "Replace the selected note with ID REVISION content", Cmd::Replace),
+```
 
-| Operation | What it does |
+The default `invoke` calls `update` and returns the app’s `status`. For a text argument or a separate read result, override `invoke`. Notes uses this to check the revision before accepting a replacement. A control’s ID is local to the view. The action name stays the same if the control moves, changes its label or disappears from the current view.
+
+## Choose a session
+
+Run `cargo build --offline --locked -p lil-notes` from `Rust/`. Each launch creates a new notebook in memory.
+
+| Run `target/debug/lil-notes` with | What happens |
 | --- | --- |
-| `preview_filter` | Returns the matching message IDs without changing the inbox. |
-| `save_filter` | Checks the filter’s version and write permission, then returns the new version. |
-| `send_message` | Requires a separate grant. A preview gets no access to this action. |
+| `--headless` | Read one command per line. `list` shows the catalog. `status` shows the public summary. |
+| `--mcp` | Serve the same operations as tools over standard input and output. Use `tools/list` for discovery. |
+| `--live-cli` or `--live-mcp` | Open a Mac window and let the parent process control that same window through its pipes. |
+| `--inspect` | Print a snapshot of the controls, their bounds, focus and frame counters. |
+| No flags | Open the Mac window with no standard-input command loop. |
 
-Today the [sample inbox](commands.md#control-the-sample-inbox) exposes three operations. A click, `mail select 4` and the `mail_select` tool all open the same message. An agent can inspect state on demand. Subscribing to changes is still a design question. [Diri](https://github.com/cristicretu/diri/blob/d809808c9e739feead6ab33c74276dc0125dd1a3/diri-odin/src/mcp_diri.odin#L11-L29) has examples of tools for reading a session and splitting a pane.
+The [live connection](../Rust/engine/lil-ui/src/window/live.rs) reads requests on a worker thread. It sends one call to the UI thread, wakes the window and waits for the reply. Closing the input pipe leaves the window open. To work on the same state as a person, start the app in a live mode and keep that process running. Launching a second process creates a different notebook.
 
-## Checking the result
+A CLI line has a [4 KiB limit](../Rust/engine/lil-actions/src/headless.rs). A single space separates an action from its text. Further spaces are part of the value. For multiline text, pass a JSON string in the MCP `text` argument. Each [MCP request](../Rust/engine/lil-actions/src/mcp.rs) fits on one line of up to 64 KiB. After initialization, a client can send this request to a fresh notebook.
 
-Split a pane downward from a shortcut, a menu, the CLI and MCP. Compare the resulting rectangles in a headless test. In Diri’s source the [MCP tool](https://github.com/cristicretu/diri/blob/d809808c9e739feead6ab33c74276dc0125dd1a3/diri-odin/src/mcp_diri.odin#L1002-L1006) accepts `bottom`. The [code receiving the request](https://github.com/cristicretu/diri/blob/d809808c9e739feead6ab33c74276dc0125dd1a3/diri-odin/src/main.odin#L1941-L1962) treats every direction except left as right. The [keyboard path](https://github.com/cristicretu/diri/blob/d809808c9e739feead6ab33c74276dc0125dd1a3/diri-odin/src/main.odin#L5391-L5397) handles down separately. This comparison comes from reading the source.
+```json
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"replace-note","arguments":{"text":"1 0 First line\nSecond line"}}}
+```
 
-The [selection tests](../Rust/multiplexer/lil-session/tests/selection.rs) compare a tab click with a call to [`session.select_tab(at, id)`](architecture.md#selecting-a-tab). Reordering the tab preserves its ID. Closing it makes the next call return `TabGone` while the tab is still visible. The [live test](../Rust/multiplexer/lil-app/tests/live.py) uses the [CLI and MCP](commands.md) to check the same behavior in a window. The socket chooses the workspace. A client that can open it has access to every workspace command.
-
-## Editing an installed app
-
-Suppose you’re halfway through a reply and ask your agent to add a filter for unread work mail. The draft, cursor and scroll position should survive the edit. You should see which messages the new rule would include before you save it.
-
-**The store ships the app’s source.** Keep the version you installed and a separate record of your edits. For a new rule, the agent can change the filter definition and preview it immediately. If the editor needs a new kind of filter, rebuild just that part while the old version runs. Try it on fake messages before switching. On a store update, show any conflicts and keep the working version available for undo.
-
-The [mail filter experiment](experiments/mail-filter.md) builds an edited Rust file while you type. The host keeps the selection and draft. A compile error leaves the previous filter in place.
-
-The host owns the window, focus and scroll position. Mail owns your drafts and undo history. Keep credentials in a separate service. An edited app should get only the access you’ve approved for that version. Before running third-party code, restrict the build and the running app with [OS permissions](https://developer.apple.com/documentation/security/app-sandbox). Starting a separate process alone gives us no such guarantee.
+**Only give these pipes to a trusted client.** The current host has no per-tool permissions. Anyone controlling the process can invoke every registered action, including `read-note`. The [desktop prototype](commands.md#control-the-sample-inbox) has its own socket protocol.
 
 ## Working at the same time
 
-What if you’re still typing? [Dagda](https://github.com/dagda-framework/dagda/blob/cff31d5c362d35a89eb83bff74ec2bdbb3be0ea8/docs/dev-loop.md#L35-L72) restores focus, caret and scroll by ID on a rebuild. In its [text editing example](https://github.com/dagda-framework/dagda/blob/cff31d5c362d35a89eb83bff74ec2bdbb3be0ea8/examples/composition-conflict/main.odin#L224-L246), an agent can edit a second document while the first has unfinished input. The app asks the agent to retry if it tries to overwrite the text you’re composing.
+Suppose two edits start from note 1 at revision 0. Try them in the same process.
 
-Try updating a filter as someone types a reply. Check the draft, caret, selected message, scroll position and undo history after the update. If both people and agents edit the same filter, check the version they started with before saving.
+```sh
+printf 'status\nreplace-note 1 0 Hello\nreplace-note 1 0 Later\nread-note\n' |
+  target/debug/lil-notes --headless
+```
+
+```json
+{"ok":true,"status":"notes=4 selected=1 revision=0"}
+{"ok":true,"status":"notes=4 selected=1 revision=1"}
+{"ok":false,"error":"rejected","message":"The note or revision changed. Read the selected note again."}
+{"ok":true,"status":"1 1 Hello"}
+```
+
+The first write advanced the revision. The second used an old revision, so [Notes](../Rust/apps/lil-notes/src/model.rs) kept “Hello”. Read the current document again and reconcile any changes before retrying. Selecting another note also invalidates a write to the previous selection.
+
+In live mode, `status` is available while an input method has uncommitted text. The bridge rejects app actions until composition ends. A successful external replacement is undoable in the mounted editor. AppKit keeps the selection and undo history while the same document stays mounted. Switching documents replaces the editor contents.
+
+## Checking the result
+
+[The integration tests](../Rust/tests/actions.py) compare discovery, argument validation and results for every advertised action. They also check that `status` omits the body of a note and that a failed write preserves it. [The window tests](../Rust/tests/native_apps.py) send the same requests to a hidden Mac window. Run `python3 -E check-engine.py --native`.
+
+Inspection includes labels. Files exposes names for the rows you can see. Notes uses a generic “Note 1” label and keeps its preview in the drawing. A rendered frame can include everything the user sees.
+
+## Editing an installed app
+
+Calling an existing operation and changing the source are separate tasks. The [Mail experiment](experiments/mail-filter.md) already rebuilds one trusted Rust file while you type. If the new filter fails to compile, the old one continues running. Mail keeps the draft, cursor and selection.
+
+The proposed store would ship source alongside a versioned app. User edits would need to survive updates, with a way to inspect conflicts and return to a working version. Before running third-party code we need to isolate builds and limit access to files, credentials and other services. The examples here run as ordinary programs on your account.
+
+[Dagda](https://github.com/dagda-framework/dagda/blob/cff31d5c362d35a89eb83bff74ec2bdbb3be0ea8/docs/dev-loop.md#L35-L72) restores focus, caret and scroll by ID on a rebuild. In its [text editing example](https://github.com/dagda-framework/dagda/blob/cff31d5c362d35a89eb83bff74ec2bdbb3be0ea8/examples/composition-conflict/main.odin#L224-L246), an agent can edit a second document while the first has unfinished input. The app asks the agent to retry if it tries to overwrite the text you’re composing.
 
 ## What Diri does in Odin
+
+[Diri](https://github.com/cristicretu/diri/blob/d809808c9e739feead6ab33c74276dc0125dd1a3/diri-odin/src/mcp_diri.odin#L11-L29) has examples of tools for reading a session and splitting a pane.
+
+One reason to compare results across interfaces is that two handlers can interpret the same request differently. In Diri’s source the [MCP tool](https://github.com/cristicretu/diri/blob/d809808c9e739feead6ab33c74276dc0125dd1a3/diri-odin/src/mcp_diri.odin#L1002-L1006) accepts `bottom`. The [code receiving the request](https://github.com/cristicretu/diri/blob/d809808c9e739feead6ab33c74276dc0125dd1a3/diri-odin/src/main.odin#L1941-L1962) treats every direction except left as right. The [keyboard path](https://github.com/cristicretu/diri/blob/d809808c9e739feead6ab33c74276dc0125dd1a3/diri-odin/src/main.odin#L5391-L5397) handles down separately. This comparison comes from reading the source.
 
 Diri’s [first version used Rust and GPUI](https://github.com/cristicretu/diri/blob/d809808c9e739feead6ab33c74276dc0125dd1a3/diri-odin/docs/bench.md#L3-L19). Its Odin version has a [single frame callback](https://github.com/cristicretu/diri/blob/d809808c9e739feead6ab33c74276dc0125dd1a3/diri-odin/src/main.odin#L4113-L4127). The platform passes it input events and a buffer for drawing commands. The callback releases temporary memory on return and [reports whether it needs another frame](https://github.com/cristicretu/diri/blob/d809808c9e739feead6ab33c74276dc0125dd1a3/diri-odin/src/platform.h#L243-L257).
 
