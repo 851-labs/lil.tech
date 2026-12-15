@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 lil-geometry = { path = "crates/lil-geometry" }
 lil-layout = { path = "crates/lil-layout" }
+lil-macos = { path = "crates/lil-macos" }
 lil-motion = { path = "crates/lil-motion" }
 lil-scene = { path = "crates/lil-scene" }
 lil-session = { path = "crates/lil-session" }

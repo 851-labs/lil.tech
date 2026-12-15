@@ -2656,7 +2656,9 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "lil-layout",
+ "lil-macos",
  "lil-motion",
+ "lil-scene",
  "lil-session",
 ]
 

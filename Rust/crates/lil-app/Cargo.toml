@@ -1,5 +1,6 @@
 [package]
 name = "lil-app"
+default-run = "lil"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,15 +12,26 @@ workspace = true
 [[bin]]
 name = "lil"
 path = "src/main.rs"
+required-features = ["prototype"]
+
+[[bin]]
+name = "lil-native"
+path = "src/native/main.rs"
 
 [features]
+default = ["prototype"]
+prototype = ["dep:gpui", "dep:gpui_platform"]
 # Adds `lil --render`, which plays the demo without a screen: see src/offscreen.rs. It turns on
 # GPUI's test support, which is what can render a window to an image.
-offscreen = ["gpui/test-support", "gpui_platform/test-support"]
+offscreen = ["prototype", "gpui/test-support", "gpui_platform/test-support"]
 
 [dependencies]
-gpui.workspace = true
-gpui_platform.workspace = true
+gpui = { workspace = true, optional = true }
+gpui_platform = { workspace = true, optional = true }
 lil-layout.workspace = true
 lil-motion.workspace = true
+lil-scene.workspace = true
 lil-session.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+lil-macos.workspace = true

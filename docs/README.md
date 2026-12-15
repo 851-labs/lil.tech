@@ -16,6 +16,7 @@ The prototype still uses [GPUI](research/gpui.md) to open a window, receive even
 | [Apps and agents](apps.md) | How a button, the CLI and an MCP tool can share an operation, and how to edit an app while it runs. |
 | [Research](research/README.md) | 16 projects, with source links, trade-offs and examples. |
 | [Pane and tab behavior](experiments/behavior.md) | Run the headless tests for interrupted motion, focus, keyboard input and dragging. |
+| [Native rendering](experiments/native-rendering.md) | Draw the same scenes directly with Metal at 1× and 2×. |
 | [Swapping the spring solver](experiments/spring-solvers.md) | A second solver passed every spring test. Why did a pane disappear during a tab drag? |
 | [Editing a mail filter](experiments/mail-filter.md) | A small Rust experiment that keeps the previous filter running if an edit breaks the build. |
 
