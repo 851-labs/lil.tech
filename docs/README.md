@@ -23,6 +23,7 @@ The last reply should show `15`. The keypad, keyboard shortcuts, CLI and MCP all
 | --- | --- |
 | [Build your first app](getting-started.md) | Start with a counter in a fresh project, add your own drawing and run all five apps. |
 | [Roadmap](roadmap.md) | What each app tests and what’s still missing. |
+| [Native macOS apps](macos.md) | How the five apps share Rust actions with AppKit controls and what the Mac backend still needs. |
 | [Crates and modules](architecture.md) | How input reaches the screen, where animation runs and how to supply a platform backend. |
 | [Apps and agents](apps.md) | Discover actions, work with a running window and reject stale writes in Notes. |
 | [Testing the engine](experiments/standalone.md) | Compare command results, native renders, text layout and replay at different frame rates. |

@@ -6,6 +6,10 @@ The first milestone is complete. We used [eight libraries](architecture.md) to b
 
 [Build a counter](getting-started.md) to try the API. The [test guide](experiments/standalone.md) covers native windows, command results, text layout and the platforms we checked. **Work on the multiplexer is paused.**
 
+## Native macOS apps
+
+The [macOS plan](macos.md) covers native controls, materials and the five app layouts, then lists the remaining platform work and how to test it.
+
 ## How we tested the API
 
 All five apps live in [Rust/apps](../Rust/apps/). Each depends directly on `lil-ui`. The [isolation test](../Rust/tests/standalone.py) rejects dependencies outside the engine, including optional ones. It also builds the counter in a temporary directory without the apps or desktop source.
