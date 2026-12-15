@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::ptr::NonNull;
+use std::ptr::{NonNull, null};
 use std::time::Duration;
 
 use crate::Renderer;
@@ -126,10 +126,13 @@ pub struct TextField<'a> {
     pub placeholder: &'a str,
 }
 
+fn valid_text_rect(rect: Rect) -> bool {
+    rect.w > 0. && rect.h > 0. && rect.components().into_iter().all(f32::is_finite)
+}
+
 impl TextField<'_> {
     fn validate(&self) -> Option<(CString, CString)> {
-        let Rect { x, y, w, h } = self.bounds;
-        if ![x, y, w, h].into_iter().all(f32::is_finite) || w <= 0. || h <= 0. {
+        if !valid_text_rect(self.bounds) {
             return None;
         }
         Some((
@@ -147,20 +150,45 @@ impl TextField<'_> {
 /// Reusing the ID normally updates only the bounds. With
 /// [`WindowOptions::managed_focus`], pass the current model value in
 /// [`TextField::initial`] on each update. Model changes produce no [`Input::Edit`].
-/// While [`editor_is_composing`] is true, managed mode ignores attempts to
-/// switch or dismiss the field. Retry after composition ends.
+/// While [`editor_is_composing`] is true, managed mode keeps the current
+/// editing session alive. Passing `None` hides the field. Retry the switch
+/// or dismissal after composition ends.
 pub fn set_field(field: Option<TextField<'_>>) {
     let Some(field) = field else {
-        // SAFETY: Closing the editor ignores both strings.
-        unsafe { lil_window_field(0, 0., 0., 0., 0., std::ptr::null(), std::ptr::null()) }
+        // SAFETY: Closing the editor ignores both strings and the clip.
+        unsafe { lil_window_field(0, 0., 0., 0., 0., null(), null(), null()) }
         return;
     };
+    let bounds = field.bounds;
+    set_field_clipped(field, bounds);
+}
+
+/// Like [`set_field`], with a visible area in window points. The field
+/// keeps its original bounds and selection while the clip changes.
+/// A nonfinite clip or one with nonpositive size leaves the field unchanged.
+pub fn set_field_clipped(field: TextField<'_>, clip: Rect) {
+    if !valid_text_rect(clip) {
+        return;
+    }
     let Some((value, hint)) = field.validate() else {
         return;
     };
     let Rect { x, y, w, h } = field.bounds;
-    // SAFETY: Both NUL-terminated strings are valid until AppKit copies them.
-    unsafe { lil_window_field(field.id.get(), x, y, w, h, value.as_ptr(), hint.as_ptr()) }
+    let clip = clip.components();
+    // SAFETY: Both NUL-terminated strings and the four clip coordinates
+    // remain valid until AppKit copies them during this call.
+    unsafe {
+        lil_window_field(
+            field.id.get(),
+            x,
+            y,
+            w,
+            h,
+            value.as_ptr(),
+            hint.as_ptr(),
+            clip.as_ptr(),
+        )
+    }
 }
 
 /// Match the focused single-line field's text and placeholder to the canvas.
@@ -181,7 +209,7 @@ pub fn set_field_style(id: std::num::NonZeroU32, color: Color, size: f32, bold: 
 pub struct TextEditor<'a> {
     /// Stable document ID. Switching IDs starts a fresh undo history.
     pub id: std::num::NonZeroU32,
-    /// Visible editor bounds in window points, including the scroll area.
+    /// Full editor bounds in window points, including the scroll area.
     pub bounds: Rect,
     /// Full UTF-8 content to load when the ID or revision changes.
     pub text: &'a str,
@@ -199,18 +227,29 @@ pub struct TextEditor<'a> {
 ///
 /// Returns `false` off the main thread, without a window, for nonfinite bounds
 /// or nonpositive dimensions, or if AppKit rejects the edit. Document changes
-/// also return `false` while [`editor_is_composing`] is true. A resize for the
-/// current ID can still take effect when a text replacement fails.
+/// also return `false` while [`editor_is_composing`] is true. Passing `None`
+/// then hides the document until you retry or show the same ID. A resize
+/// for the current ID can still take effect when a text replacement fails.
 pub fn set_editor(editor: Option<TextEditor<'_>>) -> bool {
     let Some(editor) = editor else {
-        // SAFETY: ID zero closes the editor without reading any bytes.
-        return unsafe { lil_window_editor(0, 0., 0., 0., 0., std::ptr::null(), 0, 0) };
+        // SAFETY: ID zero closes the editor without reading any bytes or clip.
+        return unsafe { lil_window_editor(0, 0., 0., 0., 0., null(), 0, 0, null()) };
     };
-    let Rect { x, y, w, h } = editor.bounds;
-    if ![x, y, w, h].into_iter().all(f32::is_finite) || w <= 0. || h <= 0. {
+    let bounds = editor.bounds;
+    set_editor_clipped(editor, bounds)
+}
+
+/// Like [`set_editor`], with a visible area in window points. Changing
+/// the clip leaves the document width, line breaks and scroll position alone.
+/// A nonfinite clip or one with nonpositive size returns `false`.
+pub fn set_editor_clipped(editor: TextEditor<'_>, clip: Rect) -> bool {
+    if !valid_text_rect(editor.bounds) || !valid_text_rect(clip) {
         return false;
     }
-    // SAFETY: AppKit only reads the borrowed UTF-8 bytes during this call.
+    let Rect { x, y, w, h } = editor.bounds;
+    let clip = clip.components();
+    // SAFETY: AppKit only reads the borrowed UTF-8 bytes and four clip
+    // coordinates during this call.
     unsafe {
         lil_window_editor(
             editor.id.get(),
@@ -221,6 +260,7 @@ pub fn set_editor(editor: Option<TextEditor<'_>>) -> bool {
             editor.text.as_ptr(),
             editor.text.len(),
             editor.revision,
+            clip.as_ptr(),
         )
     }
 }
@@ -520,7 +560,7 @@ pub fn watch(path: &Path) -> bool {
 /// off the main thread or when no watch is active.
 pub fn unwatch() {
     // SAFETY: A null path cancels the main thread's active watch.
-    unsafe { lil_window_watch(std::ptr::null()) };
+    unsafe { lil_window_watch(null()) };
 }
 
 struct State<'a> {
@@ -690,6 +730,7 @@ unsafe extern "C" {
         h: f32,
         value: *const c_char,
         hint: *const c_char,
+        clip: *const f32,
     );
     fn lil_window_set_field_style(id: u32, r: f32, g: f32, b: f32, a: f32, size: f32, bold: bool);
     fn lil_window_editor(
@@ -701,6 +742,7 @@ unsafe extern "C" {
         text: *const u8,
         length: usize,
         revision: u64,
+        clip: *const f32,
     ) -> bool;
     fn lil_window_set_editor_label(label: *const c_char) -> bool;
     fn lil_window_editor_is_composing() -> bool;

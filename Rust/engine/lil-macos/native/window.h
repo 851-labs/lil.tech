@@ -63,15 +63,17 @@ bool lil_window_watch(const char *path);
 
 // A new ID mounts the field. The same ID updates geometry and, when
 // managed_focus is enabled, synchronizes the model value. Zero closes it.
+// Both text views accept an optional clip of four floats (x, y, w, h)
+// in window points. NULL shows the entire frame.
 void lil_window_field(uint32_t identifier, float x, float y, float width, float height,
-                      const char *value, const char *placeholder);
+                      const char *value, const char *placeholder, const float *clip);
 void lil_window_set_field_style(uint32_t identifier, float r, float g, float b, float a,
                                 float size, bool bold);
 
-// One multiline editor. Reusing id and revision only updates its frame.
+// One multiline editor. Reusing id and revision only updates its frame and clip.
 // UTF-8 is borrowed during this call. A zero identifier closes the editor.
 bool lil_window_editor(uint32_t identifier, float x, float y, float width, float height,
-                       const uint8_t *text, size_t length, uint64_t revision);
+                       const uint8_t *text, size_t length, uint64_t revision, const float *clip);
 bool lil_window_set_editor_label(const char *label);
 // Both the field editor and the multiline text view can hold marked text.
 bool lil_window_editor_is_composing(void);

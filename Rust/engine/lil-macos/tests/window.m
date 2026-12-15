@@ -180,7 +180,7 @@ static void editMenu(void) {
     NSMenu *bar = applicationMenu(window, activeView.systemEditor);
     NSMenu *edit = [bar itemWithTitle:@"Edit"].submenu;
     assert(edit.autoenablesItems && !app.active && !app.keyWindow);
-    assert(lil_window_editor(40, 50, 80, 300, 180, (const uint8_t *)"One", 3, 0));
+    assert(lil_window_editor(40, 50, 80, 300, 180, (const uint8_t *)"One", 3, 0, NULL));
     assert(lil_window_focus_editor(true));
     menuActions(edit, 40);
     assert(lil_window_focus_editor(false));
@@ -189,11 +189,20 @@ static void editMenu(void) {
     lil_window_controls(&search, 1, 41);
     menuActions(edit, 41);
     lil_window_controls(NULL, 0, 0);
-    assert(lil_window_editor(0, 0, 0, 0, 0, NULL, 0, 0));
+    assert(lil_window_editor(0, 0, 0, 0, 0, NULL, 0, 0, NULL));
     [edit update];
     assert(!editItem(edit, @selector(copy:), @"c").enabled);
     assert(!app.active && !app.keyWindow);
     app.menuWindow = nil;
+}
+
+static NSPoint screenPoint(CGFloat x, CGFloat y) {
+    NSPoint p = [activeView convertPoint:NSMakePoint(x, y) toView:nil];
+    return [activeView.window convertPointToScreen:p];
+}
+
+static NSRect visibleFrame(NSView *view) {
+    return [view convertRect:NSIntersectionRect(view.bounds, view.visibleRect) toView:activeView];
 }
 
 static void navigation(NSTextView *field) {
@@ -219,7 +228,14 @@ static void navigation(NSTextView *field) {
     assert(![owner control:owner textView:field doCommandBySelector:@selector(insertTab:)]);
     assert(![owner control:owner textView:field doCommandBySelector:@selector(insertBacktab:)]);
     assert(last.key == 'n' && field.hasMarkedText);
-    lil_window_field(1, 50, 40, 240, 22, "", "Search");
+    const float clip[] = {60, 51, 200, 11};
+    lil_window_field(1, 50, 40, 240, 22, "", "Search", clip);
+    assert(NSEqualRects(owner.frame, NSMakeRect(50, 40, 240, 22)));
+    assert(NSEqualRects(visibleFrame(owner), NSMakeRect(60, 51, 200, 11)));
+    assert(!NSIsEmptyRect(visibleFrame(field)) && NSContainsRect(visibleFrame(owner), visibleFrame(field)));
+    assert([activeView accessibilityHitTest:screenPoint(90, 45)] != owner);
+    assert([activeView accessibilityHitTest:screenPoint(90, 56)] == owner);
+    assert(field == activeView.window.firstResponder);
     assert(last.key == 'n' && field.hasMarkedText && [field.string isEqual:@"にsplit"]);
     [field insertText:@"" replacementRange:field.markedRange];
     assert(!field.hasMarkedText && !lil_window_editor_is_composing());
@@ -232,7 +248,7 @@ static void searchWhileEditing(NSTextView *body) {
     [body insertText:@"!" replacementRange:NSMakeRange(body.string.length, 0)];
     body.selectedRange = NSMakeRange(4, 2);
     assert(lil_window_focus_editor(false));
-    lil_window_field(22, 40, 36, 260, 22, "find", "Search");
+    lil_window_field(22, 40, 36, 260, 22, "find", "Search", NULL);
     NSTextView *field = (NSTextView *)window.firstResponder;
     assert(field != body && [field.string isEqual:@"find"]);
     assert(body.undoManager != field.undoManager && body.undoManager.canUndo);
@@ -247,19 +263,25 @@ static void searchWhileEditing(NSTextView *body) {
     [body setAccessibilitySelectedText:@"Keep composing"];
     assert(window.firstResponder == field && last.kind != LilActivateControl && [body.string isEqual:before]);
     assert(![window makeFirstResponder:body] && !lil_window_focus_editor(true));
-    assert(lil_window_editor(13, 90, 80, 380, 200, NULL, 0, 1));
-    assert(!lil_window_editor(13, 90, 80, 380, 200, (const uint8_t *)"new", 3, 2));
-    lil_window_field(0, 0, 0, 0, 0, NULL, NULL);
-    lil_window_field(23, 40, 36, 260, 22, "other", "Other field");
+    assert(lil_window_editor(13, 90, 80, 380, 200, NULL, 0, 1, NULL));
+    assert(!lil_window_editor(13, 90, 80, 380, 200, (const uint8_t *)"new", 3, 2, NULL));
+    lil_window_field(0, 0, 0, 0, 0, NULL, NULL, NULL);
+    LilField *owner = (LilField *)field.delegate;
+    assert(NSIsEmptyRect(visibleFrame(owner)) && NSIsEmptyRect(visibleFrame(field)));
+    assert([activeView accessibilityHitTest:screenPoint(50, 42)] != owner);
+    lil_window_field(23, 40, 36, 260, 22, "other", "Other field", NULL);
     assert(field.hasMarkedText && window.firstResponder == field && [field.string isEqual:@"にfind"]);
+    lil_window_field(22, 40, 36, 260, 22, "find", "Search", NULL);
+    assert(NSEqualRects(visibleFrame(owner), owner.frame));
+    assert(field.hasMarkedText && window.firstResponder == field);
     assert(body.undoManager.canUndo && NSEqualRanges(body.selectedRange, NSMakeRange(4, 2)));
 
     [field insertText:@"二" replacementRange:field.markedRange];
     assert(!lil_window_editor_is_composing() && last.field_id == 22 && [query isEqual:@"二find"]);
-    assert(lil_window_editor(13, 90, 80, 380, 200, (const uint8_t *)"new", 3, 2));
+    assert(lil_window_editor(13, 90, 80, 380, 200, (const uint8_t *)"new", 3, 2, NULL));
     assert([body.string isEqual:@"new"] && window.firstResponder == field);
     assert(last.field_id == 22 && [query isEqual:@"二find"]);
-    lil_window_field(0, 0, 0, 0, 0, NULL, NULL);
+    lil_window_field(0, 0, 0, 0, 0, NULL, NULL, NULL);
     assert(lil_window_focus_editor(true) && window.firstResponder == body);
 }
 
@@ -267,7 +289,7 @@ static void multiline(void) {
     const uint8_t initial[] = "one\n🌊\0two";
     const uint8_t model[] = "updated";
     assert(!lil_window_focus_editor(true) && !lil_window_set_editor_label("Body"));
-    assert(lil_window_editor(12, 90, 80, 300, 180, initial, sizeof(initial) - 1, 1));
+    assert(lil_window_editor(12, 90, 80, 300, 180, initial, sizeof(initial) - 1, 1, NULL));
     assert(activeView.window.firstResponder == activeView);
     assert(lil_window_focus_editor(true));
     NSTextView *body = (NSTextView *)activeView.window.firstResponder;
@@ -287,13 +309,31 @@ static void multiline(void) {
 
     body.selectedRange = NSMakeRange(4, 2);
     assert(lil_window_focus_editor(false) && activeView.window.firstResponder == activeView);
-    assert(lil_window_editor(12, 90, 80, 420, 200, model, sizeof(model) - 1, 1));
+    assert(lil_window_editor(12, 90, 80, 420, 200, model, sizeof(model) - 1, 1, NULL));
     assert(activeView.window.firstResponder == activeView && [body.string isEqual:query]);
     assert(NSEqualRanges(body.selectedRange, NSMakeRange(4, 2)) && body.undoManager.canUndo);
     NSPoint here = [body convertPoint:NSMakePoint(24, 24) toView:nil];
     NSEvent *down = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:here
         modifierFlags:0 timestamp:0 windowNumber:activeView.window.windowNumber context:nil
         eventNumber:0 clickCount:1 pressure:0.5];
+    // Keep the original line breaks, scroll offset and selection when the
+    // document scrolls behind a header. Ignore clicks under the header.
+    NSScrollView *editor = body.enclosingScrollView;
+    NSSize container = body.textContainer.containerSize;
+    NSPoint offset = editor.contentView.bounds.origin;
+    const float clip[] = {120, 140, 300, 100};
+    assert(lil_window_editor(12, 90, 80, 420, 200, NULL, 0, 1, clip));
+    assert(NSEqualRects(editor.frame, NSMakeRect(90, 80, 420, 200)));
+    assert(NSEqualRects(visibleFrame(editor), NSMakeRect(120, 140, 300, 100)));
+    assert(NSEqualSizes(container, body.textContainer.containerSize));
+    assert(NSEqualPoints(offset, editor.contentView.bounds.origin));
+    assert(NSEqualRanges(body.selectedRange, NSMakeRange(4, 2)) && body.undoManager.canUndo);
+    assert([activeView accessibilityHitTest:screenPoint(130, 90)] != body);
+    assert([activeView accessibilityHitTest:screenPoint(130, 145)] == body);
+    [activeView editorPressed:down];
+    assert(editorRequests == 1);
+    assert(lil_window_editor(12, 90, 80, 420, 200, NULL, 0, 1, NULL));
+    assert(NSEqualRects(visibleFrame(editor), editor.frame));
     [activeView editorPressed:down];
     assert(last.kind == LilActivateControl && last.key == 12 && editorRequests == 2);
     assert(lil_window_focus_editor(true) && activeView.window.firstResponder == body);
@@ -311,20 +351,23 @@ static void multiline(void) {
     assert(lil_window_editor_is_composing());
     assert(!lil_window_focus_editor(false) && activeView.window.firstResponder == body);
     assert(![activeView.window makeFirstResponder:activeView]);
-    lil_window_field(22, 40, 36, 260, 22, "find", "Search");
+    lil_window_field(22, 40, 36, 260, 22, "find", "Search", NULL);
     assert(body.hasMarkedText && activeView.window.firstResponder == body);
     assert(lil_window_set_editor_label("Body") && [body.accessibilityLabel isEqual:@"Body"]);
-    assert(!lil_window_editor(12, 90, 80, 420, 200, model, sizeof(model) - 1, 2));
-    assert(!lil_window_editor(13, 90, 80, 420, 200, model, sizeof(model) - 1, 1));
-    assert(!lil_window_editor(0, 0, 0, 0, 0, NULL, 0, 0));
-    assert(body.hasMarkedText);
+    assert(!lil_window_editor(12, 90, 80, 420, 200, model, sizeof(model) - 1, 2, NULL));
+    assert(!lil_window_editor(13, 90, 80, 420, 200, model, sizeof(model) - 1, 1, NULL));
+    assert(!lil_window_editor(0, 0, 0, 0, 0, NULL, 0, 0, NULL));
+    assert(NSIsEmptyRect(visibleFrame(editor)) && body.hasMarkedText);
+    assert(lil_window_editor(12, 90, 80, 420, 200, NULL, 0, 1, clip));
+    assert(NSEqualRects(visibleFrame(editor), NSMakeRect(120, 140, 300, 100)));
+    assert(body.hasMarkedText && activeView.window.firstResponder == body);
     [body insertText:@"字" replacementRange:body.markedRange];
     assert(!lil_window_editor_is_composing() && [body.string isEqual:query]);
 
     NSString *committed = query;
-    assert(lil_window_editor(12, 90, 80, 420, 200, model, sizeof(model) - 1, 2));
+    assert(lil_window_editor(12, 90, 80, 420, 200, model, sizeof(model) - 1, 2, NULL));
     assert([body.string isEqual:@"updated"] && query == committed && body.undoManager.canUndo);
-    assert(lil_window_editor(13, 90, 80, 420, 200, initial, sizeof(initial) - 1, 1));
+    assert(lil_window_editor(13, 90, 80, 420, 200, initial, sizeof(initial) - 1, 1, NULL));
     assert(activeView.window.firstResponder == activeView && lil_window_focus_editor(true));
     NSTextView *next = (NSTextView *)activeView.window.firstResponder;
     assert(next != body && !next.undoManager.canUndo && next.string.length == 10);
@@ -341,7 +384,7 @@ static void multiline(void) {
     assert(lil_window_focus_editor(false));
     [next setAccessibilitySelectedText:@"文字"];
     assert(editorRequests == 4 && last.kind == LilEdit && last.field_id == 13 && [query isEqual:@"文字"]);
-    assert(lil_window_editor(0, 0, 0, 0, 0, NULL, 0, 0));
+    assert(lil_window_editor(0, 0, 0, 0, 0, NULL, 0, 0, NULL));
     assert(activeView.window.firstResponder == activeView);
 }
 
@@ -387,44 +430,44 @@ static void events(void) {
     [activeView motionChanged:nil];
     assert(last.kind == LilMotionPreference && last.reduce_motion == current);
 
-    lil_window_field(1, 50, 40, 200, 22, "split", "Search");
+    lil_window_field(1, 50, 40, 200, 22, "split", "Search", NULL);
     NSTextView *editor = (NSTextView *)activeView.window.firstResponder;
     assert([editor isKindOfClass:NSTextView.class]);
     navigation(editor);
     [editor insertText:@" down" replacementRange:NSMakeRange(NSNotFound, 0)];
     assert(last.kind == LilEdit && last.field_id == 1 && last.key == LilFieldChanged && [query isEqual:@"split down"]);
     editor.selectedRange = NSMakeRange(2, 3);
-    lil_window_field(1, 50, 40, 260, 22, "split down", "Search");
+    lil_window_field(1, 50, 40, 260, 22, "split down", "Search", NULL);
     assert(editor == activeView.window.firstResponder && [editor.string isEqual:query]);
     assert(NSEqualRanges(editor.selectedRange, NSMakeRange(2, 3)));
     // Test a model clear in its own editing session.
-    lil_window_field(2, 50, 40, 260, 22, "split down", "Search");
+    lil_window_field(2, 50, 40, 260, 22, "split down", "Search", NULL);
     editor = (NSTextView *)activeView.window.firstResponder;
     [editor doCommandBySelector:@selector(cancelOperation:)];
     assert(last.kind == LilEdit && last.key == LilFieldCancel);
-    lil_window_field(2, 50, 40, 260, 22, "", "Search");
+    lil_window_field(2, 50, 40, 260, 22, "", "Search", NULL);
     assert(editor == activeView.window.firstResponder && editor.string.length == 0);
     assert(last.key == LilFieldCancel && [query isEqual:@"split down"]);
     assert([activeView.window performKeyEquivalent:keyEvent(6, @"z", cmd)]);
     assert([editor.string isEqual:@"split down"] && [editor.string isEqual:query] && last.key == LilFieldChanged);
     assert([activeView.window performKeyEquivalent:keyEvent(6, @"Z", cmd | shift)]);
     assert(editor.string.length == 0 && query.length == 0 && last.key == LilFieldChanged);
-    lil_window_field(2, 50, 40, 260, 22, "探す 🔎", "Search");
+    lil_window_field(2, 50, 40, 260, 22, "探す 🔎", "Search", NULL);
     assert([editor.string isEqual:@"探す 🔎"] && query.length == 0);
 
     // Without managed focus the value is still an initial seed only.
     activeView.managedFocus = NO;
-    lil_window_field(5, 40, 245, 440, 22, "See you", "Reply");
+    lil_window_field(5, 40, 245, 440, 22, "See you", "Reply", NULL);
     editor = (NSTextView *)activeView.window.firstResponder;
     [editor insertText:@" at noon" replacementRange:NSMakeRange(NSNotFound, 0)];
     assert(last.field_id == 5 && [query isEqual:@"See you at noon"]);
     editor.selectedRange = NSMakeRange(4, 3);
-    lil_window_field(5, 40, 215, 300, 22, "See you", "Reply");
+    lil_window_field(5, 40, 215, 300, 22, "See you", "Reply", NULL);
     assert(editor == activeView.window.firstResponder && [editor.string isEqual:query]);
     assert(NSEqualRanges(editor.selectedRange, NSMakeRange(4, 3)));
     [editor.undoManager undo];
     assert([editor.string isEqual:@"See you"]);
-    lil_window_field(0, 0, 0, 0, 0, NULL, NULL);
+    lil_window_field(0, 0, 0, 0, 0, NULL, NULL, NULL);
     assert(activeView.window.firstResponder == activeView);
     activeView.managedFocus = YES;
     multiline();
@@ -497,10 +540,36 @@ static bool frame(void *context, double now, float width, float height, float sc
     return false;
 }
 
+static void previewClippedDocument(void) {
+    const float full[] = {10, 10, 180, 90, 10, 10, 180, 90};
+    const float clip[] = {10, 10, 180, 90, 30, 35, 90, 48};
+    const char *text = "First line\nSecond line\nThird line";
+    for (unsigned scale = 1; scale <= 2; ++scale) {
+        unsigned w = 200 * scale, h = 120 * scale;
+        uint32_t *reference = calloc(w * h, sizeof(*reference));
+        uint32_t *actual = calloc(w * h, sizeof(*actual));
+        assert(lil_preview_controls(NULL, 0, (uint8_t *)reference, w, h, scale, false, full, text));
+        assert(lil_preview_controls(NULL, 0, (uint8_t *)actual, w, h, scale, false, clip, text));
+        bool ink = false;
+        for (unsigned y = 0; y < h; ++y) {
+            for (unsigned x = 0; x < w; ++x) {
+                bool visible = x >= 30 * scale && x < 120 * scale && y >= 35 * scale && y < 83 * scale;
+                unsigned i = y * w + x;
+                assert(actual[i] == (visible ? reference[i] : 0));
+                if (actual[i]) ink = true;
+            }
+        }
+        assert(ink);
+        free(reference);
+        free(actual);
+    }
+}
+
 int main(void) {
     @autoreleasepool {
         [MenuTestApp sharedApplication];
         clipboardWrites();
+        previewClippedDocument();
         LilWindowOptions options = {
             .title = "手紙 ✉️", .width = 820, .height = 560,
             .min_width = 380, .min_height = 260, .smoke_ms = 1800, .managed_focus = true,

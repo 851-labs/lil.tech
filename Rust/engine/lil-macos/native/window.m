@@ -34,8 +34,10 @@ API_AVAILABLE(macos(14.0))
     CGFloat _lastScale;
     BOOL _smoke, _pending, _drewFrame, _reduceMotion;
     LilField *_field;
+    LilViewport *_fieldViewport;
     LilControls *_controls;
     LilEditor *_editor;
+    LilViewport *_editorViewport;
     uint32_t _editorID;
     uint64_t _revision;
     LilFileWatch *_watch;
@@ -88,13 +90,34 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     return _watch != nil;
 }
 
-- (void)field:(uint32_t)identifier frame:(NSRect)frame
+- (LilViewport *)newViewport:(NSRect)clip {
+    LilViewport *viewport = [[LilViewport alloc] initWithFrame:NSZeroRect];
+    [viewport applyClip:clip];
+    [self addSubview:viewport];
+    return viewport;
+}
+
+- (void)closeField {
+    BOOL focused = _field.currentEditor != nil;
+    [_field close];
+    [_fieldViewport removeFromSuperview];
+    _fieldViewport = nil;
+    _field = nil;
+    _fieldID = 0;
+    if (focused) [self.window makeFirstResponder:self];
+}
+
+- (void)field:(uint32_t)identifier frame:(NSRect)frame clip:(NSRect)clip
         value:(const char *)value placeholder:(const char *)placeholder {
     if (_fieldID != identifier) {
-        if (_managedFocus && self.editorIsComposing) return;
-        [_field close];
+        if (_managedFocus && self.editorIsComposing) {
+            // Keep the input session alive without leaving a stale field
+            // on screen when scrolling it completely out of the layout.
+            if (!identifier) [_fieldViewport applyClip:NSZeroRect];
+            return;
+        }
+        [self closeField];
         _fieldID = identifier;
-        _field = nil;
         if (identifier) {
             _field = [[LilField alloc] initWithContext:(__bridge void *)self callback:fieldEvent];
             if (_managedFocus) {
@@ -111,9 +134,11 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
                     return ([view deliver:tab] & LilHandled) != 0;
                 };
             }
-            [_field showIn:self frame:frame text:@(value) placeholder:@(placeholder)];
+            _fieldViewport = [self newViewport:clip];
+            [_field showIn:_fieldViewport frame:frame text:@(value) placeholder:@(placeholder)];
         }
     } else if (identifier) {
+        [_fieldViewport applyClip:clip];
         _field.frame = frame;
         if (_managedFocus) [_field syncText:@(value)];
     }
@@ -153,18 +178,30 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     return YES;
 }
 
-- (BOOL)editor:(uint32_t)identifier frame:(NSRect)frame
+- (void)closeEditor {
+    BOOL focused = _editor && self.window.firstResponder == _editor.textView;
+    [_editor close];
+    [_editorViewport removeFromSuperview];
+    _editorViewport = nil;
+    _editor = nil;
+    _editorID = 0;
+    if (focused) [self.window makeFirstResponder:self];
+}
+
+- (BOOL)editor:(uint32_t)identifier frame:(NSRect)frame clip:(NSRect)clip
           text:(const uint8_t *)bytes length:(size_t)length revision:(uint64_t)revision {
     if (_editorID == identifier) {
         if (!identifier) return YES;
+        [_editorViewport applyClip:clip];
         _editor.frame = frame;
         if (_revision == revision) return YES;
     }
-    if (self.editorIsComposing) return NO;
+    if (self.editorIsComposing) {
+        if (!identifier) [_editorViewport applyClip:NSZeroRect];
+        return NO;
+    }
     if (!identifier) {
-        [_editor close];
-        _editor = nil;
-        _editorID = 0;
+        [self closeEditor];
         return YES;
     }
     NSString *text = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
@@ -172,7 +209,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     if (_editorID == identifier) {
         if (![_editor replaceText:text]) return NO;
     } else {
-        [_editor close];
+        [self closeEditor];
         __weak LilView *view = self;
         _editor = [[LilEditor alloc] initWithFrame:frame text:text onChange:^(NSString *value) {
             [view send:LilEdit event:nil key:LilFieldChanged field:identifier text:value];
@@ -185,7 +222,8 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
                 [view send:LilActivateControl event:nil key:identifier field:0 text:nil];
         };
         _editor.textView.accessibilityIdentifier = [NSString stringWithFormat:@"lil.editor.%u", identifier];
-        [self addSubview:_editor];
+        _editorViewport = [self newViewport:clip];
+        [_editorViewport addSubview:_editor];
         if (!_managedFocus) [self.window makeFirstResponder:_editor.textView];
     }
     _revision = revision;
@@ -230,10 +268,10 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 }
 
 - (id)accessibilityHitTest:(NSPoint)point {
-    if (_field && NSPointInRect(point, _field.accessibilityFrame)) return _field;
-    if (_editor && NSPointInRect(point, _editor.accessibilityFrame)) return _editor.textView;
+    if (LilVisibleAtScreenPoint(_field, point)) return _field;
+    if (LilVisibleAtScreenPoint(_editor, point)) return _editor.textView;
     for (NSControl *child in _controls.children.reverseObjectEnumerator)
-        if (NSPointInRect(point, child.accessibilityFrame))
+        if (LilVisibleAtScreenPoint(child, point))
             return [child accessibilityHitTest:point] ?: child;
     return [super accessibilityHitTest:point];
 }
@@ -380,11 +418,13 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 - (void)mouseExited:(NSEvent *)event { [self mouseMoved:event]; }
 
 - (void)mouseMoved:(NSEvent *)event {
-    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    if (_editor && NSPointInRect(point, _editor.frame)) return;
-    if (_field && NSPointInRect(point, _field.frame)) {
-        [NSCursor.IBeamCursor set];
-        return;
+    if (_field || _editor) {
+        NSPoint point = [self.window convertPointToScreen:event.locationInWindow];
+        if (LilVisibleAtScreenPoint(_editor, point)) return;
+        if (LilVisibleAtScreenPoint(_field, point)) {
+            [NSCursor.IBeamCursor set];
+            return;
+        }
     }
     uint32_t response = [self send:LilMouseMoved event:event];
     if (response & LilColumnCursor) [NSCursor.resizeLeftRightCursor set];
@@ -454,10 +494,9 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 - (void)windowWillClose:(NSNotification *)note {
     activeView = nil;
     [_watch invalidate];
-    [_editor close];
-    [_field close];
+    [self closeEditor];
+    [self closeField];
     [_controls close];
-    _field = nil;
     [self updateAccessibility:NULL count:0 activeTab:0 focusedPane:0];
     [_link invalidate];
     _link = nil;
@@ -539,8 +578,8 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     // Also tear down on an external stop. No callback can outlive context.
     activeView = nil;
     [_watch invalidate];
-    [_editor close];
-    [_field close];
+    [self closeEditor];
+    [self closeField];
     [_controls close];
     [_link invalidate];
     [timeout invalidate];
@@ -683,11 +722,16 @@ void lil_window_options(const LilAXItem *items, size_t count,
     }
 }
 
+static NSRect textClip(NSRect frame, const float *clip) {
+    return clip ? NSMakeRect(clip[0], clip[1], clip[2], clip[3]) : frame;
+}
+
 void lil_window_field(uint32_t identifier, float x, float y, float width, float height,
-                      const char *value, const char *placeholder) {
+                      const char *value, const char *placeholder, const float *clip) {
     if (@available(macOS 14.0, *)) {
+        NSRect frame = NSMakeRect(x, y, width, height);
         if (NSThread.isMainThread)
-            [activeView field:identifier frame:NSMakeRect(x, y, width, height)
+            [activeView field:identifier frame:frame clip:textClip(frame, clip)
                         value:value placeholder:placeholder];
     }
 }
@@ -702,9 +746,10 @@ void lil_window_set_field_style(uint32_t identifier, float r, float g, float b, 
 }
 
 bool lil_window_editor(uint32_t identifier, float x, float y, float width, float height,
-                       const uint8_t *text, size_t length, uint64_t revision) {
+                       const uint8_t *text, size_t length, uint64_t revision, const float *clip) {
     if (@available(macOS 14.0, *)) {
-        return NSThread.isMainThread && [activeView editor:identifier frame:NSMakeRect(x, y, width, height)
+        NSRect frame = NSMakeRect(x, y, width, height);
+        return NSThread.isMainThread && [activeView editor:identifier frame:frame clip:textClip(frame, clip)
                                                       text:text length:length revision:revision];
     }
     return false;
