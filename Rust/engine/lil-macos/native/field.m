@@ -64,10 +64,21 @@
     NSString *prior = _reported;
     _reported = [text copy];
     [editor breakUndoCoalescing];
+    // Several model changes can share one AppKit event.
+    NSUndoManager *history = editor.undoManager;
+    BOOL separate = history.groupsByEvent && !history.groupingLevel;
+    if (separate) {
+        history.groupsByEvent = NO;
+        [history beginUndoGrouping];
+    }
     if (![editor performValidatedReplacementInRange:NSMakeRange(0, editor.string.length)
             withAttributedString:[[NSAttributedString alloc] initWithString:text]])
         _reported = prior;
     [editor breakUndoCoalescing];
+    if (separate) {
+        [history endUndoGrouping];
+        history.groupsByEvent = YES;
+    }
 }
 
 - (void)close {

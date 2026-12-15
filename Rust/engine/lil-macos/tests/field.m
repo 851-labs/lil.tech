@@ -118,6 +118,20 @@ int main(){@autoreleasepool {
     prior=count;
     [field close];
     assert(prior==count);
+
+    // Consecutive live filters can arrive before the next AppKit event.
+    field.managedFocus = YES;
+    [field showIn:host frame:frame text:@"high" placeholder:@"Search"];
+    editor = (NSTextView *)field.currentEditor;
+    [field syncText:@"theme"];
+    [field syncText:@"compact"];
+    assert([editor.string isEqual:@"compact"] && count == prior);
+    assert(equivalent(w, @"z", 6, NO));
+    assert([editor.string isEqual:@"theme"] && [last isEqual:editor.string] && count == prior + 1);
+    assert(equivalent(w, @"Z", 6, YES));
+    assert([editor.string isEqual:@"compact"] && [last isEqual:editor.string] && count == prior + 2);
+    [field close];
+
     MockField *mock = [[MockField alloc] initWithContext:NULL callback:onField];
     mock.mockEditor = [[MockEditor alloc] initWithFrame:NSMakeRect(0,0,100,20)];
     for (NSString *key in @[@"c", @"x", @"v"]) {
