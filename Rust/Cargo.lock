@@ -19,6 +19,13 @@ name = "lil-geometry"
 version = "0.0.0"
 
 [[package]]
+name = "lil-input"
+version = "0.0.0"
+dependencies = [
+ "lil-geometry",
+]
+
+[[package]]
 name = "lil-layout"
 version = "0.0.0"
 dependencies = [

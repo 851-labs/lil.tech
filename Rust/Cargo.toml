@@ -11,6 +11,7 @@ publish = false
 
 [workspace.dependencies]
 lil-geometry = { path = "engine/lil-geometry" }
+lil-input = { path = "engine/lil-input" }
 lil-macos = { path = "engine/lil-macos" }
 lil-motion = { path = "engine/lil-motion" }
 lil-scene = { path = "engine/lil-scene" }
