@@ -7,16 +7,18 @@ use std::time::Duration;
 use lil_layout::{Axis, PaneId, TabId};
 use lil_macos::access::{self, Item};
 use lil_macos::window::{self, Cursor, Edit, Input, Mode, Response, TextField, Window};
-use lil_scene::{Rect, Scene};
+use lil_scene::Scene;
 use lil_session::control;
 
 use crate::commands::CMD;
 use crate::ipc::Server;
+#[cfg(feature = "mail-demo")]
 use crate::mail::Mail;
 use crate::menu::{Menu, PLACEHOLDER};
 use crate::scene::Hit;
 use crate::view::{Pointer, View};
 
+#[cfg(feature = "mail-demo")]
 pub enum Inbox<'a> {
     Sample,
     Filter(&'a Path),
@@ -27,11 +29,12 @@ pub fn open(
     smoke: Option<NonZeroU32>,
     listen: Option<&Path>,
     palette: bool,
-    mail: Option<Inbox<'_>>,
+    #[cfg(feature = "mail-demo")] mail: Option<Inbox<'_>>,
 ) -> Result<(), String> {
     let (width, height) = if demo { (820., 560.) } else { (1040., 680.) };
     let lead = demo.then_some(if smoke.is_some() { 0. } else { 4. });
     let mut app = App::new(View::new(width, height, lead));
+    #[cfg(feature = "mail-demo")]
     if let Some(inbox) = mail {
         let source = match inbox {
             Inbox::Sample => None,
@@ -76,6 +79,7 @@ struct App {
     frames: usize,
     server: Option<Server>,
     menu: Option<Menu>,
+    #[cfg(feature = "mail-demo")]
     mail: Option<Mail>,
     started: bool,
 }
@@ -88,6 +92,7 @@ impl App {
             frames: 0,
             server: None,
             menu: None,
+            #[cfg(feature = "mail-demo")]
             mail: None,
             started: false,
         }
@@ -115,24 +120,29 @@ impl App {
     }
 
     fn drain(&mut self) -> bool {
+        #[cfg(feature = "mail-demo")]
         let mut redraw = self
             .mail
             .as_mut()
             .is_some_and(|m| m.finish(self.view.session.workspace().contains_pane(m.pane)));
+        #[cfg(not(feature = "mail-demo"))]
+        let mut redraw = false;
         if let Some(server) = &self.server {
             let session = &mut self.view.session;
             let tabs = self.menu.as_ref().map(|_| session.workspace().tab_ids());
             server.drain(|line| {
-                let reply = if line.split_whitespace().next() == Some("mail")
+                #[cfg(feature = "mail-demo")]
+                if line.split_whitespace().next() == Some("mail")
                     && let Some(mail) = self
                         .mail
                         .as_mut()
                         .filter(|m| session.workspace().contains_pane(m.pane))
                 {
-                    mail.command(line)
-                } else {
-                    control::handle(session, session.time(), line)
-                };
+                    let reply = mail.command(line);
+                    redraw |= reply.redraw;
+                    return reply.json;
+                }
+                let reply = control::handle(session, session.time(), line);
                 redraw |= reply.redraw;
                 reply.json
             });
@@ -148,17 +158,15 @@ impl App {
     }
 
     fn sync_field(&self) {
-        window::set_field(
-            self.menu
-                .as_ref()
-                .map(|menu| TextField {
-                    id: NonZeroU32::MIN,
-                    bounds: menu.field(),
-                    initial: menu.choices.query(),
-                    placeholder: PLACEHOLDER,
-                })
-                .or_else(|| self.mail.as_ref()?.field()),
-        );
+        let field = self.menu.as_ref().map(|menu| TextField {
+            id: NonZeroU32::MIN,
+            bounds: menu.field(),
+            initial: menu.choices.query(),
+            placeholder: PLACEHOLDER,
+        });
+        #[cfg(feature = "mail-demo")]
+        let field = field.or_else(|| self.mail.as_ref()?.field());
+        window::set_field(field);
     }
 
     /// Keep the palette modal for workspace input. The field editor still
@@ -255,6 +263,7 @@ impl Window for App {
                 modifiers,
                 repeated,
             } => {
+                #[cfg(feature = "mail-demo")]
                 if key == 'r' as u32
                     && [CMD, CMD | crate::commands::SHIFT].contains(&modifiers)
                     && let Some(mail) = self
@@ -268,7 +277,8 @@ impl Window for App {
                         } else {
                             mail.rollback()
                         };
-                } else {
+                }
+                if !reply.handled {
                     reply.handled = view.key(key, modifiers, repeated);
                 }
                 reply.handled
@@ -277,6 +287,7 @@ impl Window for App {
                 let hit = view.hit(x, y);
                 reply.drag_window = hit == Hit::TitleBar;
                 let changed = view.pointer(Pointer::Press, x, y);
+                #[cfg(feature = "mail-demo")]
                 if let Some(mail) = &mut self.mail
                     && hit == Hit::Pane(mail.pane)
                     && view.session.selection().focused_pane == mail.pane
@@ -301,6 +312,7 @@ impl Window for App {
                 // The worker can accept a request while AppKit is starting.
                 if !self.started {
                     self.started = true;
+                    #[cfg(feature = "mail-demo")]
                     if let Some(mail) = &mut self.mail {
                         mail.start();
                     }
@@ -309,6 +321,7 @@ impl Window for App {
                 true
             }
             Input::MotionPreference => true,
+            #[cfg(feature = "mail-demo")]
             Input::Edit {
                 field,
                 action,
@@ -323,26 +336,34 @@ impl Window for App {
                 }
                 reply.handled
             }
+            #[cfg(feature = "mail-demo")]
             Input::Scroll { x, y, delta } => self
                 .mail
                 .as_mut()
                 .is_some_and(|m| view.hit(x, y) == Hit::Pane(m.pane) && m.scroll(x, y, delta)),
             Input::ActivateOption(_) => false,
+            #[cfg(feature = "mail-demo")]
             Input::ActivateControl(id) => {
                 let (w, h) = view.size();
                 if let Some(mail) = &mut self.mail
                     && live_pane(view, mail.pane)
-                    && mail.activate_control(id, Rect::new(0., 0., w, h))
+                    && mail.activate_control(id, lil_scene::Rect::new(0., 0., w, h))
                 {
                     view.session.press_pane(view.session.time(), mail.pane);
                     reply.handled = true;
                 }
                 reply.handled
             }
+            #[cfg(feature = "mail-demo")]
             Input::FileChanged => self
                 .mail
                 .as_mut()
                 .is_some_and(|m| view.session.workspace().contains_pane(m.pane) && m.reload()),
+            #[cfg(not(feature = "mail-demo"))]
+            Input::Edit { .. }
+            | Input::Scroll { .. }
+            | Input::ActivateControl(_)
+            | Input::FileChanged => false,
             Input::Wake => self.drain(),
             Input::ActivateTab(id) => {
                 let session = &mut view.session;
@@ -367,6 +388,7 @@ impl Window for App {
         let more = self.advance(at);
         self.pause(more);
         self.frames += 1;
+        #[cfg(feature = "mail-demo")]
         if let Some(mail) = &mut self.mail
             && !self.view.session.workspace().contains_pane(mail.pane)
             && mail.stop()
@@ -374,11 +396,14 @@ impl Window for App {
         {
             self.mail = None;
         }
+        #[cfg(feature = "mail-demo")]
         let mut scene = if let Some(mail) = &mut self.mail {
             crate::mail::draw(mail, &mut self.view, self.menu.is_none())
         } else {
             self.view.draw()
         };
+        #[cfg(not(feature = "mail-demo"))]
+        let mut scene = self.view.draw();
         if let Some(menu) = &mut self.menu {
             menu.resize(width, height);
             menu.draw(&mut scene, true);
@@ -388,12 +413,15 @@ impl Window for App {
             access::publish_options(menu.options());
         } else {
             let selection = self.view.session.selection();
+            #[cfg(feature = "mail-demo")]
             let controls = self
                 .mail
                 .as_ref()
                 .filter(|m| live_pane(&self.view, m.pane))
                 .map(|m| m.controls(scene.viewport()))
                 .unwrap_or_default();
+            #[cfg(not(feature = "mail-demo"))]
+            let controls = [];
             access::publish_controls(
                 items(&self.view),
                 selection.active_tab.0,
@@ -474,6 +502,7 @@ mod tests {
         assert!(app.last.is_none());
     }
 
+    #[cfg(feature = "mail-demo")]
     #[test]
     fn an_edit_for_the_previous_message_cannot_change_another_draft_or_query() {
         let mut app = App::new(View::new(1040., 680., None));
@@ -699,6 +728,7 @@ mod tests {
         assert_eq!(app.view.session.selection().focused_pane, PaneId(3));
     }
 
+    #[cfg(feature = "mail-demo")]
     #[test]
     fn mail_controls_cannot_cross_the_palette_or_act_on_hidden_and_closed_panes() {
         let mut app = App::new(View::new(1040., 680., None));

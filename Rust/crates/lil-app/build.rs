@@ -18,9 +18,11 @@ fn main() {
         .into()
     });
     let object = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("mcp.o");
+    let mail = u8::from(cfg!(feature = "mail-demo"));
     let status = Command::new("xcrun")
         .args(["--sdk", "macosx", "clang", "-target", &target])
         .arg(format!("-mmacosx-version-min={minimum}"))
+        .arg(format!("-DLIL_MAIL_DEMO={mail}"))
         .arg(format!("-DLIL_VERSION=\"{}\"", env!("CARGO_PKG_VERSION")))
         .args(["-fobjc-arc", "-Wall", "-Wextra", "-c", "src/mcp.m", "-o"])
         .arg(&object)

@@ -19,7 +19,7 @@ fn mailbox(w: f32, h: f32) -> (Mail, Rect) {
 
 #[test]
 fn a_word_moves_with_the_paragraph_and_remains_clickable() {
-    let (mut mail, bounds) = mailbox(1040., 680.);
+    let (mut mail, _) = mailbox(1040., 680.);
     let target = |mail: &Mail| {
         let p = mail.paragraph.as_ref().unwrap();
         let start = p.text().find("courtyard").unwrap();

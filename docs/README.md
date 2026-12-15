@@ -34,6 +34,8 @@ The [demo](../Rust/crates/lil-app/src/demo.rs) starts after four seconds. Run `c
 
 For a pane with working controls, run `cargo run -p lil-app -- --mail`. You can switch between fictional messages, type replies and click words after a resize. The [live filter example](experiments/mail-filter.md#try-it-in-a-pane) shows how to change what appears in that inbox while the window stays open.
 
+To build just the window manager, run `cargo build -p lil-app --release --no-default-features`. This leaves out the [sample app](../Rust/examples/lil-mail/) and its commands.
+
 | [Shortcut](../Rust/crates/lil-app/src/commands.rs) | Action |
 | --- | --- |
 | ⌘K | Search workspace commands and open tabs |

@@ -8,7 +8,7 @@ mod demo;
 mod host;
 #[cfg(unix)]
 mod ipc;
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "mail-demo"))]
 mod mail;
 mod mcp;
 #[cfg(any(target_os = "macos", test))]
@@ -31,7 +31,7 @@ use std::process::ExitCode;
 
 const COMMAND_LIMIT: u64 = 8 * 1024;
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "mail-demo"))]
 const USAGE: &str = "lil [--demo | --mail | --mail-filter PATH] [--palette] [--smoke MS] [--listen PATH]
 lil --socket PATH COMMAND
 lil --mcp PATH [--mail]
@@ -39,6 +39,13 @@ lil --render [demo|tabs|hold|palette|mail] [--scale 1|2]
 lil --headless
 
 --mail opens a sample inbox. --mail-filter runs trusted local Rust on every save without a sandbox.";
+
+#[cfg(all(target_os = "macos", not(feature = "mail-demo")))]
+const USAGE: &str = "lil [--demo] [--palette] [--smoke MS] [--listen PATH]
+lil --socket PATH COMMAND
+lil --mcp PATH
+lil --render [demo|tabs|hold|palette] [--scale 1|2]
+lil --headless";
 
 #[cfg(all(unix, not(target_os = "macos")))]
 const USAGE: &str = "lil --headless\nlil --socket PATH COMMAND";
@@ -70,7 +77,7 @@ fn run() -> Result<ExitCode, String> {
                 };
                 println!("  {}{}    {}", op.verb, arg, op.description);
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", feature = "mail-demo"))]
             {
                 println!("\nMail commands in a running inbox");
                 for op in mail::OPERATIONS {
@@ -79,8 +86,10 @@ fn run() -> Result<ExitCode, String> {
                 }
             }
         }
-        ["--mcp", path] | ["--mcp", path, "--mail"] => {
-            mcp::serve(path_arg(path)?, args.len() == 3).map_err(|e| e.to_string())?
+        ["--mcp", path] => mcp::serve(path_arg(path)?, false).map_err(|e| e.to_string())?,
+        #[cfg(all(target_os = "macos", feature = "mail-demo"))]
+        ["--mcp", path, "--mail"] => {
+            mcp::serve(path_arg(path)?, true).map_err(|e| e.to_string())?
         }
         #[cfg(unix)]
         ["--socket", path, command @ ..] if !command.is_empty() => {
@@ -143,12 +152,15 @@ fn native(args: &[&str]) -> Result<(), String> {
         let mut palette = false;
         let mut smoke = None;
         let mut listen = None;
+        #[cfg(feature = "mail-demo")]
         let mut mail = None;
         while let Some(arg) = args.next() {
             match arg {
-                "--demo" if !demo && mail.is_none() => demo = true,
-                "--mail" if !demo && mail.is_none() => mail = Some(host::Inbox::Sample),
-                "--mail-filter" if !demo && mail.is_none() => {
+                "--demo" if !demo => demo = true,
+                #[cfg(feature = "mail-demo")]
+                "--mail" if mail.is_none() => mail = Some(host::Inbox::Sample),
+                #[cfg(feature = "mail-demo")]
+                "--mail-filter" if mail.is_none() => {
                     let source = path_arg(args.next().ok_or(usage)?)?;
                     if source.extension().is_none_or(|ext| ext != "rs")
                         || !source.symlink_metadata().is_ok_and(|meta| meta.is_file())
@@ -167,7 +179,18 @@ fn native(args: &[&str]) -> Result<(), String> {
                 _ => return Err(usage.into()),
             }
         }
-        return host::open(demo, smoke, listen, palette, mail);
+        #[cfg(feature = "mail-demo")]
+        if demo && mail.is_some() {
+            return Err(usage.into());
+        }
+        return host::open(
+            demo,
+            smoke,
+            listen,
+            palette,
+            #[cfg(feature = "mail-demo")]
+            mail,
+        );
     }
     let name = args.next_if(|arg| !arg.starts_with('-'));
     let scene = offscreen::Scene::named(name).ok_or(usage)?;

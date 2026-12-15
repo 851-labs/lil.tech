@@ -17,7 +17,9 @@ The work filter returns IDs 1 and 4. The broader filter adds ID 2. The [pane](..
 
 ## Try it in a pane
 
-To try the built-in inbox on macOS, run `cargo run -p lil-app -- --mail` from `Rust/`. Click a message or use the arrow keys in the reply field. Click a word in the message, then resize the pane. The highlight follows the word when the line breaks change. Replies live in memory and go away when you close the pane. Nothing can send mail.
+To try the sample inbox on macOS, run `cargo run -p lil-app -- --mail` from `Rust/`. Click a message or use the arrow keys in the reply field. Click a word in the message, then resize the pane. The highlight follows the word when the line breaks change. Replies live in memory and go away when you close the pane. Nothing can send mail.
+
+The [example](../../Rust/examples/lil-mail/) uses the default `mail-demo` feature. Building `lil-app` with `--no-default-features` leaves out the sample, file compilation and mail commands.
 
 **Use `--mail-filter` only with a file you trust.** It runs Rust on launch and after each save with your account’s permissions. Anyone or any tool that can edit that file can run code on your Mac. The separate process has no sandbox.
 

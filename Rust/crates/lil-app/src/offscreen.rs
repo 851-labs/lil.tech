@@ -36,7 +36,7 @@ pub enum Scene {
     Hold,
     /// A single frame of the command palette with a sample query.
     Palette,
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", feature = "mail-demo"))]
     Mail,
 }
 
@@ -47,7 +47,7 @@ impl Scene {
             Some("tabs") => Some(Scene::Tabs),
             Some("hold") => Some(Scene::Hold),
             Some("palette") => Some(Scene::Palette),
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", feature = "mail-demo"))]
             Some("mail") => Some(Scene::Mail),
             Some(_) => None,
         }
@@ -56,7 +56,7 @@ impl Scene {
     fn steps(self) -> &'static [Step] {
         match self {
             Scene::Demo | Scene::Palette => &[],
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", feature = "mail-demo"))]
             Scene::Mail => &[],
             Scene::Tabs => TABS,
             Scene::Hold => HOLD,
@@ -315,7 +315,7 @@ pub fn render(
     scene: Scene,
     mut present: impl FnMut(&lil_scene::Scene) -> Result<(), String>,
 ) -> Result<View, String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", feature = "mail-demo"))]
     if scene == Scene::Mail {
         let mut view = View::new(1040., 680., None);
         let mut mail = crate::mail::Mail::new(view.session.selection().focused_pane, None);
@@ -392,7 +392,7 @@ mod tests {
             match scene {
                 Scene::Demo => assert_eq!(tabs, [1]),
                 Scene::Palette => unreachable!(),
-                #[cfg(target_os = "macos")]
+                #[cfg(all(target_os = "macos", feature = "mail-demo"))]
                 Scene::Mail => unreachable!(),
                 Scene::Tabs => {
                     assert_eq!(tabs, [1, 5, 4, 2]);

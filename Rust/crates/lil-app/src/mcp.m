@@ -189,6 +189,7 @@ static NSDictionary *dispatchMessage(Bridge *bridge, id message, NSArray *catalo
     return @{@"jsonrpc": @"2.0", @"id": rid, @"result": result};
 }
 
+#if LIL_MAIL_DEMO
 // Only an explicit --mail opts into one read-only probe at startup. The host
 // also checks availability on every call, including after a socket replacement.
 static BOOL hasMail(Bridge *bridge) {
@@ -197,11 +198,17 @@ static BOOL hasMail(Bridge *bridge) {
     return ![probe[@"isError"] boolValue] && integer(revision) && [revision compare:@0] != NSOrderedAscending;
 }
 
+#endif
+
 int lil_mcp_serve(void *client, Request request, const Tool *entries, size_t count, size_t mailCount) {
     @autoreleasepool {
         Bridge bridge = {client, request, Fresh};
         // Only locally defined operations can enter the catalog.
+#if LIL_MAIL_DEMO
         if (mailCount && hasMail(&bridge)) count += mailCount;
+#else
+        (void)mailCount;
+#endif
         NSArray *catalog = tools(entries, count);
         unsigned char bytes[64 * 1024];
         for (;;) @autoreleasepool {

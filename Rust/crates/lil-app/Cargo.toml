@@ -14,6 +14,8 @@ name = "lil"
 path = "src/main.rs"
 
 [features]
+default = ["mail-demo"]
+mail-demo = ["dep:lil-mail"]
 # Replay is built in. Keep accepting the original --features offscreen command.
 offscreen = []
 
@@ -23,7 +25,7 @@ lil-session.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 lil-macos.workspace = true
-lil-mail = { workspace = true, features = ["pane"] }
+lil-mail = { workspace = true, optional = true, features = ["pane"] }
 lil-motion.workspace = true
 lil-scene.workspace = true
 

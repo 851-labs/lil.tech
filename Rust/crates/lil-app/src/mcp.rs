@@ -28,7 +28,7 @@ pub fn serve(_: &Path, _: bool) -> io::Result<()> {
 }
 
 #[cfg(target_os = "macos")]
-pub fn serve(path: &Path, mail: bool) -> io::Result<()> {
+pub fn serve(path: &Path, _mail: bool) -> io::Result<()> {
     use lil_session::catalog::{Argument, OPERATIONS};
     use std::ffi::{CStr, CString, c_char, c_int, c_void};
 
@@ -90,7 +90,8 @@ pub fn serve(path: &Path, mail: bool) -> io::Result<()> {
             op.destructive(),
         ));
     }
-    if mail {
+    #[cfg(feature = "mail-demo")]
+    if _mail {
         use crate::mail::Operation;
         for op in crate::mail::OPERATIONS {
             strings.push((

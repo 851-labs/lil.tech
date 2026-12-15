@@ -37,7 +37,7 @@ fn mail_resize_cost() {
             .panes
             .iter()
             .find(|pane| pane.id == inbox)
-            .expect("the zoomed pane moves to the end of the draw order")
+            .expect("the inbox stays open throughout the test")
             .rect
             .inset(3.)
     };

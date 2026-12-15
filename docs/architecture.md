@@ -37,6 +37,8 @@ The session owns a `Workspace` and decides when to issue each operation. Layout 
 
 The [mail pane](experiments/mail-filter.md) is the first app that draws inside a pane. It keeps its draft and scroll position when you change tabs. [lil-mail](../Rust/examples/lil-mail/src/lib.rs) builds a single edited file on a worker thread. When the result arrives, the window checks that the pane is still open before accepting it.
 
+The `mail-demo` feature on `lil-app` is enabled by default so `--mail` works in a fresh checkout. Run `cargo tree -p lil-app --no-default-features -e normal` to see what ships in a build without the example.
+
 ## Where the code goes
 
 To change a shortcut, start in [`commands.rs`](../Rust/crates/lil-app/src/commands.rs). To change how it behaves when held, start in [`action.rs`](../Rust/crates/lil-session/src/action.rs).
