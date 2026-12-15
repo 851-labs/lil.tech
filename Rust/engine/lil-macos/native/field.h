@@ -8,6 +8,10 @@ enum {
 // Called synchronously on the main thread. Copy utf8 before returning.
 typedef void (*LilFieldCallback)(void *context, uint32_t kind, const char *utf8);
 
+// Shared by the transient text field and the mounted search field.
+BOOL LilFieldKeyEquivalent(NSTextField *field, NSEvent *event);
+BOOL LilReplaceFieldText(NSTextView *editor, NSString *text);
+
 @interface LilField : NSTextField <NSTextFieldDelegate>
 @property (nonatomic) BOOL managedFocus;
 // Optional host navigation after the input method has handled the key.

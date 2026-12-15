@@ -106,6 +106,8 @@ pub enum Decoration {
 /// and action. Only available within the supplied bounds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ContextItem {
+    /// Stable owner of the action, or zero for a window command.
+    pub owner: u32,
     /// Point-space area that accepts a context click.
     pub bounds: Rect,
     /// ID of the existing control.
@@ -246,10 +248,23 @@ impl<A> Ui<A> {
     /// Offer a visible button in the context menu over this region.
     /// A missing button has no menu entry.
     pub fn context_item(&mut self, bounds: Rect, target: u32, symbol: Option<&'static str>) {
+        self.context_item_for(0, bounds, target, symbol);
+    }
+
+    /// Bind a menu command to a specific row or document. If the selection
+    /// changes while the menu is open, the old item cannot act on its replacement.
+    pub fn context_item_for(
+        &mut self,
+        owner: u32,
+        bounds: Rect,
+        target: u32,
+        symbol: Option<&'static str>,
+    ) {
         if self.system.is_some()
             && let Some(bounds) = self.clip.intersection(bounds)
         {
             self.controls.menu.push(ContextItem {
+                owner,
                 bounds,
                 target,
                 symbol,

@@ -225,9 +225,7 @@ impl<A: App> Runtime<A> {
             }
         }
         self.ui = next;
-        self.sync_segment_focus();
-        self.sync_styles();
-        self.dirty = true;
+        self.sync_control_state();
     }
 
     fn focused_group(&self) -> Option<u32> {
@@ -254,7 +252,9 @@ impl<A: App> Runtime<A> {
         }
     }
 
-    fn sync_styles(&mut self) {
+    fn sync_control_state(&mut self) {
+        self.dirty = true;
+        self.sync_segment_focus();
         for target in &self.ui.targets {
             // The host draws hover and press feedback. A previously clipped
             // control may still have a canvas animation when it mounts.
@@ -306,24 +306,18 @@ impl<A: App> Runtime<A> {
             return reply.handled;
         }
         if reply.redraw {
-            self.sync_segment_focus();
-            self.sync_styles();
-            self.dirty = true;
+            self.sync_control_state();
         }
         reply.handled
     }
 
     fn apply(&mut self, action: A::Action) -> bool {
-        match self.model.update(action) {
-            Ok(()) => {
-                self.changed(self.ui.bounds());
-                true
-            }
-            Err(err) => {
-                self.error = Some(err);
-                false
-            }
+        if let Err(err) = self.model.update(action) {
+            self.error = Some(err);
+            return false;
         }
+        self.changed(self.ui.bounds());
+        true
     }
 
     /// Invoke an action from [App::ACTIONS] that takes no argument.

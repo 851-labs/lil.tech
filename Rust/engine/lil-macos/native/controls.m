@@ -8,24 +8,58 @@
 @property (nonatomic, copy) NSString *committed;
 @end
 
+// When the editor is inactive, AppKit writes directly to the accessibility
+// cell without sending the normal text-change delegate notification.
+@interface LilSearchCell : NSSearchFieldCell
+@end
+@implementation LilSearchCell
+- (LilSearchField *)editableField {
+    LilSearchField *field = (LilSearchField *)self.controlView;
+    NSResponder *responder = field.window.firstResponder;
+    if ([responder isKindOfClass:NSTextView.class] && [(NSTextView *)responder hasMarkedText]) return nil;
+    return field.enabled && field.target ? field : nil;
+}
+- (void)setAccessibilityValue:(id)value {
+    LilSearchField *field = self.editableField;
+    if (!field) return;
+    [super setAccessibilityValue:value];
+    if (!field.currentEditor) [field sendAction:field.action to:field.target];
+}
+- (void)setAccessibilitySelectedText:(NSString *)text {
+    LilSearchField *field = self.editableField;
+    if (!field) return;
+    if (field.currentEditor) {
+        [super setAccessibilitySelectedText:text];
+    } else {
+        NSRange range = self.accessibilitySelectedTextRange;
+        NSString *value = field.stringValue;
+        if (range.location > value.length || range.length > value.length - range.location) return;
+        [self setAccessibilityValue:[value stringByReplacingCharactersInRange:range withString:text ?: @""]];
+    }
+}
+@end
+
 @implementation LilSearchField
++ (Class)cellClass { return LilSearchCell.class; }
 - (BOOL)becomeFirstResponder {
     BOOL accepted = [super becomeFirstResponder];
-    if (accepted && self.onFocus) self.onFocus();
+    if (accepted) {
+        ((NSTextView *)self.currentEditor).allowsUndo = YES;
+        if (self.onFocus) self.onFocus();
+    }
     return accepted;
+}
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+    return LilFieldKeyEquivalent(self, event) || [super performKeyEquivalent:event];
 }
 - (void)syncValue:(NSString *)value {
     NSTextView *editor = (NSTextView *)self.currentEditor;
-    if (editor.hasMarkedText || [self.committed isEqual:value]) return;
+    if (editor.hasMarkedText || ([self.committed isEqual:value] &&
+        (editor || [self.stringValue isEqual:value]))) return;
+    NSString *prior = self.committed;
     self.committed = value;
-    if (editor) {
-        [editor breakUndoCoalescing];
-        [editor performValidatedReplacementInRange:NSMakeRange(0, editor.string.length)
-            withAttributedString:[[NSAttributedString alloc] initWithString:value]];
-        [editor breakUndoCoalescing];
-    } else {
-        self.stringValue = value;
-    }
+    if (!editor) self.stringValue = value;
+    else if (!LilReplaceFieldText(editor, value)) self.committed = prior;
 }
 @end
 
@@ -40,14 +74,18 @@
 // colors to convey state even when another window has focus. Keep AppKit's
 // keyboard handling, tracking, title layout and accessibility.
 @interface LilKeyButton : NSButton
-@property (nonatomic, copy) NSColor *fill;
+@property (nonatomic) uint32_t tint;
 @end
 @implementation LilKeyButton
 - (void)drawRect:(NSRect)dirtyRect {
     CGFloat radius = MIN(self.bounds.size.width, self.bounds.size.height) * 0.5;
     NSBezierPath *shape = [NSBezierPath bezierPathWithRoundedRect:self.bounds
         xRadius:radius yRadius:radius];
-    NSColor *color = self.fill;
+    // Applying alpha resolves the label color for the current appearance.
+    // Do that at draw time so a mounted key follows light and dark mode.
+    NSColor *color = (_tint & LilAccent) ? NSColor.selectedContentBackgroundColor :
+                     (_tint & LilOrange) ? NSColor.systemOrangeColor :
+                     [NSColor.labelColor colorWithAlphaComponent:(_tint & LilGray) ? 0.18 : 0.075];
     if (self.isHighlighted) color = [color blendedColorWithFraction:0.22 ofColor:NSColor.labelColor];
     [color setFill];
     [shape fill];
@@ -95,6 +133,28 @@ static NSRect bounds(LilControlSpec item) {
     return NSMakeRect(item.x, item.y, item.w, item.h);
 }
 
+// Several regions can offer the same action. Keep each live item distinct
+// so an old menu cannot dispatch a removed or reassigned command.
+@interface LilMenuItem : NSMenuItem
+@property (nonatomic) NSRect region;
+@property (nonatomic) uint32_t owner;
+@property (nonatomic, copy) NSString *symbol;
+@end
+@implementation LilMenuItem
+@end
+
+// The Rust strings are borrowed only during update. Retain the presentation
+// inputs AppKit cannot report back, such as an SF Symbol's original name.
+@interface LilMount : NSObject
+@property (nonatomic, strong) NSView *view;
+@property (nonatomic) uint32_t kind, flags;
+@property (nonatomic) float size;
+@property (nonatomic, copy) NSString *label, *symbol;
+@property (nonatomic) NSInteger selection;
+@end
+@implementation LilMount
+@end
+
 // Keep the native bezel at its preferred height inside the layout slot.
 static NSRect fitted(NSControl *control, NSRect slot) {
     CGFloat h = MIN(slot.size.height, control.intrinsicContentSize.height);
@@ -110,11 +170,8 @@ static NSRect fitted(NSControl *control, NSRect slot) {
 
 @implementation LilControls {
     __weak NSView *_host;
-    NSMutableDictionary<NSNumber *, NSView *> *_views;
-    NSMutableDictionary<NSNumber *, NSNumber *> *_kinds;
-    NSMutableDictionary<NSNumber *, NSArray<NSNumber *> *> *_segments;
-    NSMutableArray<NSMenuItem *> *_menu;
-    NSArray<NSValue *> *_menuBounds;
+    NSMutableDictionary<NSNumber *, LilMount *> *_views;
+    NSMutableArray<LilMenuItem *> *_menu;
     NSArray<NSControl *> *_children;
     __weak NSControl *_focus;
     BOOL _updating;
@@ -124,8 +181,7 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     if ((self = [super init])) {
         _host = host;
         _views = [NSMutableDictionary dictionary];
-        _kinds = [NSMutableDictionary dictionary];
-        _segments = [NSMutableDictionary dictionary];
+        _menu = [NSMutableArray array];
         _children = @[];
     }
     return self;
@@ -134,16 +190,18 @@ static NSRect fitted(NSControl *control, NSRect slot) {
 - (NSArray<NSControl *> *)children { return _children; }
 - (NSControl *)focus { return _focus; }
 
-- (BOOL)composing {
+- (LilSearchField *)composingField {
     for (NSControl *view in _children) {
         if ([view isKindOfClass:LilSearchField.class] && [(NSTextView *)view.currentEditor hasMarkedText])
-            return YES;
+            return (LilSearchField *)view;
     }
-    return NO;
+    return nil;
 }
 
+- (BOOL)composing { return self.composingField != nil; }
+
 - (void)remove:(NSNumber *)key {
-    NSView *view = _views[key];
+    NSView *view = _views[key].view;
     if ([view isKindOfClass:LilSearchField.class]) {
         LilSearchField *field = (LilSearchField *)view;
         field.delegate = nil;
@@ -157,29 +215,40 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     if (_host.window.firstResponder == view) [_host.window makeFirstResponder:_host];
     [view removeFromSuperview];
     [_views removeObjectForKey:key];
-    [_kinds removeObjectForKey:key];
-    [_segments removeObjectForKey:key];
 }
 
 - (void)close {
     _updating = YES;
     for (NSNumber *key in _views.allKeys) [self remove:key];
     _children = @[];
-    _menu = nil;
-    _menuBounds = nil;
+    _focus = nil;
+    [_menu removeAllObjects];
     _updating = NO;
 }
 
 - (void)press:(NSControl *)sender {
-    if (_updating || !sender.enabled || sender != _views[@(sender.tag)] || self.composing) return;
+    NSNumber *key = @(sender.tag);
+    LilMount *mount = _views[key];
+    if (_updating || sender != mount.view) return;
+    BOOL allowed = sender.enabled && !self.composing;
     uint32_t identifier = (uint32_t)sender.tag;
-    if ([sender isKindOfClass:NSSegmentedControl.class]) {
-        NSInteger i = [(NSSegmentedControl *)sender selectedSegment];
-        NSArray<NSNumber *> *ids = _segments[@(identifier)];
-        if (i < 0 || (NSUInteger)i >= ids.count) return;
-        identifier = ids[i].unsignedIntValue;
+    if (mount.kind == LilSegment) {
+        NSSegmentedControl *group = (NSSegmentedControl *)sender;
+        NSInteger i = group.selectedSegment;
+        if (i < 0 || i >= group.segmentCount || ![group isEnabledForSegment:i]) allowed = NO;
+        else identifier = (uint32_t)[group tagForSegment:i];
     }
-    if (self.activate) self.activate(identifier);
+    if (allowed && self.activate && self.activate(identifier)) return;
+    // AppKit changes the value before sending the action. A rejected click
+    // may never schedule another frame, especially during IME composition.
+    if (_views[key] != mount) return;
+    if (mount.kind == LilSwitch) {
+        NSSwitch *toggle = (NSSwitch *)sender;
+        if (toggle.state != mount.selection) toggle.state = mount.selection;
+    } else if (mount.kind == LilSegment) {
+        NSSegmentedControl *group = (NSSegmentedControl *)sender;
+        if (group.selectedSegment != mount.selection) group.selectedSegment = mount.selection;
+    }
 }
 
 - (BOOL)moveSegment:(NSInteger)step {
@@ -193,17 +262,37 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     return YES;
 }
 
-- (void)choose:(NSMenuItem *)item {
-    if (item.enabled && self.activate && [_menu containsObject:item] && !self.composing)
+- (void)choose:(LilMenuItem *)item {
+    if (!_updating && item.enabled && self.activate &&
+        [_menu indexOfObjectIdenticalTo:item] != NSNotFound && !self.composing)
         self.activate((uint32_t)item.tag);
+}
+
+- (void)updateMenuItem:(LilControlSpec)item atIndex:(NSUInteger)index {
+    LilMenuItem *entry = index < _menu.count ? _menu[index] : nil;
+    NSString *label = string(item.label);
+    NSString *symbol = string(item.symbol);
+    BOOL enabled = (item.flags & LilEnabled) != 0;
+    if (entry.tag == item.id && entry.owner == item.group &&
+        entry.enabled == enabled && [entry.title isEqual:label] &&
+        [entry.symbol isEqual:symbol] && NSEqualRects(entry.region, bounds(item))) return;
+    entry = [[LilMenuItem alloc] initWithTitle:label action:@selector(choose:) keyEquivalent:@""];
+    entry.target = self;
+    entry.tag = item.id;
+    entry.owner = item.group;
+    entry.enabled = enabled;
+    entry.region = bounds(item);
+    entry.symbol = symbol;
+    if (symbol.length)
+        entry.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil];
+    _menu[index] = entry;
 }
 
 - (NSMenu *)menuAtPoint:(NSPoint)point {
     NSMenu *menu = [NSMenu new];
     menu.autoenablesItems = NO;
-    for (NSUInteger i = 0; i < _menu.count; ++i) {
-        if (NSPointInRect(point, _menuBounds[i].rectValue)) {
-            NSMenuItem *item = _menu[i];
+    for (LilMenuItem *item in _menu) {
+        if (NSPointInRect(point, item.region)) {
             [item.menu removeItem:item];
             [menu addItem:item];
         }
@@ -212,10 +301,15 @@ static NSRect fitted(NSControl *control, NSRect slot) {
 }
 
 - (void)controlTextDidChange:(NSNotification *)notification {
-    LilSearchField *field = notification.object;
+    [self searchChanged:notification.object];
+}
+
+// The cancel button also sends an action when the search has no field editor.
+- (void)searchChanged:(LilSearchField *)field {
+    if (_updating || !field.enabled || field != _views[@(field.tag)].view) return;
     NSTextView *editor = (NSTextView *)field.currentEditor;
     NSString *text = editor ? editor.string : field.stringValue;
-    if (_updating || editor.hasMarkedText || [field.committed isEqual:text]) return;
+    if (editor.hasMarkedText || [field.committed isEqual:text]) return;
     field.committed = text;
     if (self.edit) self.edit((uint32_t)field.tag, LilFieldChanged, text);
 }
@@ -245,6 +339,8 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     if (item.kind == LilSearch) {
         LilSearchField *search = [[LilSearchField alloc] initWithFrame:NSZeroRect];
         search.delegate = self;
+        search.target = self;
+        search.action = @selector(searchChanged:);
         search.sendsSearchStringImmediately = YES;
         __weak LilControls *weak = self;
         uint32_t identifier = item.id;
@@ -256,12 +352,15 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     } else if (item.kind == LilSwitch) {
         control = [[NSSwitch alloc] initWithFrame:NSZeroRect];
     } else if (item.kind == LilImage) {
-        control = [[LilImageView alloc] initWithFrame:NSZeroRect];
+        LilImageView *image = [[LilImageView alloc] initWithFrame:NSZeroRect];
+        image.imageScaling = NSImageScaleProportionallyUpOrDown;
+        control = image;
         control.accessibilityElement = NO;
     } else if (item.kind == LilSegment) {
         NSSegmentedControl *segments = [[NSSegmentedControl alloc] initWithFrame:NSZeroRect];
         segments.trackingMode = NSSegmentSwitchTrackingSelectOne;
         segments.segmentStyle = NSSegmentStyleRounded;
+        segments.segmentDistribution = NSSegmentDistributionFillEqually;
         control = segments;
     } else if (item.kind == LilFlexible) {
         LilKeyButton *button = [[LilKeyButton alloc] initWithFrame:NSZeroRect];
@@ -271,6 +370,7 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     } else {
         NSButton *button = [NSButton buttonWithTitle:@"" target:self action:@selector(press:)];
         button.bezelStyle = NSBezelStylePush;
+        if (item.kind == LilProminent) button.bezelColor = NSColor.controlAccentColor;
         if (item.kind == LilSymbol) {
             button.bezelStyle = NSBezelStyleToolbar;
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
@@ -287,129 +387,183 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     NSString *role = item.kind == LilSwitch ? @"toggle" : item.kind == LilSegment ? @"group" :
                      item.kind == LilSearch ? @"field" : @"button";
     control.accessibilityIdentifier = [NSString stringWithFormat:@"lil.%@.%u", role, item.id];
+    control.cell.accessibilityIdentifier = control.accessibilityIdentifier;
     return control;
 }
 
-- (void)configure:(NSControl *)control item:(LilControlSpec)item {
+- (void)configure:(LilMount *)mount item:(LilControlSpec)item {
+    NSControl *control = (NSControl *)mount.view;
     NSString *label = string(item.label);
+    NSString *symbol = string(item.symbol);
+    BOOL first = !mount.label;
+    BOOL relabel = ![mount.label isEqual:label];
+    BOOL newSymbol = ![mount.symbol isEqual:symbol];
     BOOL selected = (item.flags & LilSelected) != 0;
-    control.enabled = (item.flags & LilEnabled) != 0;
-    if (![control.accessibilityLabel isEqual:label]) control.accessibilityLabel = label;
+    BOOL enabled = (item.flags & LilEnabled) != 0;
+    if (control.enabled != enabled && !(item.kind == LilSearch &&
+        [(NSTextView *)control.currentEditor hasMarkedText])) control.enabled = enabled;
+    if (relabel) {
+        mount.label = label;
+        control.accessibilityLabel = label;
+    }
+    if (newSymbol) mount.symbol = symbol;
     NSRect frame = bounds(item);
     if (item.kind == LilSwitch) {
         NSSwitch *toggle = (NSSwitch *)control;
-        toggle.state = selected ? NSControlStateValueOn : NSControlStateValueOff;
+        mount.selection = selected ? NSControlStateValueOn : NSControlStateValueOff;
+        if (toggle.state != mount.selection) toggle.state = mount.selection;
         frame = fitted(control, frame);
         CGFloat width = MIN(frame.size.width, toggle.intrinsicContentSize.width);
         frame.origin.x = NSMaxX(frame) - width;
         frame.size.width = width;
     } else if (item.kind == LilSearch) {
         LilSearchField *field = (LilSearchField *)control;
-        field.placeholderString = label;
-        field.cell.accessibilityLabel = label;
+        if (relabel) {
+            field.placeholderString = label;
+            field.cell.accessibilityLabel = label;
+        }
         [field syncValue:string(item.value)];
         frame = fitted(control, frame);
     } else if (item.kind == LilImage) {
         NSImageView *image = (NSImageView *)control;
-        image.image = [NSImage imageWithSystemSymbolName:string(item.symbol) accessibilityDescription:nil];
-        image.contentTintColor = selected ? NSColor.controlAccentColor : NSColor.secondaryLabelColor;
-        image.imageScaling = NSImageScaleProportionallyUpOrDown;
+        if (newSymbol)
+            image.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil];
+        if (first || ((item.flags ^ mount.flags) & LilSelected))
+            image.contentTintColor = selected ? NSColor.controlAccentColor : NSColor.secondaryLabelColor;
     } else {
         NSButton *button = (NSButton *)control;
-        button.title = label;
-        if (item.symbol) {
-            button.image = [NSImage imageWithSystemSymbolName:string(item.symbol)
-                accessibilityDescription:label];
+        if (relabel) button.title = label;
+        if (item.kind == LilSymbol && (newSymbol || relabel)) {
+            button.image = symbol.length ? [NSImage imageWithSystemSymbolName:symbol
+                accessibilityDescription:label] : nil;
             button.imagePosition = button.image ? NSImageOnly : NSNoImage;
             button.toolTip = label;
         }
         if (item.kind == LilFlexible) {
-            button.font = [NSFont monospacedDigitSystemFontOfSize:item.size weight:NSFontWeightMedium];
-            LilKeyButton *key = (LilKeyButton *)button;
-            key.fill = (item.flags & LilAccent) ? NSColor.selectedContentBackgroundColor :
-                       (item.flags & LilOrange) ? NSColor.systemOrangeColor :
-                       [NSColor.labelColor colorWithAlphaComponent:(item.flags & LilGray) ? 0.18 : 0.075];
-            key.contentTintColor = (item.flags & LilAccent) ? NSColor.alternateSelectedControlTextColor :
-                                   (item.flags & LilOrange) ? NSColor.blackColor : NSColor.labelColor;
-            key.needsDisplay = YES;
-        } else {
-            button.bezelColor = item.kind == LilProminent ? NSColor.controlAccentColor : nil;
-            if (item.kind != LilSymbol) frame = fitted(button, frame);
+            if (first || item.size != mount.size) {
+                button.font = [NSFont monospacedDigitSystemFontOfSize:item.size weight:NSFontWeightMedium];
+                mount.size = item.size;
+            }
+            if (first || ((item.flags ^ mount.flags) & (LilGray | LilOrange | LilAccent))) {
+                LilKeyButton *key = (LilKeyButton *)button;
+                key.tint = item.flags & (LilGray | LilOrange | LilAccent);
+                key.contentTintColor = (item.flags & LilAccent) ? NSColor.alternateSelectedControlTextColor :
+                                       (item.flags & LilOrange) ? NSColor.blackColor : NSColor.labelColor;
+                key.needsDisplay = YES;
+            }
+        } else if (item.kind != LilSymbol) frame = fitted(button, frame);
+    }
+    mount.flags = item.flags;
+    if (!NSEqualRects(frame, control.frame)) {
+        control.frame = frame;
+        if (item.kind == LilSearch) [control.currentEditor.inputContext invalidateCharacterCoordinates];
+    }
+}
+
+- (void)insert:(NSView *)view kind:(uint32_t)kind {
+    // A resize or appearance change can add glass after controls are mounted.
+    // Keep it above the Metal canvas and behind our other views.
+    if (kind == LilGlass) {
+        for (NSView *sibling in _host.subviews) {
+            if ([sibling isKindOfClass:NSControl.class] && _views[@(sibling.tag)].view == sibling) {
+                [_host addSubview:view positioned:NSWindowBelow relativeTo:sibling];
+                return;
+            }
         }
     }
-    if (!NSEqualRects(frame, control.frame)) control.frame = frame;
+    [_host addSubview:view];
 }
 
 - (void)update:(const LilControlSpec *)items count:(size_t)count focused:(uint32_t)focused {
     _updating = YES;
+    LilSearchField *composing = self.composingField;
     NSMutableSet *keep = [NSMutableSet set];
     NSMutableArray<NSControl *> *children = [NSMutableArray array];
-    NSMutableArray<NSValue *> *menuBounds = [NSMutableArray array];
-    _menu = [NSMutableArray array];
+    NSUInteger menuCount = 0;
     NSControl *focus = nil;
     for (size_t i = 0; i < count; ++i) {
         LilControlSpec item = items[i];
         if (!item.id || !isfinite(item.x) || !isfinite(item.y) ||
             !isfinite(item.w) || !isfinite(item.h) || item.w <= 0 || item.h <= 0) continue;
         if (item.kind == LilContextItem) {
-            NSMenuItem *entry = [[NSMenuItem alloc] initWithTitle:string(item.label)
-                action:@selector(choose:) keyEquivalent:@""];
-            entry.target = self;
-            entry.tag = item.id;
-            entry.enabled = (item.flags & LilEnabled) != 0;
-            if (item.symbol) entry.image = [NSImage imageWithSystemSymbolName:string(item.symbol)
-                accessibilityDescription:nil];
-            [_menu addObject:entry];
-            [menuBounds addObject:[NSValue valueWithRect:bounds(item)]];
+            [self updateMenuItem:item atIndex:menuCount++];
             continue;
         }
         NSNumber *key = @(item.id);
         if ([keep containsObject:key]) continue;
         [keep addObject:key];
-        if (_views[key] && _kinds[key].unsignedIntValue != item.kind) [self remove:key];
-        NSView *view = _views[key];
-        if (!view) {
-            view = [self create:item];
-            _views[key] = view;
-            _kinds[key] = @(item.kind);
-            [_host addSubview:view];
+        size_t start = i;
+        if (item.kind == LilSegment)
+            while (i+1 < count && items[i+1].kind == LilSegment && items[i+1].group == item.group) ++i;
+        NSInteger length = (NSInteger)(i-start+1);
+        LilMount *mount = _views[key];
+        if (mount && mount.kind != item.kind) {
+            if (mount.view == composing) continue;
+            [self remove:key];
+            mount = nil;
         }
+        if (mount && item.kind == LilSegment) {
+            // A retained accessibility element for an old segment must never
+            // activate a replacement that happens to occupy the same index.
+            NSSegmentedControl *old = (NSSegmentedControl *)mount.view;
+            BOOL same = old.segmentCount == length;
+            for (NSInteger j = 0; same && j < length; ++j)
+                same = [old tagForSegment:j] == items[start+j].id;
+            if (!same) {
+                [self remove:key];
+                mount = nil;
+            }
+        }
+        if (!mount) {
+            mount = [LilMount new];
+            mount.kind = item.kind;
+            mount.view = [self create:item];
+            _views[key] = mount;
+            [self insert:mount.view kind:item.kind];
+        }
+        NSView *view = mount.view;
         if (item.kind == LilGlass) {
-            view.frame = bounds(item);
+            if (!NSEqualRects(view.frame, bounds(item))) view.frame = bounds(item);
             continue;
         }
         NSControl *control = (NSControl *)view;
         if (item.kind != LilImage) [children addObject:control];
         if (item.id == focused && item.kind != LilImage) focus = control;
         if (item.kind != LilSegment) {
-            [self configure:control item:item];
+            [self configure:mount item:item];
             continue;
         }
         NSSegmentedControl *seg = (NSSegmentedControl *)view;
-        size_t start = i;
-        while (i+1 < count && items[i+1].kind == LilSegment && items[i+1].group == item.group) ++i;
-        NSInteger length = (NSInteger)(i-start+1);
         if (seg.segmentCount != length) seg.segmentCount = length;
         NSRect slot = bounds(item);
-        NSMutableArray *ids = [NSMutableArray array];
         NSInteger selected = -1;
         for (NSInteger j = 0; j < length; ++j) {
             LilControlSpec part = items[start+j];
-            [ids addObject:@(part.id)];
+            if ([seg tagForSegment:j] != part.id) [seg setTag:part.id forSegment:j];
             if (part.id == focused) focus = control;
-            [seg setLabel:string(part.label) forSegment:j];
-            [seg setEnabled:(part.flags & LilEnabled) != 0 forSegment:j];
+            NSString *label = string(part.label);
+            BOOL enabled = (part.flags & LilEnabled) != 0;
+            if (![[seg labelForSegment:j] isEqual:label]) [seg setLabel:label forSegment:j];
+            if ([seg isEnabledForSegment:j] != enabled) [seg setEnabled:enabled forSegment:j];
             if (part.flags & LilSelected) selected = j;
             slot = NSUnionRect(slot, bounds(part));
         }
-        seg.segmentDistribution = NSSegmentDistributionFillEqually;
-        seg.selectedSegment = selected;
-        seg.frame = fitted(seg, slot);
-        _segments[key] = ids;
+        mount.selection = selected;
+        if (seg.selectedSegment != selected) seg.selectedSegment = selected;
+        NSRect frame = fitted(seg, slot);
+        if (!NSEqualRects(seg.frame, frame)) seg.frame = frame;
+    }
+    // A resize can temporarily clip a field out of the layout. Keep its
+    // editor and focus until the input method commits or cancels the mark.
+    if (composing) {
+        [keep addObject:@(composing.tag)];
+        if (![children containsObject:composing]) [children addObject:composing];
+        focus = composing;
     }
     for (NSNumber *key in _views.allKeys)
         if (![keep containsObject:key]) [self remove:key];
-    _menuBounds = menuBounds;
+    if (menuCount < _menu.count)
+        [_menu removeObjectsInRange:NSMakeRange(menuCount, _menu.count - menuCount)];
     _children = children;
     if (_focus != focus || (focus && !focus.currentEditor && _host.window.firstResponder == _host)) {
         if (focus.enabled) {

@@ -67,7 +67,10 @@ pub(super) fn views<A: App>(rt: &Runtime<A>) -> Vec<Control<'_>> {
                 id: el.id,
                 bounds: entry.bounds,
                 label: &el.label,
-                kind: Kind::ContextItem(entry.symbol),
+                kind: Kind::ContextItem {
+                    owner: entry.owner,
+                    symbol: entry.symbol,
+                },
                 selected: false,
                 enabled: el.enabled,
             });

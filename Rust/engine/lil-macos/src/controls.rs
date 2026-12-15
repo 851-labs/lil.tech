@@ -42,7 +42,12 @@ pub enum Kind<'a> {
         tint: Tint,
     },
     /// Offer the command on a secondary click within its bounds.
-    ContextItem(Option<&'a str>),
+    ContextItem {
+        /// Stable owner ID. Replacing it retires old menu actions.
+        owner: u32,
+        /// Optional system image.
+        symbol: Option<&'a str>,
+    },
     /// Decorative glass surface. Put it before the controls it backs.
     Glass,
     /// Decorative symbol that uses the accent tint when selected.
@@ -183,7 +188,11 @@ fn with_specs<T>(controls: &[Control<'_>], f: impl FnOnce(&[Spec]) -> T) -> T {
                     };
                     7
                 }
-                Kind::ContextItem(icon) => {
+                Kind::ContextItem {
+                    owner,
+                    symbol: icon,
+                } => {
+                    group = owner;
                     symbol = icon.map_or(null(), &mut store);
                     8
                 }

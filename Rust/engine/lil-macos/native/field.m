@@ -65,22 +65,7 @@
     // the delegate synchronously, so advance the reported value first.
     NSString *prior = _reported;
     _reported = [text copy];
-    [editor breakUndoCoalescing];
-    // Several model changes can share one AppKit event.
-    NSUndoManager *history = editor.undoManager;
-    BOOL separate = history.groupsByEvent && !history.groupingLevel;
-    if (separate) {
-        history.groupsByEvent = NO;
-        [history beginUndoGrouping];
-    }
-    if (![editor performValidatedReplacementInRange:NSMakeRange(0, editor.string.length)
-            withAttributedString:[[NSAttributedString alloc] initWithString:text]])
-        _reported = prior;
-    [editor breakUndoCoalescing];
-    if (separate) {
-        [history endUndoGrouping];
-        history.groupsByEvent = YES;
-    }
+    if (!LilReplaceFieldText(editor, text)) _reported = prior;
 }
 
 - (void)close {
@@ -121,26 +106,51 @@
     return YES;
 }
 
-// lil has no Edit menu. Keep the native editor responsible for the edits.
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
-    NSTextView *editor = (NSTextView *)self.currentEditor;
+    return LilFieldKeyEquivalent(self, event) || [super performKeyEquivalent:event];
+}
+@end
+
+BOOL LilReplaceFieldText(NSTextView *editor, NSString *text) {
+    [editor breakUndoCoalescing];
+    // Several model changes can share one AppKit event.
+    NSUndoManager *history = editor.undoManager;
+    BOOL separate = history.groupsByEvent && !history.groupingLevel;
+    if (separate) {
+        history.groupsByEvent = NO;
+        [history beginUndoGrouping];
+    }
+    BOOL replaced = [editor performValidatedReplacementInRange:NSMakeRange(0, editor.string.length)
+        withAttributedString:[[NSAttributedString alloc] initWithString:text]];
+    [editor breakUndoCoalescing];
+    if (separate) {
+        [history endUndoGrouping];
+        history.groupsByEvent = YES;
+    }
+    return replaced;
+}
+
+// lil has no Edit menu. Keep the native editor responsible for the edits.
+BOOL LilFieldKeyEquivalent(NSTextField *field, NSEvent *event) {
+    NSTextView *editor = (NSTextView *)field.currentEditor;
     NSEventModifierFlags flags = event.modifierFlags;
     if (!editor || editor.hasMarkedText || !(flags & NSEventModifierFlagCommand) ||
         (flags & (NSEventModifierFlagControl | NSEventModifierFlagOption)))
-        return [super performKeyEquivalent:event];
+        return NO;
 
     NSString *key = event.charactersIgnoringModifiers.lowercaseString;
     if ([key isEqualToString:@"z"]) {
         if (flags & NSEventModifierFlagShift) [editor.undoManager redo];
         else [editor.undoManager undo];
         // Undo can change the editor without a field change notification.
-        [self reportChange];
-    } else if (flags & NSEventModifierFlagShift) return [super performKeyEquivalent:event];
+        if ([field.delegate respondsToSelector:@selector(controlTextDidChange:)])
+            [field.delegate controlTextDidChange:[NSNotification
+                notificationWithName:NSControlTextDidChangeNotification object:field]];
+    } else if (flags & NSEventModifierFlagShift) return NO;
     else if ([key isEqualToString:@"a"]) [editor selectAll:nil];
     else if ([key isEqualToString:@"c"]) [editor copy:nil];
     else if ([key isEqualToString:@"x"]) [editor cut:nil];
     else if ([key isEqualToString:@"v"]) [editor paste:nil];
-    else return [super performKeyEquivalent:event];
+    else return NO;
     return YES;
 }
-@end
