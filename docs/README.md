@@ -1,46 +1,51 @@
 # lil.tech
 
-The [Rust workspace](../Rust/) has three parts. [`engine/`](../Rust/engine/) contains the reusable crates, [`apps/`](../Rust/apps/) contains the apps we build with them, and [`multiplexer/`](../Rust/multiplexer/) manages the desktop window, tabs and panes.
-
-Start with the [engine roadmap](roadmap.md). We’re building five standalone apps to test the public APIs. Work on the multiplexer is paused.
-
-## lil cargos
-
-These are the Rust crates you can use to build a native app. You can use [a spring](../Rust/engine/lil-motion/src/lib.rs) on its own or draw a whole window with [lil-scene](../Rust/engine/lil-scene/src/lib.rs) and [lil-macos](../Rust/engine/lil-macos/src/lib.rs). The plan is to provide a standard set of controls and let you draw your own with the same primitives. Someone adding support for another OS should be able to write a backend without changing the app.
-
-## lil apps
-
-Apps can ship as binaries. We also want you to have the source so you or your agent can change how an app works while you use it. In the [sample inbox](experiments/mail-filter.md), you can edit the filter while writing a reply. The list updates and your draft stays put.
-
-## lil desktop
-
-`lil` is the desktop multiplexer. It runs apps in panes, groups panes into tabs and gives you and your agents the same [workspace commands](commands.md). Try closing a pane before it finishes opening. Focus moves immediately and the panes keep moving.
-
-## lilOS
-
-We haven’t decided what lilOS will be yet.
-
-## What runs today
-
-The Rust workspace builds **offline with zero third-party dependencies**. [lil-session](../Rust/multiplexer/lil-session/src/lib.rs) handles workspace actions and time, [lil-layout](../Rust/multiplexer/lil-layout/src/workspace.rs) calculates pane geometry and [lil-motion](../Rust/engine/lil-motion/src/lib.rs) moves the springs. All three run headless.
-
-On macOS, [AppKit](research/appkit.md) opens the window, Core Text lays out text and Metal draws the frame. We [compared the output](experiments/native-rendering.md#comparison-with-the-prototype) with the original [GPUI prototype](research/gpui.md). The inbox is a local example. We haven’t built the app store yet.
+Use [lil-ui](../Rust/engine/lil-ui/) to build a native Rust app. It gives you controls, layout, drawing, input and a way to drive the app without opening a window. All eight [engine libraries](architecture.md) build offline with **zero third-party crates**.
 
 ## Start here
 
+On a Mac with macOS 14 or later, Xcode and the [pinned Rust toolchain](../Rust/rust-toolchain.toml), run the spring playground from the repository root.
+
+```sh
+cd Rust
+cargo run --offline --locked -p lil-playground
+```
+
+Click **Reverse**, catch the puck while it moves and throw it back. Scrub across the graph to read the velocity at any point. To try the engine from the same directory without a window, run the calculator instead.
+
+```sh
+printf 'digit-1\ndigit-2\nadd\ndigit-3\nequals\n' | cargo run --offline --locked -q -p lil-calculator -- --headless
+```
+
+The last reply should show `15`. The keypad, keyboard shortcuts, CLI and MCP all call the same calculator code.
+
 | Page | What it covers |
 | --- | --- |
-| [Roadmap](roadmap.md) | Five standalone apps and the engine features each one needs. |
-| [Desktop prototype](engine-plan.md) | How we tested event timing, drew the first frame and opened a native window. |
-| [Crates and modules](architecture.md) | Which code belongs in the window, what a headless session owns and how to try a different spring solver. |
-| [Publishing lil cargos](publishing.md) | Read the API docs locally and check what a release to crates.io would include. |
-| [Apps and agents](apps.md) | How a button, the CLI and an MCP tool can share an operation, and how to edit an app while it runs. |
-| [Workspace commands](commands.md) | Open a tab, split a pane and read the layout from a script. |
-| [Research](research/README.md) | 16 projects, with source links, trade-offs and examples. |
-| [Pane and tab behavior](experiments/behavior.md) | Run the headless tests for interrupted motion, focus, keyboard input and dragging. |
-| [Native rendering](experiments/native-rendering.md) | Draw the same scenes directly with Metal at 1× and 2×. |
-| [Swapping the spring solver](experiments/spring-solvers.md) | A second solver passed every spring test. Why did a pane disappear during a tab drag? |
-| [Editing a mail filter](experiments/mail-filter.md) | A small Rust experiment that keeps the previous filter running if an edit breaks the build. |
+| [Build your first app](getting-started.md) | Start with a counter in a fresh project, add your own drawing and run all five apps. |
+| [Roadmap](roadmap.md) | What each app tests and what’s still missing. |
+| [Crates and modules](architecture.md) | How input reaches the screen, where animation runs and how to supply a platform backend. |
+| [Apps and agents](apps.md) | Discover actions, work with a running window and reject stale writes in Notes. |
+| [Testing the engine](experiments/standalone.md) | Compare command results, native renders, text layout and replay at different frame rates. |
+| [Publishing lil cargos](publishing.md) | Read the Rust API locally and check the eight packages before a release. |
+| [Research](research/README.md) | How other frameworks handle the same problems, with source links and examples. |
+
+## What runs today
+
+### lil cargos
+
+[`Rust/engine/`](../Rust/engine/) contains the reusable libraries. Use `lil-motion` alone to simulate springs, draw directly with `lil-scene` or start with `lil-ui` and its stock controls. You can replace a control’s drawing while keeping its focus, input and accessibility behavior. [macOS](../Rust/engine/lil-macos/) is the only native window backend so far.
+
+### lil apps
+
+[`Rust/apps/`](../Rust/apps/) contains Calculator, Settings, Files, Notes and Playground. They work independently of the desktop. The examples keep data in memory. Files can also browse a real directory read-only. The older [Mail experiment](experiments/mail-filter.md) shows how an agent can change a filter while a person writes a reply.
+
+### lil desktop
+
+[`Rust/multiplexer/`](../Rust/multiplexer/) holds the pane and tab manager. **Development is paused** while we work on the engine. The [prototype](engine-plan.md) still runs and has its own [commands](commands.md), [behavior tests](experiments/behavior.md), [rendering comparisons](experiments/native-rendering.md) and [spring experiments](experiments/spring-solvers.md).
+
+### lilOS
+
+We haven’t decided what lilOS will be yet.
 
 ## Try the prototype
 
@@ -87,13 +92,14 @@ The [pre-commit hook](../.githooks/pre-commit) checks staged whitespace and runs
 
 Run `git hook run pre-commit` to check what you’ve staged. A failed check stops the commit. Push each working checkpoint to `main` with `git push origin main`.
 
-On a logged-in Mac, run `python3 Rust/check-native.py` from the repository root to [check the window and its clients](commands.md#control-the-sample-inbox). It builds offline and runs the AppKit, CLI, MCP and editable inbox tests in parallel. The windows stay hidden. This check runs separately from the hook.
+Run `python3 -E Rust/check-engine.py` from the repository root to check the five standalone apps. On a logged-in Mac with the WASI target installed, `python3 -E Rust/check-engine.py --native --wasi` adds hidden native windows and a second runtime. See the [setup instructions and coverage](experiments/standalone.md).
+
+For the desktop, run `python3 -E Rust/check-native.py` on a logged-in Mac to [check the window and its clients](commands.md#control-the-sample-inbox). It builds offline and runs the AppKit, CLI, MCP and editable inbox tests in parallel. The windows stay hidden. Both test runners are separate from the hook.
 
 GitHub accepts direct pushes from anyone with write access. The hook runs only in clones that enable it. GitHub Actions still handles [site deployments](../.github/workflows/main.yml) and [preview deployments](../.github/workflows/pr.yml) for pull requests.
 
 ## How the window draws a frame
 
-1. **Read input in order.** Several mouse moves can arrive between frames. Keep each timestamp so we can [estimate the tab’s speed](research/chenguini.md#how-the-flick-demo-picks-a-corner) when you let go.
-2. **Advance motion to the input time.** A spring has a position, velocity and target. When you close a sidebar halfway through opening it, the target changes. The sidebar can keep opening briefly as it slows down. [Rune](research/rune.md#interrupting-an-animation) and [SwiftUI](research/swiftui.md#reversing-a-spring) show how this works.
-3. **Calculate what’s visible.** Grab a tab where it appears, keeping the distance from the pointer to its edge. Navigate by keyboard using the [settled layout](../Rust/multiplexer/lil-layout/src/workspace.rs). Moving a [focus ring](research/flutter.md#repainting-a-focus-ring) can reuse the text underneath. Resizing a pane can [change the line breaks](research/pretext.md#what-can-change-when-the-height-stays-the-same).
-4. **Draw on demand.** Request another frame while something moves. Once the last spring settles and there’s no pending drawing, wait for input. Start by drawing the full frame and measure before adding partial repaints.
+When you click **Reverse**, Rust samples the spring at the time of the click and gives it a new target. Its position and velocity carry over. At the next display refresh, Rust samples the new motion and sends drawing commands to Metal.
+
+A button changing color can reuse its layout. A narrower window can force text to wrap again. The runtime requests frames while something moves, then waits for input. The [walkthrough](architecture.md#from-input-to-a-frame) shows which parts of the app run in each case.
