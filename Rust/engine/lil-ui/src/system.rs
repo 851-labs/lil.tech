@@ -49,3 +49,211 @@ pub struct SystemStyle {
     /// Prefer solid surfaces.
     pub reduce_transparency: bool,
 }
+
+use crate::{ButtonStyle, Control, Rect, Role, Ui, layout};
+use std::collections::HashMap;
+
+/// A system bezel tint. The OS resolves it when drawing the button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tint {
+    /// Standard button.
+    Standard,
+    /// Secondary function.
+    Gray,
+    /// Orange highlight.
+    Orange,
+    /// User's accent color.
+    Accent,
+}
+
+/// How to present a [Ui::system_button]. Each button still needs an
+/// accessible label and the same action it would use on the canvas.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ButtonFace {
+    /// Standard push button.
+    Push,
+    /// Use the accent color to distinguish the primary action.
+    Prominent,
+    /// Show a system symbol. The label doubles as a tooltip.
+    Symbol(&'static str),
+    /// Fill a variable-height slot and use tabular digits.
+    Flexible(f32, Tint),
+}
+
+/// Explicit presentation for a control that already has an ID and an action.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Widget {
+    /// System button.
+    Button(ButtonFace),
+    /// Trailing switch. The canvas draws its row label.
+    Switch,
+    /// Segment in a single-selection group identified by its first member.
+    Segment(u32),
+    /// Persistent search field.
+    Search,
+}
+
+/// A floating surface behind the controls or a non-interactive image.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Decoration {
+    /// Floating control background.
+    Glass,
+    /// A system symbol and whether it uses the accent tint.
+    Symbol(&'static str, bool),
+}
+
+/// A menu entry that refers to an existing control's label, enabled state
+/// and action. Only available within the supplied bounds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ContextItem {
+    /// Point-space area that accepts a context click.
+    pub bounds: Rect,
+    /// ID of the existing control.
+    pub target: u32,
+    /// Optional system image.
+    pub symbol: Option<&'static str>,
+}
+
+/// Native presentation requests for this layout. Iterate the runtime's
+/// elements in declaration order to group segments and resolve titles.
+#[derive(Default)]
+pub struct SystemControls {
+    pub(crate) widgets: HashMap<u32, Widget>,
+    pub(crate) decorations: Vec<(u32, Rect, Decoration)>,
+    pub(crate) menu: Vec<ContextItem>,
+}
+
+impl SystemControls {
+    /// Presentation for a visible control. A missing ID stays on the canvas.
+    pub fn widget(&self, id: u32) -> Option<Widget> {
+        self.widgets.get(&id).copied()
+    }
+
+    /// Decorative views in paint order.
+    pub fn decorations(&self) -> &[(u32, Rect, Decoration)] {
+        &self.decorations
+    }
+
+    /// Context menu entries in declaration order.
+    pub fn menu(&self) -> &[ContextItem] {
+        &self.menu
+    }
+}
+
+impl<A> Ui<A> {
+    fn hosted(&self, rect: Rect) -> bool {
+        self.system.is_some()
+            && rect.w > 0.
+            && rect.h > 0.
+            && rect.x >= self.clip.x
+            && rect.y >= self.clip.y
+            && rect.right() <= self.clip.right()
+            && rect.bottom() <= self.clip.bottom()
+    }
+
+    fn style(&self) -> ButtonStyle {
+        if let Some(s) = self.system {
+            ButtonStyle {
+                fill: s.control,
+                text: s.text,
+                focus: s.focus,
+                size: s.body,
+                bold: false,
+                ..ButtonStyle::default()
+            }
+        } else {
+            ButtonStyle::default()
+        }
+    }
+
+    /// Request a native button. A portable or clipped view draws a
+    /// labeled button with the same ID and action.
+    pub fn system_button(&mut self, id: u32, rect: Rect, button: Control<A>, face: ButtonFace) {
+        assert_eq!(button.role, Role::Button, "expected Control::button");
+        self.button_enabled(
+            id,
+            rect,
+            button.label,
+            button.action,
+            self.style(),
+            button.enabled,
+        );
+        if self.hosted(rect) {
+            self.controls.widgets.insert(id, Widget::Button(face));
+        }
+    }
+
+    /// Lay out a label and an independently drawn system switch on one row.
+    /// A click on the label and activation of the switch share one target.
+    pub fn system_switch(
+        &mut self,
+        id: u32,
+        rect: Rect,
+        label: impl Into<String>,
+        checked: bool,
+        action: A,
+    ) {
+        self.toggle(id, rect, label, checked, action, self.style());
+        if self.hosted(rect) {
+            self.controls.widgets.insert(id, Widget::Switch);
+        }
+    }
+
+    /// Show a single selection as equally sized segments. Each entry is
+    /// (ID, label, action). Pass `None` when no preset matches a custom value.
+    pub fn segmented<const N: usize>(
+        &mut self,
+        rect: Rect,
+        choices: [(u32, &str, A); N],
+        selected: Option<u32>,
+    ) {
+        let Some(&(group, _, _)) = choices.first() else {
+            return;
+        };
+        let cells = layout::row(rect, 0., [layout::Track::Weight(1.); N]);
+        let native = self.hosted(rect) && cells.iter().all(|r| r.w > 0.);
+        for ((id, label, action), cell) in choices.into_iter().zip(cells) {
+            self.choice(id, cell, label, selected == Some(id), action, self.style());
+            if native {
+                self.controls.widgets.insert(id, Widget::Segment(group));
+            }
+        }
+    }
+
+    /// Keep a system search field mounted even while it lacks keyboard focus.
+    pub fn search(&mut self, id: u32, rect: Rect, value: &str, placeholder: &str) {
+        self.field_styled(id, rect, value, placeholder, self.style());
+        if self.hosted(rect) {
+            self.controls.widgets.insert(id, Widget::Search);
+        }
+    }
+
+    /// Place a noninteractive system view behind the native controls in
+    /// this area. Reserve an ID distinct from every other element.
+    /// Returns false when the app should draw its own fallback.
+    pub fn decorate(&mut self, id: u32, rect: Rect, decoration: Decoration) -> bool {
+        if !self.hosted(rect)
+            || (decoration == Decoration::Glass
+                && self.system.is_some_and(|s| s.reduce_transparency))
+        {
+            return false;
+        }
+        self.reserve_decoration(id);
+        self.controls.decorations.push((id, rect, decoration));
+        true
+    }
+
+    /// Offer a visible button in the context menu over this region.
+    /// A missing button has no menu entry.
+    pub fn context_item(&mut self, bounds: Rect, target: u32, symbol: Option<&'static str>) {
+        if self.system.is_some()
+            && let Some(bounds) = self.clip.intersection(bounds)
+        {
+            self.controls.menu.push(ContextItem {
+                bounds,
+                target,
+                symbol,
+            });
+        }
+    }
+}

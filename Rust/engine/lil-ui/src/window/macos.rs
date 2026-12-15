@@ -1,4 +1,5 @@
 //! The only part of lil-ui that calls a particular operating system.
+mod controls;
 mod paragraph;
 
 use super::{Window, live::Live};
@@ -73,13 +74,19 @@ impl<A: App> window::Window for Host<A> {
         let at = self.elapsed(at);
         let rt = &mut self.app;
         rt.set_reduced_motion(reduce_motion);
+        if self.system_style
+            && matches!(input, Native::Resize { .. })
+            && let Some(style) = lil_macos::appearance::Appearance::current()
+        {
+            rt.set_system_style(Some(style.into()));
+        }
         // The first resize also services any call queued before the window
         // was ready to receive wake notifications.
         if matches!(input, Native::Wake | Native::Resize { .. })
             && let Some(live) = &self.live
             && live.dispatch(rt, at, window::editor_is_composing())
         {
-            editors(rt);
+            synchronize(rt);
         }
         let drag = !self.system_style && matches!(input, Native::Press { y, .. } if y < 32.);
         // A delayed arrow or Escape from the previous focus owner must not
@@ -121,14 +128,10 @@ impl<A: App> window::Window for Host<A> {
                 | Event::Submit(_)
                 | Event::Input(Input::Activate(_) | Input::Release { .. })
         );
+        let activate = matches!(event, Event::Input(Input::Activate(_)));
         let reply = rt.input(at, event);
-        if focus != rt.focused() || (command && reply.handled) {
-            editors(rt);
-        }
-        // Retire the unfocused field as soon as AppKit mounts its editor.
-        // A second accessibility action may arrive before the next frame.
-        if focus != rt.focused() && rt.native_editors().field.is_some() {
-            publish_accessibility(rt);
+        if focus != rt.focused() || activate || (command && reply.handled) {
+            synchronize(rt);
         }
         if let Some(error) = rt.take_error() {
             eprintln!("{error}");
@@ -152,15 +155,14 @@ impl<A: App> window::Window for Host<A> {
         if (width, height) != (bounds.w, bounds.h) {
             rt.input(at, Event::Resize { width, height });
         }
-        let scene = rt.draw_with(
+        let scene = rt.draw_hosted(
             at,
             DrawOptions {
                 native_editors: true,
                 paragraph: Some(&mut paragraph::paint),
             },
         );
-        editors(rt);
-        publish_accessibility(rt);
+        synchronize(rt);
         (scene, rt.needs_frame())
     }
 }
@@ -194,6 +196,13 @@ impl From<lil_macos::appearance::Appearance> for crate::SystemStyle {
     }
 }
 
+// A second keystroke or accessibility action can arrive before the next frame.
+fn synchronize<A: App>(rt: &Runtime<A>) {
+    editors(rt);
+    controls::sync(rt);
+    publish_accessibility(rt);
+}
+
 fn publish_accessibility<A: App>(rt: &Runtime<A>) {
     let focused = rt.focused();
     let mounted = rt.native_editors().document.map(|e| e.id);
@@ -202,6 +211,10 @@ fn publish_accessibility<A: App>(rt: &Runtime<A>) {
         .iter()
         .filter_map(|e| {
             let (id, name, r) = (e.id, e.label.as_str(), e.bounds);
+            // AppKit exposes mounted controls and segments itself.
+            if rt.system_controls().widget(id).is_some() {
+                return None;
+            }
             Some(match e.role {
                 Role::Label => ViewControl::label(id, name, r),
                 Role::Button => ViewControl::button(id, name, r, e.enabled),
@@ -226,12 +239,15 @@ fn field_bounds(rect: crate::Rect) -> crate::Rect {
 
 fn editors<A: App>(rt: &Runtime<A>) {
     let mounted = rt.native_editors();
-    let field = mounted.field.map(|e| TextField {
-        id: e.id.try_into().unwrap(),
-        bounds: field_bounds(e.bounds),
-        initial: &e.text,
-        placeholder: &e.placeholder,
-    });
+    let field = mounted
+        .field
+        .filter(|e| rt.system_controls().widget(e.id).is_none())
+        .map(|e| TextField {
+            id: e.id.try_into().unwrap(),
+            bounds: field_bounds(e.bounds),
+            initial: &e.text,
+            placeholder: &e.placeholder,
+        });
     let document = mounted.document;
     let editor = document.map(|e| TextEditor {
         id: e.id.try_into().unwrap(),

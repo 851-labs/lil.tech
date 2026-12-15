@@ -94,13 +94,18 @@ impl<A: App> Runtime<A> {
         self.ui.native_editors(self.focused())
     }
 
-    // Keep field values out of Element, inspect output and multiline controls.
-    #[cfg(all(feature = "native", target_os = "macos"))]
-    pub(crate) fn field_value(&self, id: u32) -> Option<&str> {
+    /// The model's single-line field value for a native host. This can be
+    /// private data. It is excluded from inspection and accessible labels.
+    pub fn field_value(&self, id: u32) -> Option<&str> {
         self.ui
             .editor_for(id)
             .filter(|e| !e.multiline)
             .map(|e| e.text.as_str())
+    }
+
+    /// Requests for the host, including menu entries and decorative surfaces.
+    pub fn system_controls(&self) -> &crate::SystemControls {
+        &self.ui.controls
     }
 
     /// Snapshot the cumulative counters without resetting them.
@@ -419,10 +424,20 @@ impl<A: App> Runtime<A> {
     /// Read [Self::elements] and [Self::native_editors] after drawing so their
     /// positions match this frame, including any movement since the last input.
     pub fn draw_with(&mut self, at: Duration, options: DrawOptions<'_>) -> Scene {
+        self.draw_frame(at, options, false)
+    }
+
+    /// Leave mounted system widgets to the host, which must display them
+    /// using [Self::system_controls] and [Self::elements] after this call.
+    pub fn draw_hosted(&mut self, at: Duration, options: DrawOptions<'_>) -> Scene {
+        self.draw_frame(at, options, true)
+    }
+
+    fn draw_frame(&mut self, at: Duration, options: DrawOptions<'_>, hosted: bool) -> Scene {
         self.tick(at);
         self.stats.frames += 1;
         self.dirty = false;
-        self.ui.paint(&self.buttons, &self.motion, options)
+        self.ui.paint(&self.buttons, &self.motion, hosted, options)
     }
 }
 

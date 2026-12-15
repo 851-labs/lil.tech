@@ -150,7 +150,8 @@ enum Binding<A> {
 pub struct Ui<A> {
     pub(crate) system: Option<crate::SystemStyle>,
     bounds: Rect,
-    clip: Rect,
+    pub(crate) clip: Rect,
+    pub(crate) controls: crate::SystemControls,
     bindings: HashMap<u32, Binding<A>>,
     items: Vec<Item>,
     pub(crate) elements: Vec<Element>,
@@ -162,6 +163,7 @@ impl<A> Ui<A> {
     pub(crate) fn new(bounds: Rect) -> Self {
         Self {
             system: None,
+            controls: crate::SystemControls::default(),
             bounds,
             clip: bounds,
             bindings: HashMap::new(),
@@ -531,6 +533,13 @@ impl<A> Ui<A> {
         }
     }
 
+    pub(crate) fn reserve_decoration(&mut self, id: u32) {
+        assert!(
+            id != 0 && self.bindings.insert(id, Binding::Label).is_none(),
+            "expected a unique, nonzero decoration id, got {id}"
+        );
+    }
+
     fn element(
         &mut self,
         id: u32,
@@ -592,6 +601,7 @@ impl<A> Ui<A> {
         &self,
         buttons: &Buttons,
         motion: &Animations<u32>,
+        hosted: bool,
         mut options: DrawOptions<'_>,
     ) -> Scene {
         let mut scene = Scene::new(self.bounds);
@@ -629,6 +639,21 @@ impl<A> Ui<A> {
                 Paint::Control(index, style) => {
                     let control = state(*index, r);
                     let el = control.element;
+                    if hosted && let Some(widget) = self.controls.widget(el.id) {
+                        if widget == crate::Widget::Switch {
+                            let label = Rect::new(r.x, r.y, (r.w - 48.).max(0.), r.h);
+                            s.text_with_overflow(
+                                label,
+                                &el.label,
+                                style.size,
+                                style.text,
+                                false,
+                                Align::Left,
+                                TextOverflow::Ellipsis,
+                            );
+                        }
+                        return;
+                    }
                     let focused = control.input.focused;
                     let alpha = if el.enabled { 1. } else { 0.44 };
                     let text = style.text.opacity(alpha);
