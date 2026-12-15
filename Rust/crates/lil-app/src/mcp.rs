@@ -3,6 +3,22 @@
 
 use std::{io, path::Path};
 
+/// CLI exit status follows the same top-level JSON boolean as MCP's isError.
+#[cfg(target_os = "macos")]
+pub fn reply_ok(reply: &str) -> bool {
+    unsafe extern "C" {
+        fn lil_workspace_reply_ok(bytes: *const u8, len: usize) -> bool;
+    }
+    // SAFETY: Foundation reads exactly this UTF-8 slice during the call.
+    unsafe { lil_workspace_reply_ok(reply.as_ptr(), reply.len()) }
+}
+
+// Other Unix builds have no Foundation. Keep accepting lil's canonical wire format.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn reply_ok(reply: &str) -> bool {
+    reply == r#"{"ok":true}"# || reply.starts_with(r#"{"ok":true,"#)
+}
+
 #[cfg(not(target_os = "macos"))]
 pub fn serve(_: &Path, _: bool) -> io::Result<()> {
     Err(io::Error::new(

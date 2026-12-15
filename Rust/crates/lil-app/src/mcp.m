@@ -69,15 +69,27 @@ static NSDictionary *toolError(NSString *text) {
     return @{@"isError": @YES, @"content": @[@{@"type": @"text", @"text": text}]};
 }
 
+static NSDictionary *workspaceReply(NSData *data) {
+    if (!data.length || memchr(data.bytes, 0, data.length)) return nil;
+    NSDictionary *body = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (!object(body) || ![body[@"ok"] isKindOfClass:NSNumber.class] ||
+        CFGetTypeID((__bridge CFTypeRef)body[@"ok"]) != CFBooleanGetTypeID()) return nil;
+    return body;
+}
+
+bool lil_workspace_reply_ok(const uint8_t *bytes, size_t length) {
+    @autoreleasepool {
+        NSDictionary *body = workspaceReply([NSData dataWithBytes:bytes length:length]);
+        return [body[@"ok"] boolValue];
+    }
+}
+
 static NSDictionary *execute(Bridge *bridge, NSString *line) {
     const char *reply = bridge->request(bridge->client, line.UTF8String);
     if (!reply) return toolError(@"Workspace request failed. Check status before retrying a change.");
     NSString *text = [NSString stringWithUTF8String:reply];
-    NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
-    NSDictionary *body = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-    if (!object(body) || ![body[@"ok"] isKindOfClass:NSNumber.class] ||
-        CFGetTypeID((__bridge CFTypeRef)body[@"ok"]) != CFBooleanGetTypeID())
-        return toolError(@"Invalid reply from the lil workspace.");
+    NSDictionary *body = workspaceReply([text dataUsingEncoding:NSUTF8StringEncoding]);
+    if (!body) return toolError(@"Invalid reply from the lil workspace.");
     return @{@"isError": [body[@"ok"] boolValue] ? @NO : @YES, @"structuredContent": body,
              @"content": @[@{@"type": @"text", @"text": text}]};
 }

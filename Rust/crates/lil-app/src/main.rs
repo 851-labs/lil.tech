@@ -71,7 +71,7 @@ fn run() -> Result<ExitCode, String> {
             let reply = ipc::request(path_arg(path)?, &command.join(" "))
                 .map_err(|e| format!("{path} — {e}"))?;
             println!("{reply}");
-            if !reply.starts_with(r#"{"ok":true,"#) && reply != r#"{"ok":true}"# {
+            if !mcp::reply_ok(&reply) {
                 return Ok(ExitCode::FAILURE);
             }
         }

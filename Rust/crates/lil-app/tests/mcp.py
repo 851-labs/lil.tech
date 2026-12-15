@@ -59,16 +59,42 @@ def protocols(path):
     assert unreachable["result"]["isError"] is True and unreachable["result"]["resultType"] == "complete"
 
 
+def respond(listener, command, response):
+    with listener.accept()[0] as peer:
+        peer.settimeout(3)
+        assert peer.makefile("rb").readline() == command.encode() + b"\n"
+        data = response if isinstance(response, bytes) else json.dumps(response).encode()
+        peer.sendall(data + b"\n")
+
+
 def against_host(path, listener, frames, replies, mail=False):
     # Require exactly one connection per expected command, in order.
     with ThreadPoolExecutor(1) as pool:
         task = pool.submit(exchange, path, frames, mail)
         for command, response in replies:
-            with listener.accept()[0] as peer:
-                peer.settimeout(3)
-                assert peer.makefile("rb").readline() == command.encode() + b"\n"
-                peer.sendall(json.dumps(response).encode() + b"\n")
+            respond(listener, command, response)
         return task.result()
+
+
+def socket_replies(path, listener):
+    # Both clients must read a top-level JSON boolean, regardless of field order or spacing.
+    cases = [(b'{"ok":true}', True), (b'  {"items":[{"ok":false}], "ok" : true } ', True),
+             (b'{"ok":false}', False), (b'{"nested":{"ok":true}}', False),
+             (b'{"ok":"true"}', False), (b'{"ok":1}', False), (b'{"ok":null}', False),
+             (b'[{"ok":true}]', False), (b'{"ok":true,"nested":', False),
+             (b'{"ok":true}\x00', False), (b'{"ok":true}{}', False)]
+    for data, ok in cases:
+        with subprocess.Popen([sys.argv[1], "--socket", path, "status"], stdout=subprocess.PIPE) as cli:
+            respond(listener, "status", data)
+            stdout, _ = cli.communicate(timeout=5)
+            assert stdout == data + b"\n" and cli.returncode == (0 if ok else 1), data
+
+    frames = [initialize(), rpc("notifications/initialized")]
+    frames.extend(rpc("tools/call", i + 2, name="status") for i in range(len(cases)))
+    rows = against_host(path, listener, frames, [("status", data) for data, _ in cases])[1:]
+    assert len(rows) == len(cases)
+    for row, (data, ok) in zip(rows, cases):
+        assert row["result"]["isError"] is (not ok), data
 
 
 def calls(path, listener):
@@ -174,6 +200,7 @@ if __name__ == "__main__":
             listener.bind(path)
             listener.listen()
             listener.settimeout(5)
+            socket_replies(path, listener)
             calls(path, listener)
             mail_tools(path, listener)
     print("MCP discovery, negotiation, all 34 workspace commands and opt-in Mail tools passed.")
