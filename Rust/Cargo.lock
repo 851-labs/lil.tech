@@ -123,3 +123,10 @@ dependencies = [
  "lil-motion",
  "lil-scene",
 ]
+
+[[package]]
+name = "lil-ui-playground"
+version = "0.0.0"
+dependencies = [
+ "lil-ui",
+]
