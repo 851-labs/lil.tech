@@ -30,7 +30,7 @@ An agent should be able to discover the available actions, inspect the current s
 
 Split a pane downward from a shortcut, a menu, the CLI and MCP. Compare the resulting rectangles in a headless test. In Diri’s source the [MCP tool](https://github.com/cristicretu/diri/blob/d809808c9e739feead6ab33c74276dc0125dd1a3/diri-odin/src/mcp_diri.odin#L1002-L1006) accepts `bottom`. The [code receiving the request](https://github.com/cristicretu/diri/blob/d809808c9e739feead6ab33c74276dc0125dd1a3/diri-odin/src/main.odin#L1941-L1962) treats every direction except left as right. The [keyboard path](https://github.com/cristicretu/diri/blob/d809808c9e739feead6ab33c74276dc0125dd1a3/diri-odin/src/main.odin#L5391-L5397) handles down separately. This comparison comes from reading the source.
 
-For a smaller first test, select a tab by workspace and tab ID. Reorder it and try again. The result should identify the same tab. Close the tab and retry. The command should report that the target is gone, even while the closing tab is still visible.
+The [headless tests](../Rust/crates/lil-session/tests/selection.rs) already compare a tab click with a call to [`session.select_tab(at, id)`](architecture.md#selecting-a-tab). Reordering the tab preserves its ID. Closing it makes the next call return `TabGone` while the tab is still visible. When we add CLI and MCP support, run the same checks through both interfaces, including workspace lookup and permission checks.
 
 ## Editing an installed app
 

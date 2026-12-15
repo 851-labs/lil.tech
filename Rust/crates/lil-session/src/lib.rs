@@ -6,11 +6,31 @@
 mod action;
 mod pointer;
 
-use std::time::Duration;
+use std::{fmt, time::Duration};
 
-use lil_layout::{Rect, Workspace};
+use lil_layout::{PaneId, Rect, TabId, Workspace};
 
 pub use action::Action;
+
+/// Where the next pane operation will go, even while the view is moving.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Selection {
+    pub active_tab: TabId,
+    pub focused_pane: PaneId,
+}
+
+/// The requested tab has closed or was never open in this workspace.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TabGone(pub TabId);
+
+impl fmt::Display for TabGone {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self(TabId(id)) = self;
+        write!(f, "tab {id} is not open in this workspace")
+    }
+}
+
+impl std::error::Error for TabGone {}
 
 #[derive(Default)]
 pub struct Session {
@@ -26,6 +46,24 @@ impl Session {
 
     pub fn workspace(&self) -> &Workspace {
         &self.workspace
+    }
+
+    /// Reads the current tab and focus without advancing time or drawing a frame.
+    pub fn selection(&self) -> Selection {
+        Selection {
+            active_tab: self.workspace.active_tab(),
+            focused_pane: self.workspace.focused_pane(),
+        }
+    }
+
+    /// Selects a tab by its ID from [`Workspace::tab_ids`], in this session only.
+    /// Advances to the input time even if the tab has already closed.
+    pub fn select_tab(&mut self, at: Duration, tab: TabId) -> Result<Selection, TabGone> {
+        self.advance_for_input(at);
+        if !self.workspace.activate_tab(tab) {
+            return Err(TabGone(tab));
+        }
+        Ok(self.selection())
     }
 
     pub fn time(&self) -> Duration {

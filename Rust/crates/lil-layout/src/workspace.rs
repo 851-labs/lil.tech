@@ -25,6 +25,7 @@ use crate::tree::{
     DividerId, Ids, Mode, Node, POINT_PRECISION, Pane, PaneId, Tile, UNIT_PRECISION,
 };
 
+/// Identifies one tab within a workspace, even when the tab changes position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TabId(pub u32);
 
@@ -921,11 +922,16 @@ impl Workspace {
         });
     }
 
-    /// Makes a tab the active one, as a click on it does.
-    pub fn activate_tab(&mut self, id: TabId) {
-        if self.tabs.iter().any(|tab| tab.id == id && !tab.exiting) {
-            self.edit_tabs(|workspace| workspace.active = id);
+    /// Selects a live tab. Returns true even if it was already active.
+    pub fn activate_tab(&mut self, id: TabId) -> bool {
+        if self.active == id {
+            return true;
         }
+        if !self.tabs.iter().any(|tab| tab.id == id && !tab.exiting) {
+            return false;
+        }
+        self.edit_tabs(|workspace| workspace.active = id);
+        true
     }
 
     /// Makes the next tab the active one (or the previous one), wrapping round.

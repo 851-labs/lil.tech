@@ -56,7 +56,8 @@ Rust/crates/
 │   │   ├── action.rs       Map actions to operations and decide which repeat
 │   │   └── pointer.rs      Track a press or drag until release
 │   └── tests/
-│       └── behavior.rs     Replay input through the public API
+│       ├── behavior.rs     Replay input through the public API
+│       └── selection.rs    Check selection by ID after a reorder or close
 ├── lil-layout/
 │   └── src/
 │       ├── lib.rs          Export the types callers need
@@ -76,18 +77,14 @@ Spring calculations run on the CPU, on the UI thread in the app. `session.advanc
 
 ## Selecting a tab
 
-Today a click selects a tab by ID. The numbered shortcuts use `Action::GoToTab(index)`. An index can change while you’re rearranging tabs, so we’ll need a way to select a tab by ID from a script too.
+Suppose Mail moves from third to first. The numbered shortcut `Action::GoToTab(2)` still selects the third tab. A script that saved Mail’s `TabId` can follow it to its new position.
 
-Here’s the proposed API for an agent selecting the Mail tab.
+Read `session.workspace().tab_ids()` for the live tabs in bar order. A [click](../Rust/crates/lil-session/src/pointer.rs) and a script both call [`session.select_tab(at, id)`](../Rust/crates/lil-session/src/lib.rs). The session advances to the input time, then asks [layout](../Rust/crates/lil-layout/src/workspace.rs) to select the tab.
 
-1. A click gives us the ID of the tab under the pointer. A [CLI or MCP request](apps.md#checking-the-result) gives the host a workspace ID and a tab ID. The host checks access and finds the session.
-2. Both paths call `session.dispatch(at, Action::SelectTab(id))`. The session advances time and checks the ID against the [live tabs](../Rust/crates/lil-layout/src/workspace.rs).
-3. If Mail moved from third to first, the ID still selects Mail. If Mail closed, the caller gets `TabGone` even if the last frame still shows it shrinking.
-4. On success, the caller gets the active tab and focused pane. It can read the result immediately, while the highlight is still moving.
+- If Mail is open, the call returns `Ok(Selection { active_tab, focused_pane })`, even if Mail was already active. You can also read `session.selection()` at any time.
+- If Mail closed, the call returns `Err(TabGone(id))`. The [tests](../Rust/crates/lil-session/tests/selection.rs) check this while Mail is still shrinking in `session.workspace().frame()`.
 
-Today, `session.workspace().active_tab()` and `focused_pane()` tell us where the next command will go. `session.workspace().frame()` tells the renderer what to draw. A closing pane can still appear in that frame after focus has moved.
-
-We tried the Rust API in a temporary crate. Eight headless tests passed, including the reorder and close case. It used just `lil-layout` and `lil-motion`. The test called the API directly. CLI and MCP integration are still ahead.
+A tab ID belongs to one workspace. When we add [CLI and MCP support](apps.md#checking-the-result), the host will need to check access and look up the session by workspace ID before it passes the tab ID to the session.
 
 ## Trying a different spring solver
 

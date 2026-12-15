@@ -37,8 +37,7 @@ impl Session {
 
     pub fn press_tab(&mut self, at: Duration, tab: TabId, x: f32) {
         self.cancel_pointer(at);
-        self.workspace.activate_tab(tab);
-        if self.workspace.active_tab() == tab {
+        if self.select_tab(at, tab).is_ok() {
             self.capture = Some(Capture::TabPress { tab, x });
         }
     }
