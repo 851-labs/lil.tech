@@ -8,7 +8,9 @@ Our goal is a **native Rust engine with no third-party dependencies**. The proto
 
 | Page | What it covers |
 | --- | --- |
+| [Apps and agents](apps.md) | How a button, the CLI and an MCP tool can share an operation, and how to edit an app while it runs. |
 | [Research](research/README.md) | 15 projects, with source links, trade-offs and examples. |
+| [Editing a mail filter](experiments/mail-filter.md) | A small Rust experiment that keeps the previous filter running if an edit breaks the build. |
 
 ## Try the prototype
 
