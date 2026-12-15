@@ -2,7 +2,9 @@
 
 The prototype is a window manager. Open a tab, split a pane, then close it before it finishes opening. Focus changes immediately and the panes keep moving. We want that behavior to hold when each pane contains a real app.
 
-Our goal is a **native Rust engine with no third-party dependencies**. The prototype already uses [lil-layout](../Rust/crates/lil-layout/src/workspace.rs) for pane geometry and [lil-motion](../Rust/crates/lil-motion/src/lib.rs) for springs. [GPUI](research/gpui.md) still handles windows, input and drawing. On macOS we plan to call [AppKit](research/appkit.md), Core Text and Metal directly.
+Our goal is a **native Rust engine with no third-party dependencies**. You can already run the multiplexer without a window. [lil-session](../Rust/crates/lil-session/src/lib.rs) handles workspace actions and time, [lil-layout](../Rust/crates/lil-layout/src/workspace.rs) calculates pane geometry and [lil-motion](../Rust/crates/lil-motion/src/lib.rs) moves the springs. These three crates depend only on our code and the Rust standard library.
+
+The prototype still uses [GPUI](research/gpui.md) to open a window, receive events and draw. On macOS we plan to call [AppKit](research/appkit.md), Core Text and Metal directly.
 
 ## Start here
 
@@ -12,7 +14,7 @@ Our goal is a **native Rust engine with no third-party dependencies**. The proto
 | [Crates and modules](architecture.md) | Which code belongs in the window, what a headless session owns and how to try a different spring solver. |
 | [Apps and agents](apps.md) | How a button, the CLI and an MCP tool can share an operation, and how to edit an app while it runs. |
 | [Research](research/README.md) | 16 projects, with source links, trade-offs and examples. |
-| [Pane and tab behavior](experiments/behavior.md) | Six runnable tests for interrupted motion, focus and keyboard input. |
+| [Pane and tab behavior](experiments/behavior.md) | Run the headless tests for interrupted motion, focus, keyboard input and dragging. |
 | [Swapping the spring solver](experiments/spring-solvers.md) | A second solver passed every spring test. Why did a pane disappear during a tab drag? |
 | [Editing a mail filter](experiments/mail-filter.md) | A small Rust experiment that keeps the previous filter running if an edit breaks the build. |
 
