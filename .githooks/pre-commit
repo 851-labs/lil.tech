@@ -1,0 +1,43 @@
+#!/bin/sh
+set -eu
+
+# Apps launched from the Dock may have only the system tools on PATH.
+export PATH="$PATH:$HOME/.local/share/vite-plus/bin:${CARGO_HOME:-$HOME/.cargo}/bin:/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:/usr/local/opt/rustup/bin:/usr/local/bin"
+
+git diff --cached --check
+rust=false
+# A rename out of Rust/ still needs to check the deletion.
+git diff --cached --quiet --no-renames -- Rust/ || rust=true
+
+# The common case builds in place. For partial commits, use the index without
+# stashing edits or letting an untracked file make the staged code compile.
+if ! git diff --quiet || [ -n "$(git ls-files --others --exclude-standard)" ]; then
+    staged=$(mktemp -d "${TMPDIR:-/tmp}/lil-index.XXXXXXXX")
+    trap 'rm -rf "$staged"' EXIT
+    git checkout-index --all --prefix="$staged/"
+    ln -s "$PWD/node_modules" "$staged/node_modules"
+    if [ -d "$staged/Web/site" ]; then
+        ln -s "$PWD/Web/site/node_modules" "$staged/Web/site/node_modules"
+    fi
+    # Keep staged builds out of the working copy's incremental build cache.
+    export CARGO_TARGET_DIR="$PWD/Rust/target/staged"
+    cd "$staged"
+fi
+
+if [ "$rust" = false ]; then
+    vp check
+    exit
+fi
+
+# Check the two workspaces in parallel and report failures from either one.
+vp check &
+web_pid=$!
+rust_status=0
+(
+    cd Rust &&
+    cargo fmt --all --check &&
+    cargo clippy --locked --workspace --all-targets &&
+    cargo test --locked --workspace --quiet
+) || rust_status=$?
+wait "$web_pid"
+exit "$rust_status"
