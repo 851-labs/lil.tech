@@ -29,7 +29,8 @@ static void settings(NSWindow *w) {
 
     // Reopen from the Rust model to check that the edit reached the app.
     [field interpretKeyEvents:@[key(w, 48, @"\t", 0)]];
-    assert(w.firstResponder == w.contentView);
+    id toggle = w.contentView.accessibilityFocusedUIElement;
+    assert([toggle isKindOfClass:NSSwitch.class] && [toggle tag] == 4);
     assert([w.contentView handleKey:key(w, 48, @"\x19", NSEventModifierFlagShift)]);
     assert([editor(w).string isEqual:@"a"]);
 }
@@ -70,15 +71,19 @@ static void check(void) {
         if (!w.contentView.accessibilityChildren.count) break;
         if (search && !requestedSearch) {
             requestedSearch = YES;
-            id proxy = nil;
-            for (id child in w.contentView.accessibilityChildren)
-                if ([[child accessibilityIdentifier] isEqual:@"lil.field.1"]) proxy = child;
-            assert([[proxy accessibilityRole] isEqual:NSAccessibilityTextFieldRole]);
-            assert([[proxy accessibilityLabel] isEqual:@"Search settings"]);
-            assert([[proxy accessibilityValue] isEqual:@""]);
+            NSSearchField *query = nil;
+            NSSegmentedControl *themes = nil;
+            NSUInteger switches = 0;
+            for (NSControl *child in w.contentView.accessibilityChildren) {
+                if ([child isKindOfClass:NSSearchField.class]) query = (NSSearchField *)child;
+                if ([child isKindOfClass:NSSegmentedControl.class]) themes = (NSSegmentedControl *)child;
+                if ([child isKindOfClass:NSSwitch.class]) ++switches;
+            }
+            assert(switches == 5 && themes.segmentCount == 3 && themes.selectedSegment == 0);
+            assert([query.accessibilityLabel isEqual:@"Search settings"] && query.stringValue.length == 0);
             assert([w.contentView handleKey:key(w, 48, @"\t", 0)]);
-            // Once AppKit takes over, a second action on the old field is stale.
-            assert(![proxy accessibilityPerformPress] && ![proxy accessibilityValue]);
+            // The real search field remains mounted when editing begins.
+            assert(query.currentEditor == w.firstResponder);
             break;
         }
         if (![w.firstResponder isKindOfClass:NSTextView.class]) break;

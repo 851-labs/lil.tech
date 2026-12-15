@@ -118,6 +118,7 @@ impl App for Settings {
 
 fn main() -> Result<(), String> {
     Window::new("Settings", 504., 552.)
+        .system_style()
         .min_size(400., 500.)
         .run(Settings::default())
 }

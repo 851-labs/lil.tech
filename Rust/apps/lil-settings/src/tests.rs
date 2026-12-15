@@ -165,3 +165,35 @@ fn theme_choices_have_stable_names_and_exactly_one_selection() {
     check(&rt, Theme::Ocean);
     assert_eq!(rt.focused(), Some(Theme::Plum.id()));
 }
+
+#[test]
+fn mac_form_tracks_filtered_switches_and_scripted_theme_changes() {
+    let mut rt = window();
+    rt.set_system_style(Some(lil_ui::SystemStyle::default()));
+    assert_eq!(
+        rt.system_controls().widget(view::SEARCH),
+        Some(lil_ui::Widget::Search)
+    );
+    let pine = Theme::Pine.id();
+    assert_eq!(
+        rt.system_controls().widget(pine),
+        Some(lil_ui::Widget::Segment(Theme::Ocean.id()))
+    );
+    rt.command(NOW, "theme-pine").unwrap();
+    assert_eq!(element(&rt, pine).role, Role::Choice { selected: true });
+    let compact = Switch::Compact.id();
+    assert!(
+        rt.input(NOW, Event::Input(Input::Activate(compact)))
+            .handled
+    );
+    rt.command(NOW, "toggle-compact").unwrap();
+    assert_eq!(rt.focused(), Some(compact));
+    assert_eq!(element(&rt, compact).role, Role::Toggle { checked: false });
+    rt.invoke(NOW, "filter", Some("contrast")).unwrap();
+    assert!(rt.system_controls().widget(compact).is_none());
+    assert!(rt.system_controls().widget(pine).is_none());
+    assert!(
+        !rt.input(NOW, Event::Input(Input::Activate(compact)))
+            .handled
+    );
+}

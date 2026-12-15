@@ -1,3 +1,5 @@
+mod macos;
+
 use crate::model::{Command, Item, Preferences, Settings, Switch, Theme};
 use lil_ui::layout::{Track::*, column, row};
 use lil_ui::{Align, ButtonStyle, Color, Rect, Ui};
@@ -68,6 +70,9 @@ impl Palette {
 }
 
 pub fn draw(app: &Settings, ui: &mut Ui<Command>) {
+    if let Some(style) = ui.system_style() {
+        return macos::draw(app, ui, style);
+    }
     let colors = Palette::new(app.prefs);
     let style = colors.control;
     let window = ui.bounds();
