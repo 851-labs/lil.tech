@@ -66,7 +66,13 @@ Use the [`lil-ui` helpers](../Rust/engine/lil-ui/src/system.rs) from your app’
 
 To copy a snippet, the app queues its text and returns it once from `App::take_clipboard_text`. Only the interactive Mac host writes to the general pasteboard. A headless test can examine the pending text with `Runtime::take_clipboard_text`.
 
-AppKit exposes the native controls to accessibility. The engine supplies accessibility information for the custom rows and labels it draws. When a system control is partly clipped, `lil-ui` can draw its portable version on the canvas with the same ID and action.
+AppKit exposes the native controls to accessibility. The engine supplies accessibility information for the custom rows and labels it draws.
+
+## Scroll controls under a header
+
+Use `ui.with_clip` around the content below the header. Pass each control its full rectangle, even when only a few points are visible. The Mac host clips the parent view so buttons, switches, segmented controls, search fields, glass and images keep their original size. Only the visible area accepts clicks. Fully hidden rows drop out of the layout.
+
+In [UI Playground](../Rust/apps/lil-ui-playground/src/view.rs), a switch and its label share a row. AppKit positions the switch and Metal draws the label. The host presents both changes in the [same Core Animation transaction](https://developer.apple.com/documentation/quartzcore/cametallayer/presentswithtransaction) so they move together as you scroll.
 
 ## Draw symbols and use glass
 

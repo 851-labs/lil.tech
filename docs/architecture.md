@@ -70,13 +70,18 @@ A new backend can depend on `lil-ui` with `default-features = false`. Create a `
 | Deliver input and preferences | `input`, `set_reduced_motion`, `viewport` | [AppKit event adapter](../Rust/engine/lil-ui/src/window/macos.rs) |
 | Request a frame | `Reply::redraw` and `needs_frame` | [AppKit window and display link](../Rust/engine/lil-macos/native/window.m) |
 | Draw the current content | `draw` or `draw_with`, then `Scene::commands` | [Metal renderer](../Rust/engine/lil-macos/src/metal.rs) |
+| Position native controls | `draw_hosted`, `system_widgets` and `system_controls().clip(id)` | [AppKit controls](../Rust/engine/lil-macos/native/controls.m) |
 | Wrap text with system fonts | `DrawOptions::paragraph` | [Core Text paragraph painter](../Rust/engine/lil-ui/src/window/macos/paragraph.rs) |
 | Manage editing and composition | `native_editors`, `focused`, `Event::Edit` | [Single-line field](../Rust/engine/lil-macos/native/field.m) and [document editor](../Rust/engine/lil-macos/native/editor.m) |
 | Present context menus | `system_controls().menu_entries()` and `activate_menu` | [AppKit menu items](../Rust/engine/lil-macos/native/controls.m) |
 | Copy plain text | `take_clipboard_text` | [Window clipboard handler](../Rust/engine/lil-ui/src/window/macos.rs) |
 | Expose accessible controls | `elements`, `focused` and `Input::Activate(id)` | [Standalone accessibility group](../Rust/engine/lil-macos/src/access.rs) |
 
-For a host with native text widgets, set `DrawOptions::native_editors`. The scene then leaves space for one focused single-line field and one mounted document. The host should synchronize them **after input as well as after drawing**. If a shortcut changes documents and someone immediately types, both events may arrive before the next display refresh. [The rapid typing test](../Rust/tests/rapid.m) covers that case.
+On macOS, `draw_hosted` leaves native controls out of the scene. The [host](../Rust/engine/lil-ui/src/window/macos.rs) uses the same layout to position AppKit views and draw the canvas. The [Metal renderer](../Rust/engine/lil-macos/native/metal.m) commits the command buffer and waits for the queue to schedule it. It then presents the drawable in the [Core Animation transaction](https://developer.apple.com/documentation/quartzcore/cametallayer/presentswithtransaction) that moves the views.
+
+For a host with native text widgets, set `DrawOptions::native_editors`. The scene then leaves space for one focused single-line field and one mounted document. If a shortcut changes documents and someone immediately types, both events may arrive before the next display refresh. [The rapid typing test](../Rust/tests/rapid.m) covers that case.
+
+`lil-ui` uses [`WindowOptions::defer_layout_until_frame`](../Rust/engine/lil-macos/src/window.rs) so values and focus can change during input while placement waits for the frame. Each editor has a full `frame` for text layout and visible `bounds` for clipping. This keeps a partly hidden document from wrapping its lines again as the user scrolls.
 
 The host has access to actual user text. Use `elements` or `inspect` for routine diagnostics and keep private text out of control names. [Editor revisions](../Rust/engine/lil-ui/src/ui.rs) distinguish an external replacement from ordinary typing. AppKit keeps selection and undo while the mounted document stays the same.
 

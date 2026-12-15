@@ -82,7 +82,7 @@ Start with `1073` and `[true, false, true]`. With **PNG** focused, Right Arrow s
 
 ## Keyboard and focus
 
-A [system-styled macOS window](/docs/guides/macos) presents the group as one native control. Without a system style, or when the group extends beyond the visible area, the canvas draws individual [choices](/docs/api/lil-ui/Ui#method.choice). The same selection and actions apply.
+A [system-styled macOS window](/docs/guides/macos) presents the group as one native control. When part of it scrolls out of view, the segments keep their widths and only the visible area accepts clicks. Without a system style, the canvas draws individual [choices](/docs/api/lil-ui/Ui#method.choice) with the same selection and actions.
 
 | Key | Native group | Canvas choices |
 | --- | --- | --- |

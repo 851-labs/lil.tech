@@ -28,6 +28,8 @@ Call `title_field` from `App::view`. In [`App::event`](/docs/api/lil-ui/App#meth
 
 Enable [`Window::system_style`](/docs/api/lil-ui/Window#method.system_style) or [`Window::unified_titlebar`](/docs/api/lil-ui/Window#method.unified_titlebar) to use the system content background, text color, focus ring and body size. Without a system style, `Ui::field` uses `ButtonStyle::default()` on the canvas.
 
+In a [scrolling panel](/docs/guides/macos#scroll-under-a-fixed-header), pass the full field rectangle to `Ui::field`. Clipping a focused field hides part of the line without moving its baseline or resetting the selection.
+
 ## Try it in UI Playground
 
 From `Rust/` on macOS, open [Text Fields](https://github.com/851-labs/lil.tech/blob/main/Rust/apps/lil-ui-playground/src/pages/text.rs). Press Return in **Single-line text** to move to the rounded field. In **Numeric validation and focus ring**, enter `-42`, then add a letter to see the message change.

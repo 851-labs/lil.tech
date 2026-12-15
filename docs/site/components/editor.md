@@ -26,6 +26,8 @@ pub fn edit_note(event: &Event, body: &mut String) -> bool {
 
 Call `note_editor(ui, &self.body)` from `App::view`. In [`App::event`](/docs/api/lil-ui/App#method.event), return `edit_note(event, &mut self.body)` for document edits. Each edit carries the entire committed document, including line breaks.
 
+When the editor sits in a [scrolling panel](/docs/guides/macos#scroll-under-a-fixed-header), give it the full document rectangle. AppKit clips the part behind the header. The visible lines keep their wrapping and selection while the editor moves.
+
 ## Try it in UI Playground
 
 From `Rust/` on macOS, open [Text Editor](https://github.com/851-labs/lil.tech/blob/main/Rust/apps/lil-ui-playground/src/pages/text.rs). In **Undoable replacement**, type a new line to enable **Restore sample**. Click it, then press Command+Z to recover your edit. The second draft in **Plain multiline text** stays unchanged.

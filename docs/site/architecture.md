@@ -27,7 +27,9 @@ Consider the **Add one** button in the [counter](https://github.com/851-labs/lil
 
 ## Draw a frame
 
-At display time, the runtime samples animations and paints the current controls into a [scene](/docs/guides/drawing). Hover shading can reuse the layout. A resize calls `view` again. On [macOS](/docs/guides/macos), Metal draws the scene. The host checks `needs_frame()` to decide whether to schedule another frame.
+At display time, the runtime samples animations and builds a [scene](/docs/guides/drawing) for the canvas. Hover shading can reuse the layout. A resize calls `view` again. The host checks `needs_frame()` to decide whether to schedule another frame.
+
+On [macOS](/docs/guides/macos), a [switch](/docs/components/switch) and its label share one row. Metal draws the label and AppKit positions the switch. The host presents both in the [same Core Animation transaction](https://developer.apple.com/documentation/quartzcore/cametallayer/presentswithtransaction) so they scroll together.
 
 Try this from `Rust/` to inspect one frame without opening a window.
 

@@ -97,9 +97,11 @@ pub fn add_one(ui: &mut Ui<()>, rect: Rect) {
 }
 ```
 
-[`Ui::button_enabled`](/docs/api/lil-ui/Ui#method.button_enabled) adds a final `enabled` boolean. System buttons also use the canvas when the window has no system style or the button extends beyond the [visible area](/docs/api/lil-ui/Ui#method.with_clip). The ID, label and action stay the same.
+[`Ui::button_enabled`](/docs/api/lil-ui/Ui#method.button_enabled) adds a final `enabled` boolean. Without a system style, the canvas draws system buttons with the same ID, label and action.
 
 ## Pointer and keyboard
+
+When a native button scrolls under a header, [clipping](/docs/api/lil-ui/Ui#method.with_clip) hides part of the button. Its size and appearance stay the same. Only the visible part accepts a click.
 
 Pressing a canvas button captures the pointer. Drag outside and release to cancel, or return to the button before releasing to activate it.
 

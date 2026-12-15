@@ -64,9 +64,28 @@ Run `cargo run --offline` in your project. At 336 points wide, the 16-point marg
 
 ## Choose a title bar
 
-`Window::system_style` places the title bar above the content. Read `ui.system_style()` inside `view` so a change in appearance updates your colors. Fully visible system controls use AppKit. A clipped [button](/docs/components/button) falls back to its canvas label, so give even [symbol buttons](/docs/components/symbols) a descriptive name.
+`Window::system_style` places the title bar above the content. Read `ui.system_style()` inside `view` so a change in appearance updates your colors.
 
 [Settings](https://github.com/851-labs/lil.tech/blob/main/Rust/apps/lil-settings/src/main.rs) uses `unified_titlebar()` to extend content behind the window buttons. Reserve the top-left 84 × 44 points. Unhandled presses in the top 52 points can drag the window.
+
+## Scroll under a fixed header
+
+Pass the area below the header to [`Ui::with_clip`](/docs/api/lil-ui/Ui#method.with_clip). Keep the clip fixed and subtract the scroll offset from the row’s position. Give each control its full rectangle and keep its ID stable as the row moves.
+
+```rust
+use lil_ui::{Rect, Ui};
+
+pub fn compact_row(ui: &mut Ui<bool>, viewport: Rect, offset: f32, compact: bool) {
+    let row = Rect::new(viewport.x, viewport.y - offset, viewport.w, 32.);
+    ui.with_clip(viewport, |ui| {
+        ui.system_switch(1, row, "Compact spacing", compact, !compact);
+    });
+}
+```
+
+At an offset of 12 points, the row is still 32 points tall. The bottom 20 points are visible. Metal draws the label and AppKit places the switch in the same frame.
+
+If half a [glass toolbar](/docs/components/glass) scrolls under the header, AppKit keeps the toolbar and its buttons at their original size. A parent view hides the part under the header. Only the visible part accepts clicks. The runtime omits fully hidden rows from the list of [visible elements](/docs/api/lil-ui/Runtime#method.elements).
 
 ## Check resizing
 

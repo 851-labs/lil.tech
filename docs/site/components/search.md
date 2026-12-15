@@ -26,7 +26,7 @@ pub fn edit_query(event: &Event, query: &mut String) -> bool {
 
 Call `place_search` from `App::view`. Return `edit_query(event, &mut self.query)` from [`App::event`](/docs/api/lil-ui/App#method.event) for search edits. A `true` result rebuilds the view with the latest query. Clearing the field sends an empty string.
 
-In a [system-styled macOS window](/docs/guides/macos), AppKit keeps the search field visible when focus moves to a result. If the field only partly fits its parent or the view has no system style, it uses a [text field](/docs/components/text-field) with the same ID and events.
+In a [system-styled macOS window](/docs/guides/macos), AppKit keeps the same search field when focus moves to a result or part of the field scrolls out of view. Without a system style, `Ui::search` uses a [text field](/docs/components/text-field) with the same ID and events.
 
 ## Try it in UI Playground
 

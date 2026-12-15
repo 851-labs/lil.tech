@@ -72,7 +72,7 @@ pub fn document<A>(ui: &mut Ui<A>, rect: Rect, accent: bool) -> bool {
 }
 ```
 
-A `true` result means the host accepted the decoration request. If the image only partly fits or the window lacks a system style, `decorate` returns `false` and you can draw a portable [icon](/docs/api/lil-ui/Icon) in its place.
+A `true` result means the host accepted the decoration request. A partially visible image keeps its original size and position inside the clip. `decorate` returns `false` when the image is entirely outside the clip or the window lacks a system style. For a portable window, draw an [icon](/docs/api/lil-ui/Icon) in its place.
 
 ## Missing names and fallback icons
 

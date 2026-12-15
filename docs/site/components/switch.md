@@ -48,6 +48,8 @@ Start with `[false, true, false]` to see both disabled states. Turning off **All
 
 Pass the whole row as the switch rectangle. In a [system-styled window](/docs/guides/macos), the canvas draws the label and macOS places the switch at the right edge. Allow 64 points beyond the label for the switch and spacing. Long labels get an ellipsis. The full name remains available for accessibility.
 
+When a row scrolls under a header, the label and native switch move together. [Clip the row](/docs/api/lil-ui/Ui#method.with_clip) to the scrolling area so only its visible portion accepts clicks.
+
 ## Canvas colors
 
 For custom colors, pass a [`ButtonStyle`](/docs/api/lil-ui/ButtonStyle) to [`Ui::toggle`](/docs/api/lil-ui/Ui#method.toggle). The `focus` color fills the track when the switch is on.
@@ -64,7 +66,7 @@ pub fn compact(ui: &mut Ui<bool>, row: Rect, checked: bool) {
 }
 ```
 
-A system switch also draws entirely on the canvas if the window has no system style or the row extends beyond the visible area.
+Without a system style, the canvas draws both the label and the switch.
 
 ## Keyboard and inspection
 

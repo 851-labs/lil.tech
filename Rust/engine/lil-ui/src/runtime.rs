@@ -527,8 +527,10 @@ impl<A: App> Runtime<A> {
         self.draw_frame(at, options, false)
     }
 
-    /// Leave mounted system widgets to the host, which must display them
-    /// using [Self::system_controls] and [Self::elements] after this call.
+    /// Leave mounted system widgets to the host. After drawing, read the
+    /// full layout frames from [Self::system_widgets] and the enclosing
+    /// clips from [Self::system_controls]. Use [Self::elements] for the
+    /// visible hit targets. Present the views and scene together.
     pub fn draw_hosted(&mut self, at: Duration, options: DrawOptions<'_>) -> Scene {
         self.draw_frame(at, options, true)
     }

@@ -30,6 +30,8 @@ From `Rust/` on macOS, open [Glass](https://github.com/851-labs/lil.tech/blob/ma
 cargo run --locked --offline -p lil-ui-playground -- --action glass
 ```
 
+With **Use solid background** off and **Reduce Transparency** disabled, scroll the toolbar halfway under the page header. The visible part should still show the colors behind the glass. The segments keep their size as they pass under the header.
+
 ## Symbol buttons
 
 One glass surface can sit behind several [symbol buttons](/docs/components/button). This toolbar gives each button a slot and sends the index of the [symbol](/docs/components/symbols) to toggle. Use `saved[index] = !saved[index]` in your update handler.
@@ -61,6 +63,6 @@ pub fn toolbar(ui: &mut Ui<usize>, bar: Rect, saved: [bool; 3]) {
 
 The native surface sits above the canvas and below the system controls. Keep canvas captions outside the bar. The decoration takes no pointer input or keyboard focus.
 
-The [macOS host](https://github.com/851-labs/lil.tech/blob/main/Rust/engine/lil-macos/native/controls.m) uses `NSGlassEffectView` when the SDK and system support macOS 26. Otherwise it uses `NSVisualEffectView` for a blurred background.
+The [macOS host](https://github.com/851-labs/lil.tech/blob/main/Rust/engine/lil-macos/native/controls.m) uses [`NSGlassEffectView`](https://developer.apple.com/documentation/appkit/nsglasseffectview) when the SDK and system support macOS 26. Otherwise it uses [`NSVisualEffectView`](https://developer.apple.com/documentation/appkit/nsvisualeffectview) for a blurred background.
 
-`Ui::decorate` returns `false` if the window has no system style, **Reduce Transparency** is on, or the bar is empty or extends beyond the [visible area](/docs/api/lil-ui/Ui#method.with_clip). The controls still work. For a solid background, draw a fill before the controls and set the [color’s alpha](/docs/components/colors) to `1.`.
+`Ui::decorate` returns `false` for glass when the window has no system style, **Reduce Transparency** is on, or the bar has no [visible area](/docs/api/lil-ui/Ui#method.with_clip). For a solid background, draw a fill before the controls and set the [color’s alpha](/docs/components/colors) to `1.`.
