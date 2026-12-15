@@ -29,6 +29,7 @@ On macOS, [AppKit](research/appkit.md) opens the window, Core Text lays out text
 | [Roadmap](roadmap.md) | What we're building, in order, from the first native window to editing a running app. |
 | [Engine plan](engine-plan.md) | How to go from one interaction to a headless test, an offscreen frame and a real window. |
 | [Crates and modules](architecture.md) | Which code belongs in the window, what a headless session owns and how to try a different spring solver. |
+| [Publishing lil cargos](publishing.md) | Read the API docs locally and check what a release to crates.io would include. |
 | [Apps and agents](apps.md) | How a button, the CLI and an MCP tool can share an operation, and how to edit an app while it runs. |
 | [Workspace commands](commands.md) | Open a tab, split a pane and read the layout from a script. |
 | [Research](research/README.md) | 16 projects, with source links, trade-offs and examples. |
