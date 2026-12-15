@@ -31,6 +31,18 @@ The [idle check](../../Rust/engine/lil-macos/tests/window.m) sends the hidden wi
 
 An idle window drew once. The demo drew 1,504 frames on this Mac and finished on tab 1 with pane 4 focused. The number of frames depends on the display. In smoke mode the timer starts immediately and the window closes after the requested number of milliseconds.
 
+## Do AppKit and Metal move together?
+
+Run this optional check from `Rust/` on a logged-in Mac with an awake display, macOS 14.4 or later and a matching or newer SDK. It runs separately from the automated checks. If Screen Recording access is unavailable, it prints `SKIP` and exits with code 77 without requesting permission.
+
+```sh
+engine/lil-macos/tests/presentation.sh
+```
+
+The [test](../../Rust/engine/lil-macos/tests/presentation.m) moves a blue Metal rectangle and a red AppKit view up and down at the same height for about three seconds. Its window sits behind the desktop and ignores input. It checks the process and window IDs before using [ScreenCaptureKit’s single-window filter](https://developer.apple.com/documentation/screencapturekit/sccontentfilter/init%28desktopindependentwindow%3A%29). It samples only that window, excludes the pointer and audio, and saves no images.
+
+The check compares the two vertical centers in each frame. It needs both markers in at least 30 frames and 90% of samples, with at least 20 position changes spanning 100 points. It fails if the centers differ by more than one point in over 1% of paired frames. A stationary image cannot pass.
+
 ## Clicking a word after a resize
 
 Try “Please review it.” at 16 points. On this Mac, at 99 points wide, “review” starts the second line. At 100 points wide it fits on the first line. The paragraph is two lines tall in both cases, so caching the layout by height would send a click to the wrong word.
