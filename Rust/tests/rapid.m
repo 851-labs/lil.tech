@@ -250,6 +250,156 @@ static void playground(NSWindow *w) {
     assert([[child(w, @"lil.text.6") accessibilityValue] isEqual:@"0.0%"]);
 }
 
+static void showComponent(NSWindow *w, NSInteger tag) {
+    id row = child(w, [NSString stringWithFormat:@"lil.choice.%ld", (long)tag]);
+    assert([row accessibilityPerformPress] && [row isAccessibilitySelected]);
+}
+
+static void galleryMenus(NSWindow *w) {
+    // Two menus in one specimen must resolve only their own actions.
+    id left = child(w, @"lil.text.2100"), right = child(w, @"lil.text.2105");
+    NSMenu *colors = menuForRow(w, left), *shapes = menuForRow(w, right);
+    assert([colors itemWithTag:2102].enabled && ![colors itemWithTag:2108]);
+    assert([shapes itemWithTag:2108].enabled && ![shapes itemWithTag:2102]);
+    [colors performActionForItemAtIndex:[colors indexOfItemWithTag:2102]];
+    assert([[child(w, @"lil.text.2101") accessibilityValue] isEqual:@"Red"]);
+    assert([[child(w, @"lil.text.2106") accessibilityValue] isEqual:@"Shape"]);
+    shapes = menuForRow(w, right);
+    [shapes performActionForItemAtIndex:[shapes indexOfItemWithTag:2108]];
+    assert([[child(w, @"lil.text.2106") accessibilityValue] isEqual:@"Square"]);
+    assert([[child(w, @"lil.text.2101") accessibilityValue] isEqual:@"Red"]);
+
+    // A menu saved before scrolling cannot act on a retired specimen.
+    colors = menuForRow(w, left);
+    press(w, 24);
+    assert(![left accessibilityParent] && ![right accessibilityParent]);
+    [colors performActionForItemAtIndex:[colors indexOfItemWithTag:2103]];
+    NSMenu *menu = menuForRow(w, child(w, @"lil.text.2110"));
+    NSMenu *first = [menu itemWithTitle:@"First"].submenu;
+    NSMenu *second = [menu itemWithTitle:@"Second"].submenu;
+    assert([first itemWithTitle:@"Select"].tag == 2112 && [second itemWithTitle:@"Select"].tag == 2113);
+    [second performActionForItemAtIndex:[second indexOfItemWithTag:2113]];
+    assert([[child(w, @"lil.text.2111") accessibilityValue] isEqual:@"Second"]);
+    press(w, 23);
+    assert([[child(w, @"lil.text.2101") accessibilityValue] isEqual:@"Red"]);
+    assert([[child(w, @"lil.text.2106") accessibilityValue] isEqual:@"Square"]);
+
+    NSMenu *jump = menuForRow(w, child(w, @"lil.text.25"));
+    assert([jump itemWithTitle:@"Different menus per trigger"].state == NSControlStateValueOn);
+    [jump performActionForItemAtIndex:[jump indexOfItemWithTitle:@"Basic actions"]];
+    assert(!button(w, 23).enabled && [child(w, @"lil.text.163") accessibilityParent]);
+    jump = menuForRow(w, child(w, @"lil.text.25"));
+    assert([jump itemWithTitle:@"Basic actions"].state == NSControlStateValueOn);
+    showComponent(w, 11);
+    [jump performActionForItemAtIndex:[jump indexOfItemWithTitle:@"SF Symbols"]];
+    assert(!button(w, 23).enabled && [child(w, @"lil.toggle.120") isKindOfClass:NSSwitch.class]);
+}
+
+static void findExample(NSWindow *w, NSSearchField *sidebar, NSString *name) {
+    assert([w.contentView handleKey:key(w, 3, @"f", NSEventModifierFlagCommand)]);
+    assert(sidebar.currentEditor == editor(w));
+    [editor(w) insertText:name replacementRange:NSMakeRange(0, editor(w).string.length)];
+    [editor(w) interpretKeyEvents:@[key(w, 36, @"\r", 0)]];
+    assert(!sidebar.stringValue.length);
+}
+
+static void uiPlayground(NSWindow *w) {
+    NSSearchField *sidebar = child(w, @"lil.field.1");
+    assert([sidebar isKindOfClass:NSSearchField.class] && [child(w, @"lil.choice.10") isAccessibilitySelected]);
+    assert(!button(w, 23).enabled && button(w, 24).enabled);
+    NSButton *push = button(w, 100);
+    activate(push);
+    assert([push.accessibilityLabel isEqual:@"Activated"]);
+    press(w, 24); // Next case
+    assert(!push.window && !push.target && !push.action);
+    // Inactive windows can suppress the tint while retaining the native bezel color.
+    assert([button(w, 101).bezelColor isEqual:NSColor.controlAccentColor]);
+    NSEventModifierFlags jump = NSEventModifierFlagCommand | NSEventModifierFlagOption;
+    assert([w.contentView handleKey:key(w, 125, @"\uf701", jump)]);
+    assert(button(w, 102).image);
+    press(w, 24);
+    assert(!button(w, 103).enabled);
+    assert([w.contentView handleKey:key(w, 126, @"\uf700", jump)]);
+    assert(button(w, 102).image);
+
+    // Switching pages keeps each example's state.
+    showComponent(w, 11);
+    NSSwitch *sender = child(w, @"lil.toggle.120");
+    assert([sender isKindOfClass:NSSwitch.class] && sender.state == NSControlStateValueOff);
+    activate(sender);
+    assert(w.firstResponder == sender && sender.state == NSControlStateValueOn);
+    findExample(w, sidebar, @"Clipped switch");
+    assert(!sender.window);
+    // The clipped fallback is still exposed and operable through accessibility.
+    id clipped = child(w, @"lil.toggle.127");
+    assert(![clipped isKindOfClass:NSSwitch.class] && ![[clipped accessibilityValue] boolValue]);
+    assert([clipped accessibilityPerformPress]);
+    assert([[child(w, @"lil.toggle.127") accessibilityValue] boolValue]);
+    showComponent(w, 12);
+    NSSegmentedControl *first = child(w, @"lil.group.140");
+    assert([first isKindOfClass:NSSegmentedControl.class] && first.segmentCount == 3);
+    first.selectedSegment = 2;
+    activate(first);
+    assert(w.firstResponder == first && first.selectedSegment == 2);
+    NSSegmentedControl *optional = child(w, @"lil.group.143");
+    assert(optional.selectedSegment == -1 && !button(w, 146).enabled);
+    optional.selectedSegment = 1;
+    activate(optional);
+    assert(optional.selectedSegment == 1 && first.selectedSegment == 2);
+    press(w, 146);
+    assert(optional.selectedSegment == -1 && first.selectedSegment == 2);
+    showComponent(w, 13);
+    NSMenu *menu = menuForRow(w, child(w, @"lil.text.163"));
+    assert([menu itemWithTag:160].enabled && ![menu itemWithTag:2002]);
+    [menu performActionForItemAtIndex:[menu indexOfItemWithTag:160]];
+    assert([[child(w, @"lil.text.164") accessibilityValue] isEqual:@"Red"]);
+    menu = menuForRow(w, child(w, @"lil.text.2000"));
+    assert([menu itemWithTag:2003].image && ![menu itemWithTag:160]);
+    [menu performActionForItemAtIndex:[menu indexOfItemWithTag:2003]];
+    assert([[child(w, @"lil.text.2001") accessibilityValue] isEqual:@"Star"]);
+    assert([[child(w, @"lil.text.164") accessibilityValue] isEqual:@"Red"]);
+    showComponent(w, 10);
+    assert([button(w, 100).accessibilityLabel isEqual:@"Activated"]);
+    press(w, 2);
+    assert([button(w, 100).accessibilityLabel isEqual:@"Button"]);
+
+    // The demo field must not filter the sidebar or lose its query on remount.
+    showComponent(w, 16);
+    NSSearchField *search = child(w, @"lil.field.300");
+    assert([search isKindOfClass:NSSearchField.class] && search.currentEditor == editor(w));
+    [editor(w) insertText:@"park" replacementRange:NSMakeRange(0, 0)];
+    assert(search.currentEditor == editor(w) && !sidebar.stringValue.length);
+    assert([[child(w, @"lil.text.305") accessibilityValue] isEqual:@"2 places"]);
+    press(w, 24);
+    NSSearchField *compact = child(w, @"lil.field.3001");
+    assert(!search.window && !search.delegate && compact.currentEditor == editor(w));
+    [editor(w) insertText:@"ui.field_styled" replacementRange:NSMakeRange(0, 0)];
+    assert([[child(w, @"lil.text.308") accessibilityValue] isEqual:@"1 component"]);
+    press(w, 23);
+    assert([child(w, @"lil.field.300") currentEditor] == editor(w) && [editor(w).string isEqual:@"park"]);
+    showComponent(w, 12);
+    assert(!compact.window && !compact.delegate && [child(w, @"lil.group.140") selectedSegment] == 2);
+    showComponent(w, 16);
+    assert([[child(w, @"lil.field.300") stringValue] isEqual:@"park"]);
+
+    // Find transfers focus from one search field to the other. Return must
+    // put the next edit into the document, even before the first editor frame.
+    findExample(w, sidebar, @"Text Editor");
+    NSTextView *body = editor(w);
+    assert(!body.isFieldEditor);
+    NSString *sample = body.string.copy;
+    [body setAccessibilityValue:@"A new entry"];
+    showComponent(w, 10);
+    assert(!body.window);
+    showComponent(w, 17);
+    body = editor(w);
+    assert([body.string isEqual:@"A new entry"]);
+    press(w, 2); // Reset is an undoable replacement in this document.
+    assert(editor(w) == body && [body.string isEqual:sample]);
+    assert([body.enclosingScrollView performKeyEquivalent:key(w, 6, @"z", NSEventModifierFlagCommand)]);
+    assert([body.string isEqual:@"A new entry"]);
+}
+
 static void check(void) {
     static BOOL requestedSearch;
     for (NSWindow *w in NSApp.windows) {
@@ -259,6 +409,8 @@ static void check(void) {
         else if ([w.title isEqual:@"Files"]) run = files;
         else if ([w.title isEqual:@"Notes"]) run = notes;
         else if ([w.title isEqual:@"Spring playground"]) run = playground;
+        else if ([w.title isEqual:@"UI Playground"])
+            run = NSWidth(w.contentView.bounds) == 780 ? galleryMenus : uiPlayground;
         else continue;
         assert(!NSApp.active && !NSApp.keyWindow && w.ignoresMouseEvents && w.alphaValue == 0);
         if (!w.contentView.accessibilityChildren.count) break;

@@ -9,7 +9,9 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parent
-APPS = ["lil-" + name for name in ("calculator", "settings", "files", "notes", "playground")]
+APPS = ["lil-" + name for name in (
+    "calculator", "settings", "files", "notes", "playground", "ui-playground",
+)]
 
 
 def run(*args, **kwargs):

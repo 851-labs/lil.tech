@@ -86,7 +86,7 @@ def compare(app, commands, rejected=None):
     return [row.get("status") for row in rows[3:]]
 
 
-def main(calculator, settings, files, notes, playground):
+def main(calculator, settings, files, notes, playground, ui_playground):
     values = compare(calculator, [
         "digit-2", "add", "digit-4", "equals", "equals",
         "subtract", "digit-6", "multiply", "digit-9", "divide", "digit-3", "equals",
@@ -156,12 +156,47 @@ def main(calculator, settings, files, notes, playground):
     assert "Paused" in paused and "time=120ms" in paused and current == paused
     assert "target=100.00%" in reversed_motion and "Reduced motion" in reduced
     assert motion[-2].startswith("Replay") and motion[-1].startswith("Paused")
-    print("CLI and MCP agree on every action in Calculator, Settings, Files, Notes and Playground.")
+
+    pages = [
+        "buttons", "switches", "segments", "menus", "custom", "fields", "search", "editor",
+        "symbols", "colors", "typography", "glass", "window",
+    ]
+    examples = []
+    for page in pages:
+        examples.extend([
+            (page, f"page={page}"), ("next-case", "case=2"), ("previous-case", "case=1"),
+        ])
+    examples += [
+        ("buttons", "value=0"), ("set-value 1", "value=1"), ("reset", "value=0"),
+        ("next", "page=switches"), ("previous", "page=buttons"),
+        ("segments", "value=0"), ("set-value 2", "value=2"),
+        ("set-value 3", None), ("status", "value=2"),
+        ("menus", "case=1"), ("case 3", "case=3"), ("case Basic actions", "case=1"),
+        ("case Nested submenus", "case=9"), ("case 0", None), ("status", "case=9"),
+        ("case", None), ("case no such example", None), ("status", "case=9"),
+        ("find", "matches=13"), ("filter Repeated labels", "case=13"),
+        ("filter", None), ("status", "matches=1"), ("clear-filter", "matches=13"),
+        ("filter no such example", "case=0"), ("clear-filter", "case=1"),
+        ("fields", "modified=false"), ("type " + secret, "modified=true"),
+        ("search", "modified=false"), ("type park", "modified=true"),
+        ("editor", "modified=false"), ("type " + secret, "modified=true"),
+        ("status", "modified=true"), ("reset", "modified=false"),
+    ]
+    gallery = compare(ui_playground, [command for command, _ in examples], rejected={
+        "set-value 3": "rejected", "filter": "invalid_arguments", "case": "invalid_arguments",
+        "case 0": "rejected", "case no such example": "rejected",
+    })
+    for (command, expected), status in zip(examples, gallery):
+        if expected:
+            assert expected in status.split(), (ui_playground, command, expected, status)
+            assert "Private" not in status, "UI Playground text leaked"
+    print("CLI and MCP agree on every action in Calculator, Settings, Files, Notes, "
+          "Spring Playground and UI Playground.")
 
 
 if __name__ == "__main__":
     if not __debug__:
         sys.exit("Run with Python assertions enabled.")
-    if len(sys.argv) != 6:
-        sys.exit("usage: actions.py CALCULATOR SETTINGS FILES NOTES PLAYGROUND")
+    if len(sys.argv) != 7:
+        sys.exit("usage: actions.py CALCULATOR SETTINGS FILES NOTES PLAYGROUND UI_PLAYGROUND")
     main(*sys.argv[1:])

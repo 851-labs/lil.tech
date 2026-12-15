@@ -22,6 +22,9 @@ def main():
             ("lil-files",),
             ("lil-notes",),
             ("lil-playground",),
+            ("lil-ui-playground",),
+            ("lil-ui-playground", "--size", "780", "570", "--action", "menus",
+             "--action", "case Different menus per trigger"),
         ):
             build = subprocess.run(
                 ["cargo", "rustc", "--offline", "--locked", "--target-dir", out,

@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-APPS = ("calculator", "files", "notes", "playground", "settings")
+APPS = ("calculator", "files", "notes", "playground", "settings", "ui-playground")
 
 
 def copy_sources(sdk, export):

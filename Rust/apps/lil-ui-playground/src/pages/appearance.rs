@@ -5,15 +5,18 @@ const SYMBOLS: &[Case] = &[
     Case::new(
         "Symbol weights",
         68.,
-        r#"let glyph = Symbol::new("folder").weight(weight)
-    .fallback(Icon::Folder);
-ui.symbol(glyph, bounds, s.accent);"#,
+        r#"use SymbolWeight::*;
+let weights = [UltraLight, Thin, Light, Regular,
+    Medium, Semibold, Bold, Heavy, Black];
+ui.symbol(Symbol::new("folder").weight(weights[i])
+    .fallback(Icon::Folder), bounds, s.accent);"#,
     ),
     Case::new(
         "Symbol sizes",
         74.,
         r#"let bounds = Rect::new(x, y, size, size);
-ui.symbol(Symbol::new("star"), bounds, s.text);"#,
+let star = Symbol::new("star").fallback(Icon::Star);
+ui.symbol(star, bounds, s.text);"#,
     ),
     Case::new(
         "Outline, fill and tint",
@@ -32,8 +35,11 @@ if !ui.decorate(id, bounds, image) {
     Case::new(
         "Portable icons",
         60.,
-        r#"ui.icon(Icon::Folder, bounds, s.text);
-ui.icon(Icon::File, next, s.text);"#,
+        r#"let icons = [
+    Icon::Folder, Icon::File, Icon::Star, Icon::Search,
+    Icon::ChevronLeft, Icon::ChevronRight,
+];
+ui.icon(icons[i], bounds, s.text);"#,
     ),
     Case::new(
         "Missing names and fallback icons",
@@ -48,9 +54,11 @@ ui.symbol(glyph.fallback(Icon::Folder), last,
         "Clipped symbols",
         64.,
         r#"let clip = Rect { w: bounds.w * fraction, ..bounds };
+let star = Symbol::new("star.fill")
+    .fallback(Icon::Star);
+ui.symbol(star.clone(), bounds, s.separator);
 ui.with_clip(clip, |ui| {
-    ui.symbol(Symbol::new("star.fill"), bounds,
-        s.orange);
+    ui.symbol(star, bounds, s.orange);
 });"#,
     ),
     Case::new(
@@ -66,8 +74,8 @@ const COLORS: &[Case] = &[
     Case::new(
         "Semantic color inspector",
         168.,
-        r#"if let Some(style) = ui.system_style() {
-    ui.fill(chip, style.accent, 6.);
+        r#"if let Some(s) = ui.system_style() {
+    ui.quad(chip, s.accent, 5., 1., s.separator);
 }"#,
     ),
     Case::new(

@@ -2,6 +2,7 @@
 """Opt-in macOS checks. Render offscreen and run only invisible timed windows."""
 
 import json
+import re
 from struct import iter_unpack
 import subprocess
 import sys
@@ -66,6 +67,31 @@ def renders(app, window, minimum, controls):
             check_control(pixels, w, scale, appearance, bounds, (app, appearance, name))
 
 
+def gallery_previews(app, minimum):
+    # Sample a long page, clipped fallbacks at the end of a page and an editor.
+    # Inspection gives the specimen and code bounds after the requested jump.
+    for page, title, appearance, ids, snippet in (
+        ("menus", "Different menus per trigger", "light", (2100, 2105), "ui.context_menu"),
+        ("search", "Compact component filter", "dark", (3001,), "ui.search(COMPACT"),
+        ("search", "Clipped search field", "dark", (3002,), "ui.search(CLIPPED"),
+        ("switches", "Clipped switch", "light", (127,), "ui.system_switch(127"),
+        ("editor", "Undoable replacement", "light", (350,), "ui.editor_versioned"),
+    ):
+        options = ("--size", *map(str, minimum), "--action", page, "--action", "case " + title)
+        layout = run(app, *options, "--inspect").decode().splitlines()[1:]
+        rows = {int(line.split()[0]): line for line in layout}
+        heading = next(i for i, line in rows.items() if f' Label "{title}" ' in line)
+        source = next(i for i, line in rows.items() if snippet in line)
+        pixels = render(app, minimum, 1, appearance, options=options)
+        for tag in (heading, *ids, source):
+            rect = re.search(r" x=([\d.]+) y=([\d.]+) w=([\d.]+) h=([\d.]+)", rows[tag])
+            assert rect, (app, page, rows[tag])
+            x, y, w, h = map(float, rect.groups())
+            bounds = tuple(map(round, (x, y, x + w, y + h)))
+            assert y >= 86 and y + h <= minimum[1], (app, page, rows[tag])
+            check_control(pixels, minimum[0], 1, appearance, bounds, (app, title, tag))
+
+
 def live_mcp(app, steps):
     messages = [
         dict(jsonrpc="2.0", id=0, method="initialize", params=dict(
@@ -103,7 +129,7 @@ def check(app, window, minimum, *commands, **controls):
     return [r["status"] for r in expected]
 
 
-def main(calculator, settings, files, notes, playground):
+def main(calculator, settings, files, notes, playground, ui_playground):
     # Bounds are (left, top, right, bottom) in points at the minimum size.
     check(calculator, (340, 474), (264, 370), "digit-7", keypad=(20, 160, 180, 250))
     check(settings, (740, 552), (400, 500), "toggle-compact", search=(25, 50, 195, 78))
@@ -116,11 +142,23 @@ def main(calculator, settings, files, notes, playground):
     assert saved == public and "Private" not in public and read == "1 1 " + draft
     # Avoid comparing a running spring across different clocks.
     check(playground, (880, 620), (650, 560), "reduce-motion", "left", presets=(375, 330, 615, 362))
+    minimum = (780, 570)
+    gallery = check(
+        ui_playground, (980, 680), minimum,
+        "set-value 1", "editor", "type " + draft, "menus", "case Nested submenus",
+        "next-case", "previous-case", "segments", "set-value 2",
+        search=(16, 55, 194, 83), push=(450, 145, 540, 182),
+    )
+    assert "value=1" in gallery[0].split() and "value=2" in gallery[-1].split()
+    assert "modified=true" in gallery[2].split()
+    assert "case=10" in gallery[5].split() and "case=9" in gallery[6].split()
+    assert all("Private" not in status for status in gallery)
+    gallery_previews(ui_playground, minimum)
 
 
 if __name__ == "__main__":
     if not __debug__:
         sys.exit("Run with Python assertions enabled.")
-    if len(sys.argv) != 6:
-        sys.exit("usage: native_apps.py CALCULATOR SETTINGS FILES NOTES PLAYGROUND")
+    if len(sys.argv) != 7:
+        sys.exit("usage: native_apps.py CALCULATOR SETTINGS FILES NOTES PLAYGROUND UI_PLAYGROUND")
     main(*sys.argv[1:])
