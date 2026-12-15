@@ -25,3 +25,4 @@ lil-session.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 lil-macos.workspace = true
+lil-mail.workspace = true

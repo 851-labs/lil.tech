@@ -6,6 +6,8 @@ mod demo;
 mod host;
 #[cfg(unix)]
 mod ipc;
+#[cfg(target_os = "macos")]
+mod mail;
 mod mcp;
 mod menu;
 mod offscreen;
@@ -19,11 +21,20 @@ use std::process::ExitCode;
 
 const COMMAND_LIMIT: u64 = 8 * 1024;
 
-const USAGE: &str = "lil [--demo] [--palette] [--smoke MS] [--listen PATH]
+const USAGE: &str = "lil [--demo | --mail | --mail-filter PATH] [--palette] [--smoke MS] [--listen PATH]
 lil --socket PATH COMMAND
 lil --mcp PATH
-lil --render [demo|tabs|hold|palette] [--scale 1|2]
-lil --headless";
+lil --render [demo|tabs|hold|palette|mail] [--scale 1|2]
+lil --headless
+
+--mail opens a sample inbox. --mail-filter runs trusted local Rust on every save without a sandbox.";
+
+fn path_arg(value: &str) -> Result<&std::path::Path, String> {
+    if value.is_empty() || value.starts_with('-') {
+        return Err(USAGE.into());
+    }
+    Ok(std::path::Path::new(value))
+}
 
 fn run() -> Result<ExitCode, String> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -44,13 +55,13 @@ fn run() -> Result<ExitCode, String> {
                 println!("  {}{}    {}", op.verb, arg, op.description);
             }
         }
-        ["--mcp", path] => mcp::serve(std::path::Path::new(path)).map_err(|e| e.to_string())?,
+        ["--mcp", path] => mcp::serve(path_arg(path)?).map_err(|e| e.to_string())?,
         #[cfg(unix)]
         ["--socket", path, command @ ..] if !command.is_empty() => {
-            let reply = ipc::request(std::path::Path::new(path), &command.join(" "))
+            let reply = ipc::request(path_arg(path)?, &command.join(" "))
                 .map_err(|e| format!("{path} — {e}"))?;
             println!("{reply}");
-            if !reply.starts_with(r#"{"ok":true,"#) {
+            if !reply.starts_with(r#"{"ok":true,"#) && reply != r#"{"ok":true}"# {
                 return Ok(ExitCode::FAILURE);
             }
         }
@@ -106,20 +117,31 @@ fn native(args: &[&str]) -> Result<(), String> {
         let mut palette = false;
         let mut smoke = None;
         let mut listen = None;
+        let mut mail = None;
         while let Some(arg) = args.next() {
             match arg {
-                "--demo" if !demo => demo = true,
+                "--demo" if !demo && mail.is_none() => demo = true,
+                "--mail" if !demo && mail.is_none() => mail = Some(host::Inbox::Sample),
+                "--mail-filter" if !demo && mail.is_none() => {
+                    let source = path_arg(args.next().ok_or(usage)?)?;
+                    if source.extension().is_none_or(|ext| ext != "rs")
+                        || !source.symlink_metadata().is_ok_and(|meta| meta.is_file())
+                    {
+                        return Err("--mail-filter requires a regular, trusted .rs file".into());
+                    }
+                    mail = Some(host::Inbox::Filter(source));
+                }
                 "--palette" if !palette => palette = true,
                 "--smoke" if smoke.is_none() => {
                     smoke = Some(args.next().and_then(|s| s.parse().ok()).ok_or(usage)?)
                 }
                 "--listen" if listen.is_none() => {
-                    listen = Some(std::path::Path::new(args.next().ok_or(usage)?))
+                    listen = Some(path_arg(args.next().ok_or(usage)?)?)
                 }
                 _ => return Err(usage.into()),
             }
         }
-        return host::open(demo, smoke, listen, palette);
+        return host::open(demo, smoke, listen, palette, mail);
     }
     let name = args.next_if(|arg| !arg.starts_with('-'));
     let scene = offscreen::Scene::named(name).ok_or(usage)?;
@@ -164,6 +186,13 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+#[test]
+fn flags_cannot_be_consumed_as_paths() {
+    assert!(path_arg("").is_err());
+    assert!(path_arg("--demo").is_err());
+    assert!(path_arg("./--demo").is_ok());
 }
 
 #[test]

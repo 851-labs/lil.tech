@@ -32,6 +32,8 @@ cargo run --offline --locked -p lil-app -- --demo
 
 The [demo](../Rust/crates/lil-app/src/demo.rs) starts after four seconds. Run `cargo run -p lil-app` from `Rust/` for an empty workspace. Try pressing ⌘D, then ⌘W while the split is still opening.
 
+For a pane with working controls, run `cargo run -p lil-app -- --mail`. You can switch between fictional messages, type replies and click words after a resize. The [live filter example](experiments/mail-filter.md#try-it-in-a-pane) shows how to change what appears in that inbox while the window stays open.
+
 | [Shortcut](../Rust/crates/lil-app/src/commands.rs) | Action |
 | --- | --- |
 | ⌘K | Search workspace commands and open tabs |

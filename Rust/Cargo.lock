@@ -8,6 +8,7 @@ version = "0.0.0"
 dependencies = [
  "lil-layout",
  "lil-macos",
+ "lil-mail",
  "lil-motion",
  "lil-scene",
  "lil-session",

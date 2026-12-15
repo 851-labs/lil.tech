@@ -37,7 +37,7 @@ Linux and Windows can implement their own window, text and graphics code later. 
 - [x] Open the command palette with ⌘K. Search, use the arrow keys or scroll, then press Return or click a result. Escape returns to the workspace.
 - [x] Give [the field editor](experiments/native-rendering.md#input-and-accessibility) a stable identity and keep selection, marked text and undo across redraws.
 - [x] Expose the filtered results to accessibility clients. A stale press must never run a different command.
-- [ ] Reuse the controls in another app. Click a word after resizing enough to rewrap a line.
+- [x] Reuse the editor in the [mail pane](experiments/mail-filter.md#try-it-in-a-pane). Click a word after resizing enough to rewrap a line.
 
 ## 5. Give people and agents the same actions
 
@@ -49,7 +49,10 @@ The [app design](apps.md) covers discovery, permissions and how to check the res
 
 ## 6. Edit an app while it's running
 
-Try the [mail filter experiment](experiments/mail-filter.md) in a real pane. Change a filter while a reply is open. The new results should appear with the draft, caret, selection, scroll position and undo history intact. Break the build and check that the previous version keeps running.
+- [x] Change the [mail filter](experiments/mail-filter.md) while a reply is open. Keep the editor and the reader’s scroll position while updating the list.
+- [x] Keep the last working result on a build failure. Revert a successful change without touching the edited file.
+- [x] Handle multiple saves during a build, including an editor replacing the original file.
+- [ ] Isolate third-party builds and apps before accepting untrusted source.
 
 Before distributing apps, work through permissions, isolated builds, source updates, local edits and rollback. A store can then ship the same source a user or agent edits locally.
 
