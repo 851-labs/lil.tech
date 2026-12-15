@@ -23,10 +23,16 @@ fn run() -> Result<ExitCode, String> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["--help" | "-h"] => {
-            println!(
-                "{USAGE}\n\nWorkspace commands\n{}",
-                lil_session::control::USAGE
-            );
+            use lil_session::catalog::{Argument, OPERATIONS};
+            println!("{USAGE}\n\nWorkspace commands");
+            for op in OPERATIONS {
+                let arg = match op.argument() {
+                    Argument::None => String::new(),
+                    Argument::Id => " <id>".into(),
+                    Argument::Direction(choices) => format!(" {}", choices.join("|")),
+                };
+                println!("  {}{}    {}", op.verb, arg, op.description);
+            }
         }
         #[cfg(unix)]
         ["--socket", path, command @ ..] if !command.is_empty() => {

@@ -54,7 +54,7 @@ To check the two paths together on macOS, run `python3 crates/lil-app/tests/live
 | `pane resize right` | Move the divider by one resize step. |
 | `pane zoom` / `pane close` | Toggle zoom or close the focused pane. |
 
-The directional pane commands accept `left`, `right`, `up` and `down`. The [command parser](../Rust/crates/lil-session/src/control.rs) checks the whole line before dispatching it.
+The directional pane commands accept `left`, `right`, `up` and `down`. The [command catalog](../Rust/crates/lil-session/src/catalog.rs) defines each operation and its arguments. Run `target/debug/lil --help` to read that list.
 
 ## Reading the result
 

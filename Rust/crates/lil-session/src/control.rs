@@ -3,15 +3,10 @@
 
 use std::time::Duration;
 
-use lil_layout::{Direction, PaneId, TabId};
+use crate::catalog::parse;
+use lil_layout::{PaneId, TabId};
 
 use crate::{Action, Session};
-
-pub const USAGE: &str = "\
-status | list | layout
-tab select <id> | tab new | tab close | tab next | tab prev | tab move left|right
-pane select <id> | pane close | pane zoom | pane focus next|prev
-pane split|focus|resize|swap|move left|right|up|down";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Command {
@@ -20,60 +15,6 @@ pub enum Command {
     Select(TabId),
     Focus(PaneId),
     Run(Action),
-}
-
-pub fn parse(line: &str) -> Option<Command> {
-    let line = line.strip_suffix('\n').unwrap_or(line);
-    let line = line.strip_suffix('\r').unwrap_or(line);
-    if line.contains(['\r', '\n']) {
-        return None;
-    }
-    // No command takes more than three words. Keep a fourth to catch extra input.
-    let words: Vec<_> = line.split_ascii_whitespace().take(4).collect();
-    let action = match words.as_slice() {
-        ["status" | "list"] => return Some(Command::Status),
-        ["layout"] => return Some(Command::Layout),
-        [kind @ ("tab" | "pane"), "select", id] if id.bytes().all(|b| b.is_ascii_digit()) => {
-            let id = id.parse::<std::num::NonZeroU32>().ok()?.get();
-            return Some(if *kind == "tab" {
-                Command::Select(TabId(id))
-            } else {
-                Command::Focus(PaneId(id))
-            });
-        }
-        ["tab", "new"] => Action::NewTab,
-        ["tab", "close"] => Action::CloseTab,
-        ["tab", step @ ("next" | "prev")] => Action::NextTab {
-            forward: *step == "next",
-        },
-        ["tab", "move", side @ ("left" | "right")] => Action::MoveTab {
-            forward: *side == "right",
-        },
-        ["pane", "close"] => Action::ClosePane,
-        ["pane", "zoom"] => Action::ToggleZoom,
-        ["pane", "focus", step @ ("next" | "prev")] => Action::FocusNext {
-            forward: *step == "next",
-        },
-        ["pane", operation, side] => {
-            let direction = match *side {
-                "left" => Direction::Left,
-                "right" => Direction::Right,
-                "up" => Direction::Up,
-                "down" => Direction::Down,
-                _ => return None,
-            };
-            match *operation {
-                "split" => Action::Split(direction),
-                "focus" => Action::Focus(direction),
-                "resize" => Action::Resize(direction),
-                "swap" => Action::Swap(direction),
-                "move" => Action::MoveToEdge(direction),
-                _ => return None,
-            }
-        }
-        _ => return None,
-    };
-    Some(Command::Run(action))
 }
 
 fn ids(values: impl Iterator<Item = u32>) -> String {

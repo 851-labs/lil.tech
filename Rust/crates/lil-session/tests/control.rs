@@ -3,6 +3,29 @@ use std::time::Duration;
 use lil_layout::{Direction, PaneId, Rect, TabId};
 use lil_session::{Action, Session, control::execute};
 
+#[test]
+fn every_advertised_argument_parses_and_has_matching_effects() {
+    use lil_session::catalog::{Argument, OPERATIONS, parse};
+    let mut verbs = std::collections::HashSet::new();
+    for op in OPERATIONS {
+        assert!(verbs.insert(op.verb));
+        assert_eq!(op.destructive(), op.verb.ends_with(" close"));
+        let arguments: &[&str] = match op.argument() {
+            Argument::None => &[""],
+            Argument::Id => &["1"],
+            Argument::Direction(choices) => choices,
+        };
+        for arg in arguments {
+            let line = format!("{} {arg}", op.verb);
+            assert!(parse(&line).is_some(), "{line}");
+            let reply = lil_session::control::handle(&mut session(), Duration::ZERO, &line);
+            assert!(reply.json.starts_with(r#"{"ok":true,"#));
+            assert_eq!(reply.redraw, !op.read_only(), "{line}");
+        }
+        assert!(parse(&format!("{} bogus", op.verb)).is_none());
+    }
+}
+
 fn session() -> Session {
     let mut session = Session::default();
     session.set_bounds(Rect::new(0., 0., 960., 40.), Rect::new(0., 40., 960., 640.));
