@@ -2673,6 +2673,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "lil-macos"
+version = "0.0.0"
+dependencies = [
+ "lil-scene",
+]
+
+[[package]]
 name = "lil-motion"
 version = "0.0.0"
 

@@ -1,0 +1,30 @@
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+// Each rectangle is x, y, width, height from the upper left. Positions and
+// lengths are points, except for mask, which selects pixels in the R8 atlas.
+typedef struct {
+    float bounds[4];
+    float clip[4];
+    float fill[4];   // Straight RGBA in [0, 1].
+    float stroke[4];
+    float mask[4];   // Set width and height to zero for a solid quad.
+    float shape[4];  // Corner radius, inside border width, zero, zero.
+} LilMetalQuad;
+
+// Borrow an id<MTLDevice> or pass NULL for the default GPU. The returned
+// renderer is owned by the caller. Serialize its use and destroy it once.
+void *lil_metal_create(void *device, char *error, size_t error_capacity);
+void lil_metal_destroy(void *renderer);
+
+// Draw in array order over transparent black. All inputs are borrowed for
+// this call. The atlas is tightly packed, top row first, or NULL if unused.
+// For a BGRA8Unorm id<CAMetalDrawable>, submit and present asynchronously.
+// For NULL, wait and write width_px * height_px * 4 premultiplied BGRA bytes.
+// Return 1 on success, 0 with a NUL-terminated error message on failure.
+int lil_metal_draw(void *renderer, void *drawable, uint32_t width_px, uint32_t height_px,
+                   float scale, const LilMetalQuad *quads, size_t count,
+                   const uint8_t *atlas, uint32_t atlas_width, uint32_t atlas_height,
+                   uint8_t *bgra, char *error, size_t error_capacity);

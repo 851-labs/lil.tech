@@ -17,7 +17,7 @@ The [behavior tests](experiments/behavior.md) give us a way to check a new backe
 ## 2. Draw a frame offscreen
 
 - [x] Share rectangles between layout and drawing. Record a frame as ordered shapes, labels and clips.
-- [ ] Draw the first rectangle into a Metal texture and read back its pixels.
+- [x] Draw the first rectangle into a [Metal texture](../Rust/crates/lil-macos/src/metal.rs) and read back its pixels.
 - [ ] Draw a split with rounded panes, labels, a divider and a focus ring. Check the same frame at 1× and 2×.
 - [ ] Replay the demo, tab drags and held keys. Compare the same moments with the GPUI prototype.
 
