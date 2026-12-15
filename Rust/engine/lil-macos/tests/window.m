@@ -21,7 +21,7 @@ static uint32_t input(void *context, const LilEvent *event) {
     last = *event;
     if (event->kind == LilEdit)
         query = [[NSString alloc] initWithBytes:event->text length:event->text_len encoding:NSUTF8StringEncoding];
-    if (event->kind == LilActivateControl && event->key == 12) {
+    if (event->kind == LilActivateControl && (event->key == 12 || event->key == 13)) {
         // The managed host applies focus synchronously from its input callback.
         editorRequests++;
         assert(lil_window_focus_editor(true));
@@ -133,8 +133,11 @@ static void searchWhileEditing(NSTextView *body) {
 
     [field setMarkedText:@"に" selectedRange:NSMakeRange(1, 0) replacementRange:NSMakeRange(0, 0)];
     assert(lil_window_editor_is_composing() && field.hasMarkedText);
+    NSString *before = body.string.copy;
     [body setAccessibilityFocused:YES];
-    assert(window.firstResponder == field && last.kind != LilActivateControl);
+    [body setAccessibilityValue:@"Keep composing"];
+    [body setAccessibilitySelectedText:@"Keep composing"];
+    assert(window.firstResponder == field && last.kind != LilActivateControl && [body.string isEqual:before]);
     assert(![window makeFirstResponder:body] && !lil_window_focus_editor(true));
     assert(lil_window_editor(13, 90, 80, 380, 200, NULL, 0, 1));
     assert(!lil_window_editor(13, 90, 80, 380, 200, (const uint8_t *)"new", 3, 2));
@@ -221,6 +224,15 @@ static void multiline(void) {
     assert(activeView.window.firstResponder == next && editorRequests == 2);
     assert([next.accessibilityIdentifier isEqual:@"lil.editor.13"]);
     searchWhileEditing(next);
+
+    // Assistive clients can edit directly without first requesting focus.
+    assert(lil_window_focus_editor(false));
+    [next setAccessibilityValue:@"Text"];
+    assert(editorRequests == 3 && last.kind == LilEdit && last.field_id == 13 && [query isEqual:@"Text"]);
+    next.selectedRange = NSMakeRange(0, 4);
+    assert(lil_window_focus_editor(false));
+    [next setAccessibilitySelectedText:@"文字"];
+    assert(editorRequests == 4 && last.kind == LilEdit && last.field_id == 13 && [query isEqual:@"文字"]);
     assert(lil_window_editor(0, 0, 0, 0, 0, NULL, 0, 0));
     assert(activeView.window.firstResponder == activeView);
 }

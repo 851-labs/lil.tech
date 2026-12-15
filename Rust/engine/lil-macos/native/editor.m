@@ -15,6 +15,23 @@
     }
     [super setAccessibilityFocused:focused];
 }
+
+// Accessibility clients may write either attribute without a focus request.
+// The model accepts edits only from its focused editor.
+- (BOOL)acceptAccessibilityEdit {
+    if (!self.editor.onAccessibilityFocus) return YES;
+    if (self.hasMarkedText) return NO;
+    [self setAccessibilityFocused:YES];
+    return self.window.firstResponder == self;
+}
+
+- (void)setAccessibilityValue:(id)value {
+    if ([self acceptAccessibilityEdit]) [super setAccessibilityValue:value];
+}
+
+- (void)setAccessibilitySelectedText:(NSString *)text {
+    if ([self acceptAccessibilityEdit]) [super setAccessibilitySelectedText:text];
+}
 @end
 
 @implementation LilEditor {
