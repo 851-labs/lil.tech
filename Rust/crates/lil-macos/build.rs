@@ -16,24 +16,26 @@ fn main() {
         .args(["--sdk", "macosx", "libtool", "-static", "-o"])
         .arg(out.join("liblil_macos.a"));
 
-    let object = out.join("metal.o");
-    let status = Command::new("xcrun")
-        .args(["--sdk", "macosx", "clang", "-target", &target])
-        .args(["-fobjc-arc", "-Wall", "-Wextra", "-O2", "-c"])
-        .arg("native/metal.m")
-        .arg("-o")
-        .arg(&object)
-        .status()
-        .expect("run the macOS compiler");
-    assert!(status.success(), "could not compile native/metal.m");
-    archive.arg(object);
+    for name in ["metal", "window"] {
+        let object = out.join(format!("{name}.o"));
+        let status = Command::new("xcrun")
+            .args(["--sdk", "macosx", "clang", "-target", &target])
+            .args(["-fobjc-arc", "-Wall", "-Wextra", "-O2", "-c"])
+            .arg(format!("native/{name}.m"))
+            .arg("-o")
+            .arg(&object)
+            .status()
+            .expect("run the macOS compiler");
+        assert!(status.success(), "could not compile native/{name}.m");
+        archive.arg(object);
+    }
     assert!(
         archive.status().expect("run libtool").success(),
         "could not archive native objects"
     );
     println!("cargo::rustc-link-search=native={}", out.display());
     println!("cargo::rustc-link-lib=static=lil_macos");
-    for name in ["Foundation", "Metal", "QuartzCore"] {
+    for name in ["AppKit", "Foundation", "Metal", "QuartzCore"] {
         println!("cargo::rustc-link-lib=framework={name}");
     }
     println!("cargo::rustc-link-lib=objc");

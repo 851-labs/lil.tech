@@ -17,6 +17,8 @@ typedef struct {
 // Borrow an id<MTLDevice> or pass NULL for the default GPU. The returned
 // renderer is owned by the caller. Serialize its use and destroy it once.
 void *lil_metal_create(void *device, char *error, size_t error_capacity);
+// Borrow the renderer's device for the window's CAMetalLayer.
+void *lil_metal_device(void *renderer);
 void lil_metal_destroy(void *renderer);
 
 // Draw in array order over transparent black. All inputs are borrowed for

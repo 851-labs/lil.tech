@@ -1,0 +1,242 @@
+#import "window.h"
+#import <AppKit/AppKit.h>
+#import <Metal/Metal.h>
+#import <QuartzCore/CAMetalDisplayLink.h>
+
+API_AVAILABLE(macos(14.0))
+@interface LilView : NSView <NSWindowDelegate, CAMetalDisplayLinkDelegate> {
+    void *_context;
+    LilInput _input;
+    LilFrame _render;
+    CAMetalLayer *_surface;
+    CAMetalDisplayLink *_link;
+    BOOL _smoke, _pending, _drewFrame, _reduceMotion;
+}
+@end
+
+// Only the main thread reads this. A late wake cannot call a dropped context.
+static LilView *activeView API_AVAILABLE(macos(14.0));
+
+@implementation LilView
+
+- (BOOL)isFlipped { return YES; }
+- (BOOL)acceptsFirstResponder { return YES; }
+- (BOOL)mouseDownCanMoveWindow { return NO; }
+
+- (void)requestFrame {
+    _pending = YES;
+    _link.paused = !_smoke && !(self.window.occlusionState & NSWindowOcclusionStateVisible);
+}
+
+- (void)metalDisplayLink:(CAMetalDisplayLink *)link needsUpdate:(CAMetalDisplayLinkUpdate *)update {
+    if (self != activeView || !_pending || link.paused) return;
+    @autoreleasepool {
+        id<CAMetalDrawable> drawable = update.drawable;
+        // The link can have one old drawable queued during a resize.
+        CGSize pixels = _surface.drawableSize;
+        if (!drawable || drawable.texture.width != pixels.width ||
+            drawable.texture.height != pixels.height) return;
+        NSSize size = self.bounds.size;
+        // Consume the request first so a request during rendering survives.
+        _pending = NO;
+        BOOL more = _render(_context, CACurrentMediaTime(), size.width, size.height,
+                            _surface.contentsScale, (__bridge void *)drawable);
+        _drewFrame = YES;
+        if (more) [self requestFrame];
+        else if (!_pending) link.paused = YES;
+    }
+}
+
+- (uint32_t)send:(uint32_t)kind event:(NSEvent *)event {
+    if (self != activeView) return 0;
+    NSSize size = self.bounds.size;
+    LilEvent e = {
+        .time = CACurrentMediaTime(), .kind = kind,
+        .width = size.width, .height = size.height, .scale = _surface.contentsScale,
+        .reduce_motion = _reduceMotion,
+    };
+    NSEventModifierFlags flags = event.modifierFlags;
+    if (flags & NSEventModifierFlagCommand) e.modifiers |= LilCommand;
+    if (flags & NSEventModifierFlagShift) e.modifiers |= LilShift;
+    if (flags & NSEventModifierFlagOption) e.modifiers |= LilOption;
+    if (flags & NSEventModifierFlagControl) e.modifiers |= LilControl;
+    if (kind == LilKeyDown) {
+        // Re-translating an arrow returns an ASCII control code. Preserve
+        // AppKit's function keys while removing Shift from printable keys.
+        NSString *key = event.charactersIgnoringModifiers;
+        if (key.length == 1 && [key characterAtIndex:0] < NSUpArrowFunctionKey)
+            key = [event charactersByApplyingModifiers:0] ?: key;
+        if (key.length == 1) e.key = [key.lowercaseString characterAtIndex:0];
+        e.repeat = event.isARepeat;
+    } else if (event) {
+        NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+        e.x = p.x;
+        e.y = p.y;
+        if (event.type == NSEventTypeMouseExited) e.x = e.y = -1;
+    }
+    uint32_t response = _input(_context, &e);
+    if (response & LilCloseWindow) {
+        // A resize callback can run during setup, before NSApp starts.
+        dispatch_async(dispatch_get_main_queue(), ^{ [self.window close]; });
+    } else if (response & LilRedraw) [self requestFrame];
+    return response;
+}
+
+- (void)mouseDown:(NSEvent *)event {
+    if ([self send:LilMouseDown event:event] & LilDragWindow) {
+        if (event.clickCount == 2) [self.window performZoom:nil];
+        else [self.window performWindowDragWithEvent:event];
+    }
+}
+
+- (void)mouseDragged:(NSEvent *)event { [self send:LilMouseDragged event:event]; }
+- (void)mouseUp:(NSEvent *)event { [self send:LilMouseUp event:event]; }
+- (void)mouseEntered:(NSEvent *)event { [self mouseMoved:event]; }
+- (void)mouseExited:(NSEvent *)event { [self mouseMoved:event]; }
+
+- (void)mouseMoved:(NSEvent *)event {
+    uint32_t response = [self send:LilMouseMoved event:event];
+    if (response & LilColumnCursor) [NSCursor.resizeLeftRightCursor set];
+    else if (response & LilRowCursor) [NSCursor.resizeUpDownCursor set];
+    else [NSCursor.arrowCursor set];
+}
+
+- (void)windowDidResignKey:(NSNotification *)note { [self send:LilCancel event:nil]; }
+- (void)windowDidChangeOcclusionState:(NSNotification *)note { [self requestFrame]; }
+- (void)windowDidChangeBackingProperties:(NSNotification *)note { [self updateSize]; }
+- (void)windowDidResize:(NSNotification *)note { [self updateSize]; }
+
+- (void)updateSize {
+    NSSize size = self.bounds.size;
+    CGFloat scale = self.window.backingScaleFactor;
+    _surface.contentsScale = scale;
+    _surface.drawableSize = CGSizeMake(round(size.width * scale), round(size.height * scale));
+    [self send:LilResize event:nil];
+    [self requestFrame];
+}
+
+- (void)motionChanged:(NSNotification *)note {
+    _reduceMotion = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    [self send:LilMotionPreference event:nil];
+    [self requestFrame];
+}
+
+- (void)windowWillClose:(NSNotification *)note {
+    activeView = nil;
+    [_link invalidate];
+    _link = nil;
+    [NSApp stop:nil];
+    // stop: waits for the next app event. A command or test timer can
+    // close an idle window, so wake AppKit's own queue without user input.
+    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined
+        location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0
+        context:nil subtype:0 data1:0 data2:0] atStart:YES];
+}
+
+- (int)run:(NSWindow *)window device:(id<MTLDevice>)device smoke:(uint32_t)smokeMS
+   context:(void *)context input:(LilInput)input frame:(LilFrame)frame {
+    _context = context;
+    _input = input;
+    _render = frame;
+    _smoke = smokeMS != 0;
+    _surface = CAMetalLayer.layer;
+    _surface.device = device;
+    _surface.pixelFormat = MTLPixelFormatBGRA8Unorm;
+    self.layer = _surface;
+    self.wantsLayer = YES;
+    window.contentView = self;
+    window.delegate = self;
+    [window makeFirstResponder:self];
+    [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingInVisibleRect | NSTrackingActiveInKeyWindow |
+                NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved
+        owner:self userInfo:nil]];
+
+    // Handle equivalents once, before AppKit turns Cmd-W or Ctrl-Tab into
+    // native window actions. Unbound keys still reach the app menu.
+    id keys = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
+        handler:^NSEvent *(NSEvent *event) {
+            if (window.keyWindow && ([self send:LilKeyDown event:event] & LilHandled)) return nil;
+            return event;
+        }];
+    NSNotificationCenter *center = NSWorkspace.sharedWorkspace.notificationCenter;
+    [center addObserver:self selector:@selector(motionChanged:)
+                   name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
+    activeView = self;
+    _link = [[CAMetalDisplayLink alloc] initWithMetalLayer:_surface];
+    _link.delegate = self;
+    _reduceMotion = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    [self updateSize];
+    [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    NSTimer *timeout = nil;
+    if (_smoke) {
+        // WindowServer must composite the layer to recycle its drawables.
+        // Keep it invisible, noninteractive and behind the other windows.
+        window.alphaValue = 0;
+        window.animationBehavior = NSWindowAnimationBehaviorNone;
+        window.ignoresMouseEvents = YES;
+        window.hasShadow = NO;
+        [window orderBack:nil];
+        timeout = [NSTimer scheduledTimerWithTimeInterval:smokeMS / 1000.0 repeats:NO
+            block:^(__unused NSTimer *timer) { [window close]; }];
+    } else {
+        [window makeKeyAndOrderFront:nil];
+        [self requestFrame];
+        [NSApp activate];
+    }
+    [NSApp run];
+    // Also tear down on an external stop. No callback can outlive context.
+    activeView = nil;
+    [_link invalidate];
+    [timeout invalidate];
+    [center removeObserver:self];
+    if (keys) [NSEvent removeMonitor:keys];
+    window.delegate = nil;
+    return _smoke && !_drewFrame ? 2 : 0;
+}
+@end
+
+int lil_window_run(void *context, void *device, float width, float height,
+                   uint32_t smoke_ms, LilInput input, LilFrame frame) {
+    if (@available(macOS 14.0, *)) {
+        if (!NSThread.isMainThread || activeView) return 1;
+    } else {
+        return 1;
+    }
+    @autoreleasepool {
+        id<MTLDevice> gpu = device ? (__bridge id<MTLDevice>)device : MTLCreateSystemDefaultDevice();
+        if (!gpu) return 1;
+        NSApplication *app = NSApplication.sharedApplication;
+        [app setActivationPolicy:smoke_ms ? NSApplicationActivationPolicyProhibited
+                                        : NSApplicationActivationPolicyRegular];
+        [app finishLaunching];
+        NSRect rect = NSMakeRect(0, 0, width, height);
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:rect
+            styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+                      NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable |
+                      NSWindowStyleMaskFullSizeContentView
+            backing:NSBackingStoreBuffered defer:NO];
+        window.releasedWhenClosed = NO;
+        window.title = @"lil";
+        window.titleVisibility = NSWindowTitleHidden;
+        window.titlebarAppearsTransparent = YES;
+        window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
+        window.tabbingMode = NSWindowTabbingModeDisallowed;
+        window.contentMinSize = NSMakeSize(520, 340);
+        [window center];
+        if (!smoke_ms) {
+            NSMenu *menu = [[NSMenu alloc] initWithTitle:@"lil"];
+            [menu addItemWithTitle:@"Quit lil" action:@selector(performClose:) keyEquivalent:@"q"].target = window;
+            app.mainMenu = [NSMenu new];
+            [app.mainMenu addItemWithTitle:@"" action:NULL keyEquivalent:@""].submenu = menu;
+        }
+        LilView *view = [[LilView alloc] initWithFrame:rect];
+        return [view run:window device:gpu smoke:smoke_ms context:context input:input frame:frame];
+    }
+}
+
+void lil_window_wake(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (@available(macOS 14.0, *)) [activeView send:LilCommandsReady event:nil];
+    });
+}

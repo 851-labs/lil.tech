@@ -5,5 +5,6 @@
 mod atlas;
 mod metal;
 mod text;
+pub mod window;
 
 pub use metal::{Image, Renderer};

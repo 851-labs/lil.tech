@@ -51,6 +51,7 @@ impl Instance {
 
 unsafe extern "C" {
     fn lil_metal_create(device: *mut c_void, error: *mut u8, capacity: usize) -> *mut c_void;
+    fn lil_metal_device(renderer: *mut c_void) -> *mut c_void;
     fn lil_metal_destroy(renderer: *mut c_void);
     fn lil_metal_draw(
         renderer: *mut c_void,
@@ -90,6 +91,49 @@ impl Renderer {
     pub fn offscreen(&mut self, scene: &Scene, scale: f32) -> Result<Image, String> {
         let (width, height) = dimensions(scene.viewport(), scale)?;
         let mut pixels = vec![0; width as usize * height as usize * 4];
+        // SAFETY: The buffer holds all pixels in the checked viewport.
+        unsafe {
+            self.draw(
+                scene,
+                scale,
+                (width, height),
+                ptr::null_mut(),
+                pixels.as_mut_ptr(),
+            )?
+        };
+        Ok(Image {
+            width,
+            height,
+            pixels,
+        })
+    }
+
+    pub(crate) fn device(&self) -> *mut c_void {
+        // SAFETY: The queue retains this device for the renderer's lifetime.
+        unsafe { lil_metal_device(self.handle.as_ptr()) }
+    }
+
+    /// The drawable must be a live CAMetalDrawable on our device.
+    pub(crate) unsafe fn present(
+        &mut self,
+        scene: &Scene,
+        scale: f32,
+        drawable: NonNull<c_void>,
+    ) -> Result<(), String> {
+        let size = dimensions(scene.viewport(), scale)?;
+        // SAFETY: The caller borrows the drawable until submission. No CPU readback.
+        unsafe { self.draw(scene, scale, size, drawable.as_ptr(), ptr::null_mut()) }
+    }
+
+    // Pass either a borrowed drawable or a buffer of width * height * 4 bytes.
+    unsafe fn draw(
+        &mut self,
+        scene: &Scene,
+        scale: f32,
+        (width, height): (u32, u32),
+        drawable: *mut c_void,
+        pixels: *mut u8,
+    ) -> Result<(), String> {
         let viewport = scene.viewport();
         self.atlas.begin_frame(scale);
         self.quads.clear();
@@ -117,7 +161,7 @@ impl Renderer {
         let ok = unsafe {
             lil_metal_draw(
                 self.handle.as_ptr(),
-                ptr::null_mut(),
+                drawable,
                 width,
                 height,
                 scale,
@@ -126,7 +170,7 @@ impl Renderer {
                 atlas.map_or(ptr::null(), |pixels| pixels.as_ptr()),
                 stride,
                 rows,
-                pixels.as_mut_ptr(),
+                pixels,
                 error.as_mut_ptr(),
                 error.len(),
             )
@@ -135,11 +179,7 @@ impl Renderer {
             return Err(message(&error));
         }
         self.atlas.uploaded();
-        Ok(Image {
-            width,
-            height,
-            pixels,
-        })
+        Ok(())
     }
 }
 

@@ -1,0 +1,255 @@
+//! One AppKit event loop and an on-demand Metal display link. All callbacks
+//! run synchronously on the main thread. Workers may only call [wake].
+
+use std::cell::RefCell;
+use std::ffi::{c_int, c_void};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::ptr::NonNull;
+use std::time::Duration;
+
+use crate::Renderer;
+use lil_scene::Scene;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Input {
+    Key {
+        key: u32,
+        modifiers: u32,
+        repeated: bool,
+    },
+    Press {
+        x: f32,
+        y: f32,
+    },
+    Move {
+        x: f32,
+        y: f32,
+        pressed: bool,
+    },
+    Release {
+        x: f32,
+        y: f32,
+    },
+    Cancel,
+    Resize {
+        width: f32,
+        height: f32,
+    },
+    MotionPreference,
+    Wake,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Cursor {
+    #[default]
+    Arrow,
+    Column,
+    Row,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Response {
+    pub handled: bool,
+    pub redraw: bool,
+    pub drag_window: bool,
+    pub cursor: Cursor,
+}
+
+impl Response {
+    fn flags(self) -> u32 {
+        u32::from(self.handled)
+            | (u32::from(self.redraw) << 1)
+            | (u32::from(self.drag_window) << 2)
+            | match self.cursor {
+                Cursor::Arrow => 0,
+                Cursor::Column => 16,
+                Cursor::Row => 32,
+            }
+    }
+}
+
+pub trait Window {
+    fn input(&mut self, at: Duration, input: Input, reduce_motion: bool) -> Response;
+
+    /// Return the scene to present and whether to request another frame.
+    fn frame(&mut self, at: Duration, width: f32, height: f32) -> (Scene, bool);
+}
+
+/// A smoke run draws into an invisible window, never activates the app and
+/// ends after the given interval. Normal windows run until the user closes them.
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Interactive,
+    Smoke(std::num::NonZeroU32),
+}
+
+pub fn run(app: &mut dyn Window, width: f32, height: f32, mode: Mode) -> Result<(), String> {
+    if !width.is_finite() || !height.is_finite() || width <= 0. || height <= 0. {
+        return Err("invalid window size".into());
+    }
+    let renderer = Renderer::new()?;
+    let device = renderer.device();
+    let state = RefCell::new(State {
+        app,
+        renderer,
+        error: None,
+    });
+    let smoke_ms = match mode {
+        Mode::Interactive => 0,
+        Mode::Smoke(ms) => ms.get(),
+    };
+    // SAFETY: AppKit rejects nested and off-main runs. The device and the
+    // callback state live through the call, which detaches all observers on exit.
+    let code = unsafe {
+        lil_window_run(
+            std::ptr::from_ref(&state).cast_mut().cast(),
+            device,
+            width,
+            height,
+            smoke_ms,
+            input,
+            frame,
+        )
+    };
+    if let Some(error) = state.into_inner().error {
+        return Err(error);
+    }
+    match code {
+        0 => Ok(()),
+        2 => Err("the smoke window received no drawable".into()),
+        _ => Err("could not start AppKit on the main thread (macOS 14 or later required)".into()),
+    }
+}
+
+/// Notify the window after putting work in the main thread's queue.
+pub fn wake() {
+    // SAFETY: Only enqueues a block on the main queue, even after closure.
+    unsafe { lil_window_wake() }
+}
+
+struct State<'a> {
+    app: &'a mut dyn Window,
+    renderer: Renderer,
+    error: Option<String>,
+}
+
+// Keep the lifetime of every borrow inside the callback. AppKit can call
+// back synchronously while presenting a frame or processing a notification.
+unsafe fn callback<T: Copy>(
+    context: *mut c_void,
+    busy: T,
+    failed: T,
+    f: impl FnOnce(&mut State<'_>) -> Result<T, String>,
+) -> T {
+    // SAFETY: lil_window_run passes the address created in run, on this thread.
+    let state = unsafe { &*context.cast::<RefCell<State<'_>>>() };
+    let Ok(mut state) = state.try_borrow_mut() else {
+        return busy;
+    };
+    if state.error.is_some() {
+        return failed;
+    }
+    state.error = Some(match catch_unwind(AssertUnwindSafe(|| f(&mut state))) {
+        Ok(Ok(value)) => return value,
+        Ok(Err(error)) => error,
+        Err(_) => "window callback panicked".into(),
+    });
+    // A frame cannot ask AppKit to close. The next input callback can.
+    wake();
+    failed
+}
+
+#[repr(C)]
+struct Event {
+    time: f64,
+    kind: u32,
+    key: u32,
+    modifiers: u32,
+    repeated: u32,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    scale: f32,
+    reduce_motion: u32,
+}
+const _: () = assert!(size_of::<Event>() == 48);
+
+impl Event {
+    fn input(&self) -> Option<Input> {
+        let (x, y) = (self.x, self.y);
+        Some(match self.kind {
+            1 => Input::Key {
+                key: self.key,
+                modifiers: self.modifiers,
+                repeated: self.repeated != 0,
+            },
+            2 => Input::Press { x, y },
+            3 | 4 => Input::Move {
+                x,
+                y,
+                pressed: self.kind == 4,
+            },
+            5 => Input::Release { x, y },
+            6 => Input::Cancel,
+            7 => Input::Resize {
+                width: self.width,
+                height: self.height,
+            },
+            8 => Input::MotionPreference,
+            9 => Input::Wake,
+            _ => return None,
+        })
+    }
+}
+
+const CLOSE_WINDOW: u32 = 8;
+
+unsafe extern "C" fn input(context: *mut c_void, event: *const Event) -> u32 {
+    // SAFETY: Both pointers are valid for this call by window.h.
+    unsafe {
+        callback(context, 0, CLOSE_WINDOW, |state| {
+            let e = &*event;
+            Ok(e.input().map_or(0, |input| {
+                state
+                    .app
+                    .input(Duration::from_secs_f64(e.time), input, e.reduce_motion != 0)
+                    .flags()
+            }))
+        })
+    }
+}
+
+unsafe extern "C" fn frame(
+    context: *mut c_void,
+    time: f64,
+    width: f32,
+    height: f32,
+    scale: f32,
+    drawable: *mut c_void,
+) -> bool {
+    // SAFETY: AppKit borrows context and its device's drawable until we return.
+    unsafe {
+        callback(context, true, false, |state| {
+            let (scene, more) = state
+                .app
+                .frame(Duration::from_secs_f64(time), width, height);
+            let target = NonNull::new(drawable).ok_or("missing Metal drawable")?;
+            state.renderer.present(&scene, scale, target)?;
+            Ok(more)
+        })
+    }
+}
+
+unsafe extern "C" {
+    fn lil_window_wake();
+    fn lil_window_run(
+        context: *mut c_void,
+        device: *mut c_void,
+        width: f32,
+        height: f32,
+        smoke_ms: u32,
+        input: unsafe extern "C" fn(*mut c_void, *const Event) -> u32,
+        frame: unsafe extern "C" fn(*mut c_void, f64, f32, f32, f32, *mut c_void) -> bool,
+    ) -> c_int;
+}

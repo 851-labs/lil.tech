@@ -159,6 +159,11 @@ void *lil_metal_create(void *raw_device, char *error, size_t capacity) {
     }
 }
 
+void *lil_metal_device(void *handle) {
+    LilMetalRenderer *renderer = (__bridge LilMetalRenderer *)handle;
+    return (__bridge void *)renderer.queue.device;
+}
+
 void lil_metal_destroy(void *renderer) {
     @autoreleasepool {
         (void)CFBridgingRelease(renderer);
