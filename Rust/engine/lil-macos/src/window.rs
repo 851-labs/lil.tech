@@ -119,15 +119,29 @@ pub struct TextField<'a> {
     pub id: std::num::NonZeroU32,
     /// Finite bounds in window points with positive width and height.
     pub bounds: Rect,
-    /// Starting text, or the current value with managed focus. An embedded
-    /// NUL makes the entire value empty.
+    /// Starting text, or the current value with managed focus.
     pub initial: &'a str,
-    /// Hint and accessible name at creation. An embedded NUL clears both.
+    /// Hint and accessible name at creation.
     pub placeholder: &'a str,
+}
+
+impl TextField<'_> {
+    fn validate(&self) -> Option<(CString, CString)> {
+        let Rect { x, y, w, h } = self.bounds;
+        if ![x, y, w, h].into_iter().all(f32::is_finite) || w <= 0. || h <= 0. {
+            return None;
+        }
+        Some((
+            CString::new(self.initial).ok()?,
+            CString::new(self.placeholder).ok()?,
+        ))
+    }
 }
 
 /// Show and focus a new field, update the existing one, or dismiss it with `None`.
 /// Calls outside the active window or off the main thread have no effect.
+/// Nonfinite bounds, nonpositive dimensions or a NUL in either string
+/// leave the current field unchanged.
 ///
 /// Reusing the ID normally updates only the bounds. With
 /// [`WindowOptions::managed_focus`], pass the current model value in
@@ -140,8 +154,9 @@ pub fn set_field(field: Option<TextField<'_>>) {
         unsafe { lil_window_field(0, 0., 0., 0., 0., std::ptr::null(), std::ptr::null()) }
         return;
     };
-    let value = CString::new(field.initial).unwrap_or_default();
-    let hint = CString::new(field.placeholder).unwrap_or_default();
+    let Some((value, hint)) = field.validate() else {
+        return;
+    };
     let Rect { x, y, w, h } = field.bounds;
     // SAFETY: Both NUL-terminated strings are valid until AppKit copies them.
     unsafe { lil_window_field(field.id.get(), x, y, w, h, value.as_ptr(), hint.as_ptr()) }
@@ -653,6 +668,36 @@ unsafe extern "C" {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_field_updates_are_distinct_from_clearing_the_text() {
+        let mut field = TextField {
+            id: 1.try_into().unwrap(),
+            bounds: Rect::new(-2., 0., 160., 24.),
+            initial: "",
+            placeholder: "探す 🔎",
+        };
+        let (value, hint) = field.validate().unwrap();
+        assert!(value.as_bytes().is_empty());
+        assert_eq!(hint.to_str().unwrap(), field.placeholder);
+        field.initial = "keep\0this";
+        assert!(field.validate().is_none());
+        field.initial = "keep";
+        field.placeholder = "bad\0hint";
+        assert!(field.validate().is_none());
+        field.placeholder = "";
+        for bounds in [
+            Rect::new(f32::NAN, 0., 1., 1.),
+            Rect::new(0., f32::INFINITY, 1., 1.),
+            Rect::new(0., 0., f32::NEG_INFINITY, 1.),
+            Rect::new(0., 0., 1., f32::NAN),
+            Rect::new(0., 0., 0., 1.),
+            Rect::new(0., 0., 1., -1.),
+        ] {
+            field.bounds = bounds;
+            assert!(field.validate().is_none());
+        }
+    }
 
     #[test]
     fn window_title_is_utf8_and_minimum_can_equal_initial_size() {

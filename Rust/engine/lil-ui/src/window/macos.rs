@@ -163,11 +163,17 @@ impl<A: App> window::Window for Host<A> {
     }
 }
 
+// A partially scrolled field may have less than twelve points left on screen.
+// Keep the native field inside that strip without collapsing it to zero.
+fn field_bounds(rect: crate::Rect) -> crate::Rect {
+    rect.inset(6_f32.min(rect.w.min(rect.h) * 0.25))
+}
+
 fn editors<A: App>(rt: &Runtime<A>) {
     let active = rt.focused().and_then(|id| rt.ui.editor_for(id));
     let field = active.filter(|e| !e.multiline).map(|e| TextField {
         id: e.id.try_into().unwrap(),
-        bounds: e.bounds.inset(6.),
+        bounds: field_bounds(e.bounds),
         initial: &e.text,
         placeholder: &e.placeholder,
     });
@@ -276,6 +282,18 @@ mod tests {
     use super::*;
     use crate::Ui;
     use window::Window as _;
+
+    #[test]
+    fn field_padding_leaves_space_inside_a_partial_clip() {
+        use crate::Rect;
+        let full = Rect::new(10., 8., 160., 36.);
+        assert_eq!(field_bounds(full), full.inset(6.));
+        for (w, h) in [(160., 2.), (0.5, 36.), (12., 12.)] {
+            let strip = Rect::new(16., 16., w, h);
+            let native = field_bounds(strip);
+            assert_eq!(strip.intersection(native), Some(native));
+        }
+    }
 
     #[derive(Default)]
     struct Timer(Duration);
