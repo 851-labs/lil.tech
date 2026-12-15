@@ -5,6 +5,7 @@
 The [test runner](../../Rust/check-engine.py) builds the apps and compares their answers. You can also run the native tests without opening a visible window. Run these commands from `Rust/`.
 
 - [Run the checks](#run-the-checks)
+- [Where the apps run](#where-the-apps-run)
 - [What the apps test](#what-the-apps-test)
 - [Resizing a paragraph](#resizing-a-paragraph)
 - [Inspect a frame](#inspect-a-frame)
@@ -37,6 +38,20 @@ python3 -E check-engine.py --wasi
 ```
 
 You can combine the two flags. [Node runs](../../Rust/tests/wasi.mjs) Rust tests and the five headless apps with a temporary directory. This covers the portable code and both command protocols. Native windows, the threaded live connection and tests that need unwinding require a different target.
+
+## Where the apps run
+
+We checked the five apps from the same sources. Only the first two rows below include execution. Linking catches missing platform symbols, but it can’t tell us whether the app behaves correctly on another OS.
+
+| Target | What we checked |
+| --- | --- |
+| Apple Silicon Mac | Ran the workspace in debug and release. Checked Metal at both scales, accessibility, editing and hidden windows. |
+| WebAssembly with WASI | Ran portable tests under Node and compared all 70 actions over the CLI and MCP. The runner skips three tests that expect a panic. |
+| Intel Mac | Built the apps with the native backend and linked against the Mac SDK. |
+| Linux on x86-64 and Arm64 | Linked all five headless apps as static musl executables with Rust’s linker. |
+| Windows on x86-64 | Linked all five headless apps for the GNU target using Zig’s C toolchain. Also checked the MSVC target with Clippy. |
+
+Only macOS has a native window backend. The [platform adapter guide](../architecture.md#platform-adapters) lists what another host would need to provide. To check the API in isolation, run `cargo test --locked --offline -p lil-ui --no-default-features --test backend`.
 
 ## What the apps test
 
