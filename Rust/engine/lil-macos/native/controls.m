@@ -137,7 +137,7 @@ static NSRect bounds(LilControlSpec item) {
 // so an old menu cannot dispatch a removed or reassigned command.
 @interface LilMenuItem : NSMenuItem
 @property (nonatomic) NSRect region;
-@property (nonatomic) uint32_t owner;
+@property (nonatomic) uint32_t ownerID;
 @property (nonatomic, copy) NSString *symbol;
 @end
 @implementation LilMenuItem
@@ -151,8 +151,33 @@ static NSRect bounds(LilControlSpec item) {
 @property (nonatomic) float size;
 @property (nonatomic, copy) NSString *label, *symbol;
 @property (nonatomic) NSInteger selection;
+- (BOOL)matches:(const LilControlSpec *)items count:(NSInteger)count;
+- (void)applySelection;
 @end
 @implementation LilMount
+- (BOOL)matches:(const LilControlSpec *)items count:(NSInteger)count {
+    if (_kind != items[0].kind) return NO;
+    if (_kind != LilSegment) return YES;
+    // A retained accessibility element for an old segment must never
+    // activate a replacement that happens to occupy the same index.
+    NSSegmentedControl *group = (NSSegmentedControl *)_view;
+    if (group.segmentCount != count) return NO;
+    for (NSInteger i = 0; i < count; ++i)
+        if ([group tagForSegment:i] != items[i].id) return NO;
+    return YES;
+}
+
+- (void)applySelection {
+    // Compare the actual control value. Setting the state again when AppKit
+    // has already started a native transition can interrupt its animation.
+    if (_kind == LilSwitch) {
+        NSSwitch *toggle = (NSSwitch *)_view;
+        if (toggle.state != _selection) toggle.state = _selection;
+    } else if (_kind == LilSegment) {
+        NSSegmentedControl *group = (NSSegmentedControl *)_view;
+        if (group.selectedSegment != _selection) group.selectedSegment = _selection;
+    }
+}
 @end
 
 // Keep the native bezel at its preferred height inside the layout slot.
@@ -241,14 +266,7 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     if (allowed && self.activate && self.activate(identifier)) return;
     // AppKit changes the value before sending the action. A rejected click
     // may never schedule another frame, especially during IME composition.
-    if (_views[key] != mount) return;
-    if (mount.kind == LilSwitch) {
-        NSSwitch *toggle = (NSSwitch *)sender;
-        if (toggle.state != mount.selection) toggle.state = mount.selection;
-    } else if (mount.kind == LilSegment) {
-        NSSegmentedControl *group = (NSSegmentedControl *)sender;
-        if (group.selectedSegment != mount.selection) group.selectedSegment = mount.selection;
-    }
+    if (_views[key] == mount) [mount applySelection];
 }
 
 - (BOOL)moveSegment:(NSInteger)step {
@@ -273,13 +291,13 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     NSString *label = string(item.label);
     NSString *symbol = string(item.symbol);
     BOOL enabled = (item.flags & LilEnabled) != 0;
-    if (entry.tag == item.id && entry.owner == item.group &&
+    if (entry.tag == item.id && entry.ownerID == item.group &&
         entry.enabled == enabled && [entry.title isEqual:label] &&
         [entry.symbol isEqual:symbol] && NSEqualRects(entry.region, bounds(item))) return;
     entry = [[LilMenuItem alloc] initWithTitle:label action:@selector(choose:) keyEquivalent:@""];
     entry.target = self;
     entry.tag = item.id;
-    entry.owner = item.group;
+    entry.ownerID = item.group;
     entry.enabled = enabled;
     entry.region = bounds(item);
     entry.symbol = symbol;
@@ -333,7 +351,8 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     return YES;
 }
 
-- (NSView *)create:(LilControlSpec)item {
+- (NSView *)create:(const LilControlSpec *)items count:(NSInteger)count {
+    LilControlSpec item = items[0];
     if (item.kind == LilGlass) return material();
     NSControl *control;
     if (item.kind == LilSearch) {
@@ -361,6 +380,8 @@ static NSRect fitted(NSControl *control, NSRect slot) {
         segments.trackingMode = NSSegmentSwitchTrackingSelectOne;
         segments.segmentStyle = NSSegmentStyleRounded;
         segments.segmentDistribution = NSSegmentDistributionFillEqually;
+        segments.segmentCount = count;
+        for (NSInteger i = 0; i < count; ++i) [segments setTag:items[i].id forSegment:i];
         control = segments;
     } else if (item.kind == LilFlexible) {
         LilKeyButton *button = [[LilKeyButton alloc] initWithFrame:NSZeroRect];
@@ -411,7 +432,7 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     if (item.kind == LilSwitch) {
         NSSwitch *toggle = (NSSwitch *)control;
         mount.selection = selected ? NSControlStateValueOn : NSControlStateValueOff;
-        if (toggle.state != mount.selection) toggle.state = mount.selection;
+        [mount applySelection];
         frame = fitted(control, frame);
         CGFloat width = MIN(frame.size.width, toggle.intrinsicContentSize.width);
         frame.origin.x = NSMaxX(frame) - width;
@@ -497,27 +518,15 @@ static NSRect fitted(NSControl *control, NSRect slot) {
             while (i+1 < count && items[i+1].kind == LilSegment && items[i+1].group == item.group) ++i;
         NSInteger length = (NSInteger)(i-start+1);
         LilMount *mount = _views[key];
-        if (mount && mount.kind != item.kind) {
+        if (mount && ![mount matches:items+start count:length]) {
             if (mount.view == composing) continue;
             [self remove:key];
             mount = nil;
         }
-        if (mount && item.kind == LilSegment) {
-            // A retained accessibility element for an old segment must never
-            // activate a replacement that happens to occupy the same index.
-            NSSegmentedControl *old = (NSSegmentedControl *)mount.view;
-            BOOL same = old.segmentCount == length;
-            for (NSInteger j = 0; same && j < length; ++j)
-                same = [old tagForSegment:j] == items[start+j].id;
-            if (!same) {
-                [self remove:key];
-                mount = nil;
-            }
-        }
         if (!mount) {
             mount = [LilMount new];
             mount.kind = item.kind;
-            mount.view = [self create:item];
+            mount.view = [self create:items+start count:length];
             _views[key] = mount;
             [self insert:mount.view kind:item.kind];
         }
@@ -534,12 +543,10 @@ static NSRect fitted(NSControl *control, NSRect slot) {
             continue;
         }
         NSSegmentedControl *seg = (NSSegmentedControl *)view;
-        if (seg.segmentCount != length) seg.segmentCount = length;
         NSRect slot = bounds(item);
         NSInteger selected = -1;
         for (NSInteger j = 0; j < length; ++j) {
             LilControlSpec part = items[start+j];
-            if ([seg tagForSegment:j] != part.id) [seg setTag:part.id forSegment:j];
             if (part.id == focused) focus = control;
             NSString *label = string(part.label);
             BOOL enabled = (part.flags & LilEnabled) != 0;
@@ -549,7 +556,7 @@ static NSRect fitted(NSControl *control, NSRect slot) {
             slot = NSUnionRect(slot, bounds(part));
         }
         mount.selection = selected;
-        if (seg.selectedSegment != selected) seg.selectedSegment = selected;
+        [mount applySelection];
         NSRect frame = fitted(seg, slot);
         if (!NSEqualRects(seg.frame, frame)) seg.frame = frame;
     }
@@ -560,8 +567,10 @@ static NSRect fitted(NSControl *control, NSRect slot) {
         if (![children containsObject:composing]) [children addObject:composing];
         focus = composing;
     }
-    for (NSNumber *key in _views.allKeys)
-        if (![keep containsObject:key]) [self remove:key];
+    if (keep.count < _views.count) {
+        for (NSNumber *key in _views.allKeys)
+            if (![keep containsObject:key]) [self remove:key];
+    }
     if (menuCount < _menu.count)
         [_menu removeObjectsInRange:NSMakeRange(menuCount, _menu.count - menuCount)];
     _children = children;

@@ -39,7 +39,8 @@ static void keyAppearance(NSButton *key) {
         [window.effectiveAppearance performAsCurrentDrawingAppearance:^{
             NSBitmapImageRep *bitmap = [key bitmapImageRepForCachingDisplayInRect:key.bounds];
             [key cacheDisplayInRect:key.bounds toBitmapImageRep:bitmap];
-            NSColor *pixel = [bitmap colorAtX:bitmap.pixelsWide / 2 y:bitmap.pixelsHigh / 6];
+            NSColor *pixel = [[bitmap colorAtX:bitmap.pixelsWide / 2 y:bitmap.pixelsHigh / 6]
+                colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
             assert(pixel.alphaComponent > 0);
             assert((pixel.redComponent > 0.5) == [name isEqual:NSAppearanceNameDarkAqua]);
         }];
@@ -213,6 +214,13 @@ int main(void) {
         menu = [controls menuAtPoint:NSMakePoint(12, 150)];
         [menu performActionForItemAtIndex:0];
         assert(calls == 4 && last == 5);
+        items[6].flags = 0;
+        [controls update:items count:count focused:0];
+        items[6].flags = LilEnabled;
+        [controls update:items count:count focused:0];
+        [menu performActionForItemAtIndex:0];
+        assert(calls == 4);
+        menu = [controls menuAtPoint:NSMakePoint(12, 150)];
         id old = segments.cell.accessibilityChildren[1];
         items[3].id = 33;
         items[1].kind = LilPush;

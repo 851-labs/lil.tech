@@ -123,15 +123,20 @@ impl<A: App> window::Window for Host<A> {
         // A second keystroke can arrive before the next display frame. A
         // command may replace the entire document or clear the same field.
         let focus = rt.focused();
-        let command = matches!(
-            event,
+        let sync_when_handled = match event {
             Event::Key(_)
-                | Event::Submit(_)
-                | Event::Input(Input::Activate(_) | Input::Release { .. })
-        );
+            | Event::Submit(_)
+            | Event::Input(Input::Activate(_) | Input::Release { .. }) => true,
+            // A committed search can replace the controls under the pointer.
+            // Ordinary document typing can wait for the next frame.
+            Event::Edit { id, .. } => {
+                rt.system_controls().widget(id) == Some(crate::Widget::Search)
+            }
+            _ => false,
+        };
         let activate = matches!(event, Event::Input(Input::Activate(_)));
         let reply = rt.input(at, event);
-        if focus != rt.focused() || activate || (command && reply.handled) {
+        if focus != rt.focused() || activate || (sync_when_handled && reply.handled) {
             synchronize(rt);
         }
         if let Some(error) = rt.take_error() {
