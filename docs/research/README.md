@@ -7,6 +7,7 @@ We’re building a Rust UI engine with no third-party dependencies. These notes 
 **On this page**
 
 - [Windows and input](#windows-and-input)
+- [Animation and gestures](#animation-and-gestures)
 
 ## Windows and input
 
@@ -29,3 +30,17 @@ An immediate-mode UI library in C++. It uses stable IDs to remember which contro
 ### [AccessKit](accesskit.md)
 
 How a custom renderer can tell a screen reader which tabs exist, where they are and which one is selected.
+
+## Animation and gestures
+
+### [Rune](rune.md)
+
+A Rust UI framework that keeps track of an element’s position and velocity between view updates.
+
+### [Chenguini](chenguini.md)
+
+Cheng Lou’s notes and demos on springs, drag gestures, scrolling and when to draw the next frame.
+
+### [SwiftUI](swiftui.md)
+
+How SwiftUI tracks state, decides which views to update and animates changes to their properties.
