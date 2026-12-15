@@ -112,6 +112,40 @@ fn a_host_can_change_editors_before_the_next_frame() {
 }
 
 #[test]
+fn the_unmounted_document_matches_the_system_text_view() {
+    let mut rt = notebook();
+    let draw = |rt: &mut Runtime<Notebook>| {
+        rt.draw_hosted(
+            NOW,
+            DrawOptions {
+                native_editors: true,
+                paragraph: None,
+            },
+        )
+    };
+    let portable = draw(&mut rt);
+    let style = lil_ui::SystemStyle {
+        content: Color::rgb(0xffffff),
+        text: Color::rgb(0x202020),
+        body: 13.,
+        ..Default::default()
+    };
+    rt.set_system_style(Some(style));
+    for (mounted, other, label) in [(2, 3, "Second draft"), (3, 2, "First draft")] {
+        rt.input(NOW, Event::Input(Input::Activate(mounted)));
+        let frame = draw(&mut rt);
+        assert_eq!(lines(&frame), ["needle", label]);
+        assert!(frame.commands().iter().any(|cmd| matches!(cmd,
+            Command::Quad(q) if Some(q.bounds) == rt.bounds(other) && q.fill == style.content)));
+        assert!(frame.commands().iter().any(|cmd| matches!(cmd,
+            Command::Text(t) if t.text == label && t.color == style.text && t.size == style.body)));
+    }
+    rt.input(NOW, Event::Input(Input::Activate(2)));
+    rt.set_system_style(None);
+    assert_eq!(draw(&mut rt), portable);
+}
+
+#[test]
 fn paragraph_painters_see_only_the_text_the_host_needs_to_paint() {
     let mut rt = notebook();
     let mut calls = Vec::new();

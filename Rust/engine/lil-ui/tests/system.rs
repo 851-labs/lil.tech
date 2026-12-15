@@ -77,6 +77,46 @@ fn controls_keep_their_semantics_on_and_off_the_canvas() {
 }
 
 #[test]
+fn clipped_search_uses_the_regular_field_background_until_fully_visible() {
+    let now = Duration::ZERO;
+    let mut rt = Runtime::new(Form(0), 180., 220.);
+    rt.set_system_style(Some(SystemStyle {
+        control: lil_ui::Color::rgb(0xffffff),
+        text: lil_ui::Color::rgb(0),
+        body: 13.,
+        ..Default::default()
+    }));
+    assert_eq!(rt.system_controls().widget(4), None);
+    assert!(rt.input(now, Event::Input(Input::Activate(4))).handled);
+    let field = rt.native_editors().field.unwrap();
+    let bounds = field.bounds;
+    assert_eq!(field.id, 4);
+    let frame = rt.draw_hosted(
+        now,
+        DrawOptions {
+            native_editors: true,
+            paragraph: None,
+        },
+    );
+    let background = frame.commands().iter().find_map(|cmd| match cmd {
+        Command::Quad(q) if q.clip == bounds => Some(q.fill),
+        _ => None,
+    });
+    assert_eq!(background, Some(lil_ui::ButtonStyle::default().fill));
+    assert!(!text(&frame, "unpublished"));
+    rt.input(
+        now,
+        Event::Resize {
+            width: 220.,
+            height: 220.,
+        },
+    );
+    assert_eq!(rt.system_controls().widget(4), Some(Widget::Search));
+    assert_eq!(rt.focused(), Some(4));
+    assert_eq!(rt.field_value(4), Some("unpublished"));
+}
+
+#[test]
 fn reducing_transparency_retires_the_glass_background() {
     let mut rt = Runtime::new(Form(0), 220., 220.);
     rt.set_system_style(Some(SystemStyle::default()));

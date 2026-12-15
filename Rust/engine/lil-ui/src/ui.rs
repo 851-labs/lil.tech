@@ -548,6 +548,20 @@ impl<A> Ui<A> {
         placeholder: impl Into<String>,
         revision: u64,
     ) {
+        // Only one document owns the native text view. Keep the other
+        // documents in the same appearance when focus moves between them.
+        let mut style = ButtonStyle {
+            fill: Color::rgb(0x17181f),
+            radius: 0.,
+            size: 16.,
+            ..ButtonStyle::default()
+        };
+        if let Some(s) = self.system {
+            style.fill = s.content;
+            style.text = s.text;
+            style.focus = s.focus;
+            style.size = s.body;
+        }
         self.edit(
             Editor {
                 id,
@@ -557,12 +571,7 @@ impl<A> Ui<A> {
                 multiline: true,
                 revision,
             },
-            ButtonStyle {
-                fill: Color::rgb(0x17181f),
-                radius: 0.,
-                size: 16.,
-                ..ButtonStyle::default()
-            },
+            style,
         );
     }
 
