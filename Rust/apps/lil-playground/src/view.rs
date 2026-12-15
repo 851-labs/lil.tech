@@ -1,10 +1,12 @@
+mod macos;
+
 use std::time::Duration;
 
 use lil_ui::layout::{
     Track::{Fixed, Weight},
     column, row,
 };
-use lil_ui::{Align, ButtonStyle, Color, Rect, Ui};
+use lil_ui::{Align, ButtonFace, ButtonStyle, Color, Control, Rect, Symbol, Ui};
 
 use crate::motion::{Motion, Tuning};
 use crate::{Command, Playground};
@@ -17,6 +19,38 @@ const MUTED: Color = Color::rgb(0xa2acbe);
 const INK: Color = Color::rgb(0x321d0f);
 const ORANGE: Color = Color::rgb(0xffb06b);
 const MINT: Color = Color::rgb(0x77dace);
+
+// The graph and puck share a scale, a palette and a time source on both hosts.
+#[derive(Clone, Copy)]
+struct Canvas {
+    panel: Color,
+    edge: Color,
+    text: Color,
+    muted: Color,
+    position: Color,
+    target: Color,
+    track: Color,
+    tick: Color,
+    puck: Color,
+    rim: Color,
+    body: f32,
+    caption: f32,
+}
+
+const PORTABLE: Canvas = Canvas {
+    panel: PANEL,
+    edge: EDGE,
+    text: TEXT,
+    muted: MUTED,
+    position: ORANGE,
+    target: MINT,
+    track: Color::rgb(0x495466),
+    tick: Color::rgb(0x525c6c),
+    puck: ORANGE,
+    rim: Color::rgb(0xffd4ac),
+    body: 13.,
+    caption: 11.,
+};
 
 // Leave room for the full overshoot of a 0–100 step at minimum damping.
 const MIN: f32 = -40.;
@@ -111,6 +145,18 @@ fn circle(x: f32, y: f32, r: f32) -> Rect {
 
 pub fn draw(app: &Playground, ui: &mut Ui<Command>) {
     let layout = Layout::new(ui.bounds());
+    let style = if let Some(system) = ui.system_style() {
+        macos::stage(app, layout, ui, system)
+    } else {
+        portable_stage(app, layout, ui);
+        PORTABLE
+    };
+    chart(&app.motion, layout, ui, style);
+    controls(app.motion.pose.tuning, layout.controls, ui, style);
+    playback(&app.motion, layout, ui, style);
+}
+
+fn portable_stage(app: &Playground, layout: Layout, ui: &mut Ui<Command>) {
     ui.fill(ui.bounds(), BG, 0.);
     let [title, status, reset] = row(layout.header, 16., [Weight(1.), Fixed(135.), Fixed(74.)]);
     ui.label(1, title, "Spring playground", 23., TEXT, true, Align::Left);
@@ -130,63 +176,6 @@ pub fn draw(app: &Playground, ui: &mut Ui<Command>) {
     for panel in [layout.stage, layout.chart, layout.controls] {
         ui.quad(panel, PANEL, 15., 1., EDGE);
     }
-    stage(app, layout, ui);
-    chart(&app.motion, layout, ui);
-    controls(app.motion.pose.tuning, layout.controls, ui);
-
-    let motion = &app.motion;
-    let [reverse, replay, pause, _, reduce] = row(
-        layout.toolbar,
-        9.,
-        [
-            Fixed(115.),
-            Fixed(122.),
-            Fixed(88.),
-            Weight(1.),
-            Fixed(177.),
-        ],
-    );
-    ui.button(40, reverse, "Reverse", Command::Reverse, button(true));
-    ui.button_enabled(
-        41,
-        replay,
-        "Replay at ¼×",
-        Command::Replay,
-        button(false),
-        !motion.reduced(),
-    );
-    ui.button_enabled(
-        42,
-        pause,
-        if motion.paused { "Resume" } else { "Pause" },
-        Command::Pause,
-        button(false),
-        motion.running() || motion.paused,
-    );
-    if motion.system_reduce {
-        ui.label(
-            44,
-            reduce,
-            "System Reduce Motion is on",
-            12.,
-            MUTED,
-            false,
-            Align::Right,
-        );
-    } else {
-        ui.toggle(
-            43,
-            reduce,
-            "Reduce motion",
-            motion.reduced(),
-            Command::ReduceMotion,
-            button(false),
-        );
-    }
-}
-
-fn stage(app: &Playground, layout: Layout, ui: &mut Ui<Command>) {
-    let spring = app.motion.pose.spring;
     ui.label(
         4,
         layout.hint,
@@ -200,69 +189,83 @@ fn stage(app: &Playground, layout: Layout, ui: &mut Ui<Command>) {
         false,
         Align::Center,
     );
+    track(app, layout, ui, PORTABLE);
+    meters(&app.motion, layout.meters, ui, PORTABLE, 20.);
+}
+
+fn track(app: &Playground, layout: Layout, ui: &mut Ui<Command>, style: Canvas) {
+    let spring = app.motion.pose.spring;
     let [x, y] = layout.puck(spring.value());
     let from = layout.x(0.);
     let to = layout.x(100.);
     let target = layout.x(spring.target());
     ui.fill(
         Rect::new(layout.lane.x + 12., y - 1., layout.lane.w - 24., 2.),
-        EDGE,
+        style.edge,
         1.,
     );
-    ui.fill(
-        Rect::new(from, y - 1.5, to - from, 3.),
-        Color::rgb(0x495466),
-        1.5,
-    );
+    ui.fill(Rect::new(from, y - 1.5, to - from, 3.), style.track, 1.5);
+    if ui.system_style().is_some() {
+        ui.fill(
+            Rect::new(from.min(x), y - 1.5, (x - from).abs(), 3.),
+            style.puck,
+            1.5,
+        );
+    }
     for tick in -5..=25 {
         let value = tick * 5;
         let px = layout.x(value as f32);
         if tick % 5 == 0 {
-            ui.fill(Rect::new(px - 0.5, y - 6., 1., 12.), MUTED, 0.);
+            ui.fill(Rect::new(px - 0.5, y - 6., 1., 12.), style.muted, 0.);
             ui.text(
                 Rect::new(px - 18., y + 21., 36., 15.),
                 value.to_string(),
-                11.,
-                MUTED,
+                style.caption,
+                style.muted,
                 false,
                 Align::Center,
             );
         } else {
-            ui.fill(
-                Rect::new(px - 0.5, y - 3., 1., 6.),
-                Color::rgb(0x525c6c),
-                0.,
-            );
+            ui.fill(Rect::new(px - 0.5, y - 3., 1., 6.), style.tick, 0.);
         }
     }
-    ui.quad(circle(target, y, 12.), PANEL, 12., 2., MINT);
-    ui.fill(circle(target, y, 4.), MINT, 4.);
+    ui.quad(circle(target, y, 12.), style.panel, 12., 2., style.target);
+    ui.fill(circle(target, y, 4.), style.target, 4.);
     let radius = if app.drag.captured() { 20. } else { 18. };
-    ui.fill(circle(x, y, radius + 6.), ORANGE.opacity(0.12), radius + 6.);
-    ui.quad(
-        circle(x, y, radius),
-        ORANGE,
-        radius,
-        1.5,
-        Color::rgb(0xffd4ac),
+    ui.fill(
+        circle(x, y, radius + 6.),
+        style.puck.opacity(0.12),
+        radius + 6.,
     );
+    ui.quad(circle(x, y, radius), style.puck, radius, 1.5, style.rim);
     for dx in [-3., 3.] {
         for dy in [-5., 0., 5.] {
             ui.fill(circle(x + dx, y + dy, 1.45), INK.opacity(0.7), 1.45);
         }
     }
+}
 
-    let meters = row(layout.meters, 0., [Weight(1.); 3]);
+fn meters(motion: &Motion, bounds: Rect, ui: &mut Ui<Command>, style: Canvas, size: f32) {
+    let spring = motion.pose.spring;
+    let meters = row(bounds, 0., [Weight(1.); 3]);
     let values = [
-        ("Position", format!("{:.1}%", spring.value()), ORANGE),
-        ("Velocity", format!("{:.1}%/s", spring.velocity()), TEXT),
-        ("Target", format!("{:.1}%", spring.target()), MINT),
+        (
+            "Position",
+            format!("{:.1}%", spring.value()),
+            style.position,
+        ),
+        (
+            "Velocity",
+            format!("{:.1}%/s", spring.velocity()),
+            style.text,
+        ),
+        ("Target", format!("{:.1}%", spring.target()), style.target),
     ];
     for (i, (bounds, (name, value, color))) in meters.into_iter().zip(values).enumerate() {
         if i > 0 {
             ui.fill(
                 Rect::new(bounds.x, bounds.y + 4., 1., bounds.h - 8.),
-                EDGE,
+                style.edge,
                 0.,
             );
         }
@@ -271,8 +274,8 @@ fn stage(app: &Playground, layout: Layout, ui: &mut Ui<Command>) {
             5 + i as u32 * 2,
             label,
             name,
-            12.,
-            MUTED,
+            style.caption + 1.,
+            style.muted,
             false,
             Align::Center,
         );
@@ -280,7 +283,7 @@ fn stage(app: &Playground, layout: Layout, ui: &mut Ui<Command>) {
             6 + i as u32 * 2,
             number,
             value,
-            20.,
+            size,
             color,
             true,
             Align::Center,
@@ -288,7 +291,33 @@ fn stage(app: &Playground, layout: Layout, ui: &mut Ui<Command>) {
     }
 }
 
-fn chart(motion: &Motion, layout: Layout, ui: &mut Ui<Command>) {
+fn heading(
+    ui: &mut Ui<Command>,
+    bounds: Rect,
+    id: u32,
+    label: &str,
+    symbol: &'static str,
+    style: Canvas,
+) {
+    let title = if ui.system_style().is_some() {
+        let [icon, text] = row(bounds, 7., [Fixed(18.), Weight(1.)]);
+        ui.symbol(Symbol::new(symbol), icon, style.muted);
+        text
+    } else {
+        bounds
+    };
+    ui.label(
+        id,
+        title,
+        label,
+        style.body + 2.,
+        style.text,
+        true,
+        Align::Left,
+    );
+}
+
+fn chart(motion: &Motion, layout: Layout, ui: &mut Ui<Command>, style: Canvas) {
     let header = Rect::new(
         layout.chart.x + 16.,
         layout.chart.y + 12.,
@@ -296,21 +325,20 @@ fn chart(motion: &Motion, layout: Layout, ui: &mut Ui<Command>) {
         24.,
     );
     let [title, at] = row(header, 8., [Weight(1.), Fixed(90.)]);
-    ui.label(
-        12,
+    heading(
+        ui,
         title,
+        12,
         "Position over time",
-        15.,
-        TEXT,
-        true,
-        Align::Left,
+        "chart.xyaxis.line",
+        style,
     );
     ui.label(
         13,
         at,
         format!("{} ms", motion.cursor.as_millis()),
-        13.,
-        ORANGE,
+        style.body,
+        style.position,
         true,
         Align::Right,
     );
@@ -323,12 +351,12 @@ fn chart(motion: &Motion, layout: Layout, ui: &mut Ui<Command>) {
     let y = |value: f32| plot.y + (MAX - value) / (MAX - MIN) * plot.h;
     for value in [0, 50, 100] {
         let py = y(value as f32);
-        ui.fill(Rect::new(plot.x, py, plot.w, 1.), EDGE, 0.);
+        ui.fill(Rect::new(plot.x, py, plot.w, 1.), style.edge, 0.);
         ui.text(
             Rect::new(plot.x - 40., py - 8., 32., 16.),
             format!("{value}%"),
-            11.,
-            MUTED,
+            style.caption,
+            style.muted,
             false,
             Align::Right,
         );
@@ -336,13 +364,13 @@ fn chart(motion: &Motion, layout: Layout, ui: &mut Ui<Command>) {
     for i in 0..=4 {
         let fraction = i as f32 / 4.;
         let px = plot.x + plot.w * fraction;
-        ui.fill(Rect::new(px, plot.y, 1., plot.h), EDGE, 0.);
+        ui.fill(Rect::new(px, plot.y, 1., plot.h), style.edge, 0.);
         if i % 2 == 0 {
             ui.text(
                 Rect::new(px - 23., plot.bottom() + 6., 46., 18.),
                 format!("{:.1}s", end.as_secs_f32() * fraction),
-                11.,
-                MUTED,
+                style.caption,
+                style.muted,
                 false,
                 Align::Center,
             );
@@ -362,9 +390,9 @@ fn chart(motion: &Motion, layout: Layout, ui: &mut Ui<Command>) {
             let px = plot.x + i as f32 * width;
             let py = y(spring.value());
             let color = if px <= cursor {
-                ORANGE
+                style.position
             } else {
-                ORANGE.opacity(0.45)
+                style.position.opacity(0.45)
             };
             ui.fill(
                 Rect::new(px, py.min(y(0.)), width, (py - y(0.)).abs()),
@@ -374,7 +402,7 @@ fn chart(motion: &Motion, layout: Layout, ui: &mut Ui<Command>) {
             if i % 10 < 6 {
                 ui.fill(
                     Rect::new(px, y(spring.target()), width, 1.2),
-                    MINT.opacity(0.7),
+                    style.target.opacity(0.7),
                     0.,
                 );
             }
@@ -389,7 +417,7 @@ fn chart(motion: &Motion, layout: Layout, ui: &mut Ui<Command>) {
         }
         ui.fill(
             Rect::new(cursor - 0.5, plot.y, 1., plot.h),
-            TEXT.opacity(0.55),
+            style.text.opacity(0.55),
             0.,
         );
     });
@@ -399,14 +427,14 @@ fn chart(motion: &Motion, layout: Layout, ui: &mut Ui<Command>) {
             y(motion.pose.spring.value()).clamp(plot.y, plot.bottom()),
             5.,
         ),
-        ORANGE,
+        style.position,
         5.,
         1.5,
-        PANEL,
+        style.panel,
     );
 }
 
-fn controls(tuning: Tuning, bounds: Rect, ui: &mut Ui<Command>) {
+fn controls(tuning: Tuning, bounds: Rect, ui: &mut Ui<Command>, style: Canvas) {
     let area = bounds.inset(15.);
     let gap = ((area.h - 134.) / 4.).clamp(4., 18.);
     let [title, presets, duration, damping, code] = column(
@@ -414,23 +442,29 @@ fn controls(tuning: Tuning, bounds: Rect, ui: &mut Ui<Command>) {
         gap,
         [Fixed(20.), Fixed(32.), Fixed(32.), Fixed(32.), Fixed(18.)],
     );
-    ui.label(14, title, "Spring settings", 15., TEXT, true, Align::Left);
-    let choices = row(presets, 5., [Weight(1.); 3]);
-    for (i, (name, option)) in [
-        ("Quick", Tuning::QUICK),
-        ("Smooth", Tuning::SMOOTH),
-        ("Bouncy", Tuning::BOUNCY),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        ui.button(
-            15 + i as u32,
-            choices[i],
-            name,
-            Command::Preset(option),
-            button(tuning == option),
-        );
+    heading(
+        ui,
+        title,
+        14,
+        "Spring settings",
+        "slider.horizontal.3",
+        style,
+    );
+    let options = [
+        (15, "Quick", Command::Preset(Tuning::QUICK)),
+        (16, "Smooth", Command::Preset(Tuning::SMOOTH)),
+        (17, "Bouncy", Command::Preset(Tuning::BOUNCY)),
+    ];
+    let selected = options
+        .into_iter()
+        .find_map(|(id, _, action)| (action == Command::Preset(tuning)).then_some(id));
+    if ui.system_style().is_some() {
+        ui.segmented(presets, options, selected);
+    } else {
+        let choices = row(presets, 5., [Weight(1.); 3]);
+        for (rect, (id, name, command)) in choices.into_iter().zip(options) {
+            ui.button(id, rect, name, command, button(selected == Some(id)));
+        }
     }
     for (id, area, label, value, minus, plus, min, max) in [
         (
@@ -456,10 +490,34 @@ fn controls(tuning: Tuning, bounds: Rect, ui: &mut Ui<Command>) {
     ] {
         let [name, less, readout, more] =
             row(area, 5., [Weight(1.), Fixed(32.), Fixed(68.), Fixed(32.)]);
-        ui.label(id, name, label, 13., TEXT, false, Align::Left);
-        ui.button_enabled(id + 1, less, "−", minus, button(false), !min);
-        ui.label(id + 2, readout, value, 14., TEXT, true, Align::Center);
-        ui.button_enabled(id + 3, more, "+", plus, button(false), !max);
+        ui.label(id, name, label, style.body, style.text, false, Align::Left);
+        if ui.system_style().is_some() {
+            ui.system_button(
+                id + 1,
+                less,
+                Control::button(format!("Decrease {}", label.to_lowercase()), minus).enabled(!min),
+                ButtonFace::Symbol("minus"),
+            );
+            ui.label(
+                id + 2,
+                readout,
+                value,
+                style.body + 1.,
+                style.text,
+                true,
+                Align::Center,
+            );
+            ui.system_button(
+                id + 3,
+                more,
+                Control::button(format!("Increase {}", label.to_lowercase()), plus).enabled(!max),
+                ButtonFace::Symbol("plus"),
+            );
+        } else {
+            ui.button_enabled(id + 1, less, "−", minus, button(false), !min);
+            ui.label(id + 2, readout, value, 14., style.text, true, Align::Center);
+            ui.button_enabled(id + 3, more, "+", plus, button(false), !max);
+        }
     }
     ui.label(
         30,
@@ -469,9 +527,91 @@ fn controls(tuning: Tuning, bounds: Rect, ui: &mut Ui<Command>) {
             tuning.ms as f32 / 1000.,
             tuning.bounce()
         ),
-        12.,
-        MUTED,
+        style.caption + 1.,
+        style.muted,
         false,
         Align::Left,
     );
+}
+
+fn playback(motion: &Motion, layout: Layout, ui: &mut Ui<Command>, style: Canvas) {
+    let native = ui.system_style().is_some();
+    let [reverse, replay, pause, reduce] = if native {
+        macos::toolbar(motion, layout, ui, style)
+    } else {
+        let [reverse, replay, pause, _, reduce] = row(
+            layout.toolbar,
+            9.,
+            [
+                Fixed(115.),
+                Fixed(122.),
+                Fixed(88.),
+                Weight(1.),
+                Fixed(177.),
+            ],
+        );
+
+        [reverse, replay, pause, reduce]
+    };
+    for (id, bounds, label, action, enabled) in [
+        (40, reverse, "Reverse", Command::Reverse, true),
+        (
+            41,
+            replay,
+            "Replay at ¼×",
+            Command::Replay,
+            !motion.reduced(),
+        ),
+        (
+            42,
+            pause,
+            if motion.paused { "Resume" } else { "Pause" },
+            Command::Pause,
+            motion.running() || motion.paused,
+        ),
+    ] {
+        let primary = action == Command::Reverse;
+        if native {
+            ui.system_button(
+                id,
+                bounds,
+                Control::button(label, action).enabled(enabled),
+                if primary {
+                    ButtonFace::Prominent
+                } else {
+                    ButtonFace::Push
+                },
+            );
+        } else {
+            ui.button_enabled(id, bounds, label, action, button(primary), enabled);
+        }
+    }
+    if motion.system_reduce {
+        ui.label(
+            44,
+            reduce,
+            "System Reduce Motion is on",
+            style.caption + 1.,
+            style.muted,
+            false,
+            Align::Right,
+        );
+    } else if native {
+        ui.system_switch(
+            43,
+            reduce,
+            "Reduce motion",
+            motion.reduced(),
+            Command::ReduceMotion,
+        );
+    } else {
+        ui.toggle(
+            43,
+            reduce,
+            "Reduce motion",
+            motion.reduced(),
+            Command::ReduceMotion,
+            button(false),
+        );
+    }
 }

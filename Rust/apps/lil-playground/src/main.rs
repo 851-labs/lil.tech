@@ -276,6 +276,7 @@ impl App for Playground {
 
 fn main() -> Result<(), String> {
     Window::new("Spring playground", 880., 620.)
+        .system_style()
         .min_size(650., 560.)
         .run(Playground::default())
 }

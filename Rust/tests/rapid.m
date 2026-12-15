@@ -30,10 +30,19 @@ static id child(NSWindow *w, NSString *identifier) {
     return result;
 }
 
+static NSButton *button(NSWindow *w, NSInteger tag) {
+    NSButton *b = child(w, [NSString stringWithFormat:@"lil.button.%ld", (long)tag]);
+    assert([b isKindOfClass:NSButton.class] && b.window == w && b.tag == tag);
+    return b;
+}
+
+static void activate(NSControl *control) {
+    assert(control.enabled && control.target && control.action);
+    assert([control sendAction:control.action to:control.target]);
+}
+
 static void press(NSWindow *w, NSInteger tag) {
-    NSButton *button = child(w, [NSString stringWithFormat:@"lil.button.%ld", (long)tag]);
-    assert([button isKindOfClass:NSButton.class] && button.enabled);
-    assert([button sendAction:button.action to:button.target]);
+    activate(button(w, tag));
 }
 
 static void calculator(NSWindow *w) {
@@ -66,6 +75,31 @@ static void settings(NSWindow *w) {
     assert([editor(w).string isEqual:@"a"]);
 }
 
+static void wideSettings(NSWindow *w) {
+    NSButton *back = button(w, 30), *forward = button(w, 31);
+    assert(!back.enabled && !forward.enabled);
+    assert([child(w, @"lil.choice.40") isAccessibilitySelected]);
+    // Follow an actual General link. Each link shares its target with
+    // a sidebar row, but the two have distinct accessibility identities.
+    assert([child(w, @"lil.button.62") accessibilityPerformPress]);
+    assert([child(w, @"lil.choice.42") isAccessibilitySelected]);
+    assert(back.enabled && !forward.enabled);
+    NSView *root = w.contentView.superview;
+    NSPoint p = [back convertPoint:NSMakePoint(NSMidX(back.bounds), NSMidY(back.bounds)) toView:root.superview];
+    NSView *hit = [root hitTest:p];
+    assert(hit == back || [hit isDescendantOf:back]);
+    activate(back);
+    assert([child(w, @"lil.choice.40") isAccessibilitySelected]);
+    assert(forward.enabled);
+    activate(forward);
+    assert([child(w, @"lil.choice.42") isAccessibilitySelected]);
+    assert([w.contentView handleKey:key(w, 3, @"f", NSEventModifierFlagCommand)]);
+    assert(editor(w).isFieldEditor);
+    [editor(w) insertText:@"contrast" replacementRange:NSMakeRange(0, 0)];
+    [editor(w) interpretKeyEvents:@[key(w, 48, @"\t", 0)]];
+    assert([child(w, @"lil.toggle.20") isKindOfClass:NSSwitch.class]);
+}
+
 static void notes(NSWindow *w) {
     NSEventModifierFlags cmd = NSEventModifierFlagCommand;
     // Press Pin through accessibility to move focus out of the document.
@@ -93,15 +127,57 @@ static void notes(NSWindow *w) {
     assert([editor(w).string isEqual:@"a"]);
 }
 
+static void playground(NSWindow *w) {
+    NSSegmentedControl *presets = child(w, @"lil.group.15");
+    NSButton *replay = button(w, 41), *pause = button(w, 42);
+    assert([presets isKindOfClass:NSSegmentedControl.class] && presets.segmentCount == 3);
+    assert(presets.selectedSegment == 2 && !pause.enabled);
+    presets.selectedSegment = 0;
+    activate(presets);
+    assert(w.firstResponder == presets && w.contentView.accessibilityFocusedUIElement == presets);
+    assert([[child(w, @"lil.text.22") accessibilityValue] isEqual:@"250 ms"]);
+    // Right arrow belongs to the focused presets, ahead of the app shortcut.
+    assert([w.contentView handleKey:key(w, 124, @"\uf703", 0)]);
+    assert(presets.selectedSegment == 1);
+    assert([[child(w, @"lil.text.22") accessibilityValue] isEqual:@"500 ms"]);
+    assert([[child(w, @"lil.text.26") accessibilityValue] isEqual:@"0.70"]);
+    press(w, 23);
+    assert(presets.selectedSegment == -1);
+    assert([[child(w, @"lil.text.22") accessibilityValue] isEqual:@"550 ms"]);
+    press(w, 3); // Reset
+    assert(presets.selectedSegment == 2 && !pause.enabled);
+
+    // Respect the system preference. Only change this session's own switch.
+    if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+        assert([child(w, @"lil.text.44") accessibilityValue]);
+    } else {
+        NSSwitch *reduce = child(w, @"lil.toggle.43");
+        assert([reduce isKindOfClass:NSSwitch.class] && reduce.state == NSControlStateValueOff);
+        activate(replay);
+        activate(pause);
+        assert([pause.accessibilityLabel isEqual:@"Resume"]);
+        activate(reduce);
+        assert(reduce.state == NSControlStateValueOn);
+        assert(w.firstResponder == reduce && w.contentView.accessibilityFocusedUIElement == reduce);
+    }
+    assert(!replay.enabled && !pause.enabled);
+    press(w, 40); // Reverse with reduced motion must settle immediately.
+    assert([[child(w, @"lil.text.10") accessibilityValue] isEqual:@"0.0%"]);
+    assert([[child(w, @"lil.text.6") accessibilityValue] isEqual:@"0.0%"]);
+}
+
 static void check(void) {
     static BOOL requestedSearch;
     for (NSWindow *w in NSApp.windows) {
-        BOOL search = [w.title isEqual:@"Settings"];
-        BOOL keypad = [w.title isEqual:@"Calculator"];
-        if (!search && !keypad && ![w.title isEqual:@"Notes"]) continue;
+        void (*run)(NSWindow *);
+        if ([w.title isEqual:@"Calculator"]) run = calculator;
+        else if ([w.title isEqual:@"Settings"]) run = NSWidth(w.contentView.bounds) < 620 ? settings : wideSettings;
+        else if ([w.title isEqual:@"Notes"]) run = notes;
+        else if ([w.title isEqual:@"Spring playground"]) run = playground;
+        else continue;
         assert(!NSApp.active && !NSApp.keyWindow && w.ignoresMouseEvents && w.alphaValue == 0);
         if (!w.contentView.accessibilityChildren.count) break;
-        if (search && !requestedSearch) {
+        if (run == settings && !requestedSearch) {
             requestedSearch = YES;
             NSSearchField *query = nil;
             NSSegmentedControl *themes = nil;
@@ -118,11 +194,9 @@ static void check(void) {
             assert(query.currentEditor == w.firstResponder);
             break;
         }
-        if (!keypad && ![w.firstResponder isKindOfClass:NSTextView.class]) break;
+        if ((run == settings || run == notes) && ![w.firstResponder isKindOfClass:NSTextView.class]) break;
         // No display frame may intervene between the command and typing.
-        if (keypad) calculator(w);
-        else if (search) settings(w);
-        else notes(w);
+        run(w);
         assert(!NSApp.active && !NSApp.keyWindow);
         puts("rapid input passed");
         [w close];

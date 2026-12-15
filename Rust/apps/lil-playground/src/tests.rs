@@ -309,3 +309,113 @@ fn inspecting_a_tiny_graph_then_resizing_recovers_the_chart() {
     runtime.draw(ms(10));
     assert!(runtime.bounds(13).unwrap().w > 40.);
 }
+
+#[test]
+fn native_presets_follow_custom_tuning_and_scripts_without_moving_focus() {
+    use lil_ui::{Role, Runtime, SystemStyle, Widget};
+    let mut rt = Runtime::new(Playground::default(), WINDOW.w, WINDOW.h);
+    rt.set_system_style(Some(SystemStyle::default()));
+    let check = |rt: &Runtime<Playground>, selected| {
+        for id in 15..=17 {
+            let element = rt.elements().iter().find(|el| el.id == id).unwrap();
+            assert_eq!(rt.system_controls().widget(id), Some(Widget::Segment(15)));
+            assert_eq!(
+                element.role,
+                Role::Choice {
+                    selected: selected == Some(id)
+                }
+            );
+        }
+    };
+    check(&rt, Some(17));
+    assert!(rt.input(ms(0), Event::Input(Input::Activate(16))).handled);
+    assert_eq!(rt.model().motion.pose.tuning, Tuning::SMOOTH);
+    check(&rt, Some(16));
+    assert!(rt.input(ms(1), Event::Input(Input::Activate(23))).handled);
+    assert_eq!(rt.model().motion.pose.tuning.ms, 550);
+    check(&rt, None);
+    rt.command(ms(2), "quick").unwrap();
+    check(&rt, Some(15));
+    assert_eq!(rt.focused(), Some(23));
+    rt.command(ms(3), "shorter").unwrap();
+    rt.command(ms(4), "shorter").unwrap();
+    assert_eq!(rt.model().motion.pose.tuning.ms, 150);
+    assert!(!rt.input(ms(4), Event::Input(Input::Activate(21))).handled);
+}
+
+#[test]
+fn only_native_playback_buttons_sit_on_glass_and_the_fallback_is_opaque() {
+    use lil_ui::{Color, Decoration, DrawOptions, Runtime, SystemStyle, scene};
+    let mut rt = Runtime::new(Playground::default(), WINDOW.w, WINDOW.h);
+    let style = SystemStyle {
+        body: 13.,
+        caption: 11.,
+        control: Color::rgb(0xffffff).opacity(0.25),
+        ..Default::default()
+    };
+    rt.set_system_style(Some(style));
+    for (width, height) in [(650., 560.), (880., 620.), (1300., 730.)] {
+        rt.input(ms(0), Event::Resize { width, height });
+        let layout = Layout::new(rt.viewport());
+        let [(45, group, Decoration::Glass)] = *rt.system_controls().decorations() else {
+            panic!("missing playback group")
+        };
+        for (i, el) in rt.elements().iter().enumerate() {
+            let r = el.bounds;
+            assert!(
+                rt.elements()[..i]
+                    .iter()
+                    .all(|other| r.intersection(other.bounds).is_none()),
+                "{el:?}"
+            );
+            if el.role != lil_ui::Role::Label {
+                assert!(rt.system_controls().widget(el.id).is_some());
+                assert!(r.intersection(layout.lane).is_none());
+                assert!(r.intersection(layout.plot).is_none());
+            }
+            assert_eq!(group.intersection(r).is_some(), (40..=42).contains(&el.id));
+        }
+    }
+    let group = rt.system_controls().decorations()[0].1;
+    rt.set_system_style(Some(SystemStyle {
+        reduce_transparency: true,
+        ..style
+    }));
+    assert!(rt.system_controls().decorations().is_empty());
+    let scene = rt.draw_hosted(ms(1000), DrawOptions::default());
+    assert!(scene.commands().iter().any(|cmd| {
+        matches!(cmd, scene::Command::Quad(q) if q.bounds == group && q.fill == Color::rgb(0xffffff))
+    }));
+    assert!(!rt.needs_frame());
+}
+
+#[test]
+fn native_playback_preserves_canvas_gestures_and_sleeps_at_rest() {
+    use lil_ui::{Runtime, SystemStyle, Widget};
+    let mut rt = Runtime::new(Playground::default(), 650., 560.);
+    rt.set_system_style(Some(SystemStyle::default()));
+    let layout = Layout::new(rt.viewport());
+    let [x, y] = layout.puck(100.);
+    assert!(rt.input(ms(1), Event::Input(Input::Press { x, y })).handled);
+    assert!(rt.model().drag.captured());
+    rt.input(ms(2), Event::Input(Input::Cancel));
+    rt.command(ms(2), "reset").unwrap();
+    let x = layout.plot.x + layout.plot.w / 2.;
+    let y = layout.plot.y + 10.;
+    for input in [Input::Press { x, y }, Input::Release { x, y }] {
+        assert!(rt.input(ms(3), Event::Input(input)).handled);
+    }
+    assert!(rt.model().motion.paused);
+    assert_eq!(rt.model().motion.cursor, rt.model().motion.duration() / 2);
+    assert!(rt.input(ms(4), Event::Input(Input::Activate(42))).handled);
+    assert!(rt.model().motion.running());
+    assert_eq!(rt.system_controls().widget(43), Some(Widget::Switch));
+    assert!(rt.input(ms(5), Event::Input(Input::Activate(43))).handled);
+    assert!(rt.model().motion.reduced());
+    assert!(!rt.input(ms(6), Event::Input(Input::Activate(41))).handled);
+    rt.set_reduced_motion(true);
+    assert!(rt.system_controls().widget(43).is_none());
+    assert!(rt.bounds(44).is_some());
+    rt.draw(ms(1000));
+    assert!(!rt.needs_frame());
+}
