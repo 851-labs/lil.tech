@@ -90,6 +90,15 @@ pub enum Align {
     Right,
 }
 
+/// How a single line uses its layout width. An ancestor clip never changes
+/// where the ellipsis belongs as a row scrolls into view.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextOverflow {
+    #[default]
+    Clip,
+    Ellipsis,
+}
+
 /// A single line centred vertically in `bounds`, with horizontal alignment set by `align`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Text {
@@ -100,6 +109,7 @@ pub struct Text {
     pub color: Color,
     pub bold: bool,
     pub align: Align,
+    pub overflow: TextOverflow,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -175,6 +185,21 @@ impl Scene {
         bold: bool,
         align: Align,
     ) {
+        self.text_with_overflow(bounds, text, size, color, bold, align, TextOverflow::Clip);
+    }
+
+    /// Record the full string and let the renderer fit it using its own fonts.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_with_overflow(
+        &mut self,
+        bounds: Rect,
+        text: impl Into<String>,
+        size: f32,
+        color: Color,
+        bold: bool,
+        align: Align,
+        overflow: TextOverflow,
+    ) {
         let Some(clip) = self.clip.intersection(bounds) else {
             return;
         };
@@ -191,6 +216,7 @@ impl Scene {
                 color,
                 bold,
                 align,
+                overflow,
             }));
         }
     }

@@ -1,4 +1,4 @@
-use crate::{Align, Color, Rect, Scene};
+use crate::{Align, Color, Rect, Scene, scene::TextOverflow};
 use lil_input::{Buttons, Target};
 use lil_motion::Animations;
 use std::collections::HashSet;
@@ -65,7 +65,7 @@ pub(crate) struct Editor {
 // change when a pointer moves from one button to another.
 enum Paint {
     Quad(Color, f32, f32, Color),
-    Text(String, f32, Color, bool, Align),
+    Text(String, f32, Color, bool, Align, TextOverflow),
     Control(usize, ButtonStyle),
     Icon(crate::Icon, Color),
 }
@@ -142,7 +142,34 @@ impl<A> Ui<A> {
         bold: bool,
         align: Align,
     ) {
-        self.push(rect, Paint::Text(text.into(), size, color, bold, align));
+        self.push(
+            rect,
+            Paint::Text(text.into(), size, color, bold, align, TextOverflow::Clip),
+        );
+    }
+
+    /// Let the host measure a string, adding an ellipsis if it is too wide.
+    /// The scene keeps the full text so another backend can use its own fonts.
+    pub fn ellipsized_text(
+        &mut self,
+        rect: Rect,
+        text: impl Into<String>,
+        size: f32,
+        color: Color,
+        bold: bool,
+        align: Align,
+    ) {
+        self.push(
+            rect,
+            Paint::Text(
+                text.into(),
+                size,
+                color,
+                bold,
+                align,
+                TextOverflow::Ellipsis,
+            ),
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -379,7 +406,9 @@ impl<A> Ui<A> {
             let r = item.rect;
             scene.with_clip(item.clip, |s| match &item.paint {
                 Paint::Quad(c, radius, border, stroke) => s.quad(r, *c, *radius, *border, *stroke),
-                Paint::Text(t, size, c, bold, align) => s.text(r, t, *size, *c, *bold, *align),
+                Paint::Text(t, size, c, bold, align, overflow) => {
+                    s.text_with_overflow(r, t, *size, *c, *bold, *align, *overflow)
+                }
                 Paint::Icon(icon, c) => s.icon(*icon, r, *c),
                 Paint::Control(index, style) => {
                     let el = &self.elements[*index];

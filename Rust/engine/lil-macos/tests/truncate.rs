@@ -1,7 +1,7 @@
 #![cfg(target_os = "macos")]
 
 use lil_macos::{Renderer, truncate_line};
-use lil_scene::{Align, Color, Rect, Scene};
+use lil_scene::{Align, Color, Rect, Scene, TextOverflow};
 
 #[test]
 fn preserves_whole_names_and_distinguishes_invalid_width_from_no_room() {
@@ -86,16 +86,23 @@ fn clipped_and_unclipped_renderings_match_at_the_cut_edge() {
         ] {
             let size = if bold { 17. } else { 16. };
             let text = truncate_line(name, width, size, bold).unwrap();
-            for (scene, w) in [(&mut wide, 460.), (&mut fitted, width)] {
-                scene.text(
-                    Rect::new(4., y, w, 50.),
-                    &text,
-                    size,
-                    Color::rgb(0xffffff),
-                    bold,
-                    Align::Left,
-                );
-            }
+            wide.text(
+                Rect::new(4., y, 460., 50.),
+                &text,
+                size,
+                Color::rgb(0xffffff),
+                bold,
+                Align::Left,
+            );
+            fitted.text_with_overflow(
+                Rect::new(4., y, width, 50.),
+                name,
+                size,
+                Color::rgb(0xffffff),
+                bold,
+                Align::Left,
+                TextOverflow::Ellipsis,
+            );
             y += 50.;
         }
     }

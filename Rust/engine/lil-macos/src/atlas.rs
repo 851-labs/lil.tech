@@ -3,16 +3,25 @@
 
 use std::collections::HashMap;
 
-use lil_scene::{Align, Rect, Text};
+use lil_scene::{Align, Rect, Text, TextOverflow};
 
 use crate::text::{Mask, rasterize};
 
 #[derive(Default)]
 pub(crate) struct Atlas {
     scale: f32,
-    labels: HashMap<(String, u32, bool), Option<Label>>,
+    labels: HashMap<LabelKey, Option<Label>>,
     pub coverage: Page<1>,
     pub color: Page<4>,
+}
+
+#[derive(Hash, PartialEq, Eq)]
+struct LabelKey {
+    text: String,
+    size_bits: u32,
+    bold: bool,
+    // A clipped label can reuse its mask at every width.
+    fit_width_bits: Option<u32>,
 }
 
 #[derive(Default)]
@@ -67,11 +76,27 @@ impl Atlas {
 
     /// Return the destination in points and the source in texture pixels.
     pub fn place(&mut self, line: &Text, viewport: Rect) -> Result<Option<Placement>, String> {
-        let key = (line.text.clone(), line.size.to_bits(), line.bold);
+        let key = LabelKey {
+            text: line.text.clone(),
+            size_bits: line.size.to_bits(),
+            bold: line.bold,
+            fit_width_bits: (line.overflow == TextOverflow::Ellipsis)
+                .then(|| line.bounds.w.to_bits()),
+        };
         let label = match self.labels.get(&key) {
             Some(label) => *label,
             None => {
-                let label = rasterize(&line.text, line.size, line.bold, self.scale)
+                let fitted;
+                let text = match line.overflow {
+                    TextOverflow::Clip => &line.text,
+                    TextOverflow::Ellipsis => {
+                        fitted =
+                            crate::truncate_line(&line.text, line.bounds.w, line.size, line.bold)
+                                .ok_or("could not fit text to the requested width")?;
+                        &fitted
+                    }
+                };
+                let label = rasterize(text, line.size, line.bold, self.scale)
                     .map(|mask| self.insert(mask))
                     .transpose()?;
                 self.labels.insert(key, label);
@@ -200,6 +225,7 @@ mod tests {
             bold: false,
             color: lil_scene::Color::rgb(0xffffff),
             align: Align::Left,
+            overflow: TextOverflow::Clip,
         };
         let plain = atlas.place(&line, view).unwrap().unwrap();
         assert_eq!(plain.color, Rect::default());
