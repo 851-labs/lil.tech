@@ -11,6 +11,7 @@ use lil_layout::{Axis, DividerFrame, PaneFrame, Rect, TabFrame};
 use lil_motion::{Spring, SpringParams};
 use lil_session::Session;
 
+use crate::clock::Clock;
 use crate::commands::{self, Command, KEY_CONTEXT};
 use crate::{demo, theme};
 
@@ -24,9 +25,6 @@ const TABS_RIGHT: f32 = 150.0;
 const MARGIN: f32 = 6.0;
 /// How fast time runs in slow motion.
 const SLOW: f32 = 0.25;
-/// The most time one frame may advance the motion by. After a stall, the motion picks up where
-/// it was instead of skipping ahead.
-const LONGEST_STEP: f32 = 0.05;
 
 /// The scripted demo, part way through.
 struct Demo {
@@ -39,15 +37,11 @@ struct Demo {
 pub struct WorkspaceView {
     session: Session,
     focus_handle: FocusHandle,
-    /// When the last frame was drawn, while anything is moving.
-    last_frame: Option<Instant>,
+    clock: Clock,
     slow_motion: bool,
     /// 1 in slow motion. Time itself eases into it and out of it.
     slowness: Spring,
     demo: Option<Demo>,
-    /// The time every frame advances by, when it isn't the time since the last one: see
-    /// `offscreen.rs`.
-    fixed_step: Option<f32>,
     /// A pointer to draw: where it is, and whether its button is down. A frame rendered
     /// offscreen has no cursor in it, so `offscreen.rs` has its pointer drawn.
     drawn_pointer: Option<(f32, f32, bool)>,
@@ -65,11 +59,10 @@ impl WorkspaceView {
         let mut view = Self {
             session: Session::default(),
             focus_handle,
-            last_frame: None,
+            clock: Clock::default(),
             slow_motion: false,
             slowness: Spring::at(0.0),
             demo: None,
-            fixed_step: None,
             drawn_pointer: None,
             drawn_caption: None,
             key_command: None,
@@ -103,27 +96,42 @@ impl WorkspaceView {
         cx.stop_propagation();
         if !event.is_held {
             self.run(command, cx);
-        } else if let Command::Workspace(action) = command
-            && self.session.repeat(self.session.time(), action)
-        {
-            cx.notify();
+        } else if let Command::Workspace(action) = command {
+            let at = self.input_time(cx);
+            if self.session.repeat(at, action) {
+                cx.notify();
+            }
         }
     }
 
     pub fn run(&mut self, command: Command, cx: &mut Context<Self>) {
-        self.apply(command);
+        let at = self.input_time(cx);
+        self.apply(at, command);
         cx.notify();
     }
 
-    fn apply(&mut self, command: Command) {
+    /// GPUI's KeyDownEvent has no timestamp. Sample the clock in the callback.
+    fn input_time(&mut self, cx: &Context<Self>) -> Duration {
+        let dt = self.clock.input(Instant::now());
+        if dt == 0. {
+            return self.session.time();
+        }
+        self.motion_time(dt, cx.reduce_motion()).0
+    }
+
+    fn apply(&mut self, at: Duration, command: Command) {
         match command {
-            Command::Workspace(action) => self.session.dispatch(self.session.time(), action),
+            Command::Workspace(action) => self.session.dispatch(at, action),
             Command::ToggleSlowMotion => {
+                self.session.advance_to(at);
                 self.slow_motion = !self.slow_motion;
                 self.slowness
                     .set_target(if self.slow_motion { 1.0 } else { 0.0 });
             }
-            Command::PlayDemo => self.play_demo(0.0),
+            Command::PlayDemo => {
+                self.session.advance_to(at);
+                self.play_demo(0.0);
+            }
         }
     }
 
@@ -157,7 +165,7 @@ impl WorkspaceView {
                 Some(&(wait, _)) => demo.wait += wait as f32 / 1000.0,
                 None => self.demo = None,
             }
-            self.apply(command);
+            self.apply(self.session.time(), command);
         }
         // A demo that's waiting for its next step still needs frames to count the time.
         true
@@ -210,25 +218,22 @@ impl WorkspaceView {
 
     // Drawing
 
-    /// Advances everything that moves by the time since the last frame, and asks for another
-    /// frame if anything is still moving.
-    fn advance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let now = Instant::now();
-        // The first frame after rest starts the clock: no time has passed for the motion yet.
-        let since_last = self.last_frame.map_or(0.0, |last| {
-            now.duration_since(last).as_secs_f32().min(LONGEST_STEP)
-        });
-        let dt = self.fixed_step.unwrap_or(since_last);
+    /// Return the next session timestamp and whether the window's own effects need a frame.
+    fn motion_time(&mut self, dt: f32, reduce_motion: bool) -> (Duration, bool) {
         let mut moving = self.slowness.step(dt, SpringParams::new(0.5, 0.0), 1e-3);
         let scale = 1.0 + (SLOW - 1.0) * self.slowness.value().clamp(0.0, 1.0);
         moving |= self.step_demo(dt * scale);
         // With Reduce Motion on, every spring lands at once.
-        let step = if cx.reduce_motion() { 60.0 } else { dt * scale };
-        moving |= self
-            .session
-            .advance_to(self.session.time() + Duration::from_secs_f32(step));
-        self.last_frame = moving.then_some(now);
-        if moving && self.fixed_step.is_none() {
+        let step = if reduce_motion { 60.0 } else { dt * scale };
+        (self.session.time() + Duration::from_secs_f32(step), moving)
+    }
+
+    fn advance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dt = self.clock.frame(Instant::now());
+        let (at, effects_moving) = self.motion_time(dt, cx.reduce_motion());
+        if !self.session.advance_to(at) && !effects_moving {
+            self.clock.pause();
+        } else if self.clock.is_live() {
             window.request_animation_frame();
         }
     }
@@ -372,7 +377,7 @@ impl WorkspaceView {
     /// Startup draws can arrive at any time. Only the captured frames should
     /// count toward the demo's lead-in.
     pub fn start_replay(&mut self, step: f32, demo: bool) {
-        self.fixed_step = Some(step);
+        self.clock = Clock::replay(step);
         if demo {
             self.play_demo(0.5);
         }
@@ -380,7 +385,7 @@ impl WorkspaceView {
 
     /// Nothing is moving, and no demo is playing.
     pub fn is_at_rest(&self) -> bool {
-        self.last_frame.is_none()
+        self.clock.is_at_rest()
     }
 
     pub fn workspace(&self) -> &lil_layout::Workspace {

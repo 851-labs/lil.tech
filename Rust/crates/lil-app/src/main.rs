@@ -2,6 +2,7 @@
 //! divided into panes by splits, where everything that changes is animated and every animation
 //! can be interrupted.
 
+mod clock;
 mod commands;
 mod demo;
 #[cfg(feature = "offscreen")]
