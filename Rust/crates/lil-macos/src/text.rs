@@ -1,6 +1,8 @@
 //! Shape at the requested point size, then draw at the display's backing scale.
 //! Keeping the two separate preserves the system font's optical sizing.
 
+pub(super) mod paragraph;
+
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
@@ -82,9 +84,15 @@ pub(super) fn rasterize(text: &str, size: f32, bold: bool, scale: f32) -> Option
 }
 
 fn shape(text: &str, size: f64, bold: bool) -> Option<Owned> {
+    let attributed = attributed(text, size, bold)?;
+    // SAFETY: The attributed string stays alive through creation. The line retains its runs.
+    unsafe { own(CTLineCreateWithAttributedString(attributed.0)) }
+}
+
+fn attributed(text: &str, size: f64, bold: bool) -> Option<Owned> {
     let style = if bold { EMPHASIZED_SYSTEM } else { SYSTEM };
     // SAFETY: Core Foundation copies the supplied UTF-8 bytes. The attribute
-    // range uses the resulting string's UTF-16 length. The line retains its runs.
+    // range uses the resulting string's UTF-16 length.
     unsafe {
         let string = own(CFStringCreateWithBytes(
             null(),
@@ -101,7 +109,7 @@ fn shape(text: &str, size: f64, bold: bool) -> Option<Owned> {
             len: CFStringGetLength(string.0),
         };
         CFAttributedStringSetAttribute(attributed.0, all, kCTFontAttributeName, font.0);
-        own(CTLineCreateWithAttributedString(attributed.0))
+        Some(attributed)
     }
 }
 

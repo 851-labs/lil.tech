@@ -29,6 +29,12 @@ The [wake example](../../Rust/crates/lil-macos/examples/wake.rs) requests three 
 
 An idle window drew once. The demo drew 1,504 frames on this Mac and finished on tab 1 with pane 4 focused. The number of frames depends on the display. In smoke mode the timer starts immediately and the window closes after the requested number of milliseconds.
 
+## Clicking a word after a resize
+
+Try “Please review it.” at 16 points. On this Mac, at 99 points wide, “review” starts the second line. At 100 points wide it fits on the first line. The paragraph is two lines tall in both cases, so caching the layout by height would send a click to the wrong word.
+
+The [paragraph test](../../Rust/crates/lil-macos/tests/paragraph.rs) finds the wrap width using the current system font. The [pixel test](../../Rust/crates/lil-macos/tests/paragraph_pixels.rs) draws both sizes at 1× and 2× and checks that clicks on the letters in “review” land in the corresponding range of UTF-8 bytes. On this Mac all 1,834 sampled pixels passed. Highlighting currently uses one rectangle per line. A selection in mixed left-to-right and right-to-left text may need several.
+
 ## Input and accessibility
 
 Open the command palette with ⌘K. While it’s open, AppKit exposes the search field and a button for each visible result. Filtering can move “split pane down” to the first row. Its button keeps its identity and a client holding the old first button can no longer press it. The same check applies to a mouse press that began before the results changed.
