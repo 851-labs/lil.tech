@@ -1,0 +1,94 @@
+// clang -fobjc-arc -Wall -Wextra -Werror -framework AppKit native/access.m tests/access.m -o access-test
+#import "../native/access.h"
+#include <assert.h>
+
+@interface TestView : LilAccessibleView
+@property LilAXItem pressed;
+@end
+
+@implementation TestView
+- (BOOL)acceptsFirstResponder { return YES; }
+- (BOOL)activateAccessibilityItem:(LilAXItem)item {
+    _pressed = item;
+    return YES;
+}
+@end
+
+int main(void) {
+    @autoreleasepool {
+        [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyProhibited];
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(100, 80, 400, 300)
+            styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+        window.releasedWhenClosed = NO;
+        TestView *view = [[TestView alloc] initWithFrame:window.contentView.bounds];
+        window.contentView = view;
+        assert([window makeFirstResponder:view] && !window.visible);
+
+        LilAXItem items[] = {
+            {LilAXTab, 7, 10, 4, 140, 24}, {LilAXTab, 9, 150, 4, 140, 24},
+            {LilAXPane, 7, 8, 32, 190, 260}, {LilAXPane, 5, 202, 32, 190, 260},
+        };
+        [view updateAccessibility:items count:4 activeTab:7 focusedPane:5];
+        assert([view.accessibilityRole isEqual:NSAccessibilityTabGroupRole]);
+        assert([NSAccessibilityUnignoredChildren(view.accessibilityChildren) count] == 4);
+        assert(view.accessibilityTabs.count == 2 && view.accessibilityContents.count == 2);
+        NSAccessibilityElement *tab = view.accessibilityTabs[0], *other = view.accessibilityTabs[1];
+        NSAccessibilityElement *pane = view.accessibilityContents[0], *focus = view.accessibilityContents[1];
+        assert(tab.accessibilityParent == view && tab.accessibilityWindow == window);
+        assert([tab.accessibilityRole isEqual:NSAccessibilityRadioButtonRole]);
+        assert([tab.accessibilitySubrole isEqual:NSAccessibilityTabButtonSubrole]);
+        assert([tab.accessibilityLabel isEqual:@"Tab 7"] && [pane.accessibilityLabel isEqual:@"Pane 7"]);
+        assert([tab.accessibilityIdentifier isEqual:@"lil.tab.7"]);
+        assert([pane.accessibilityIdentifier isEqual:@"lil.pane.7"]);
+        assert(tab.isAccessibilitySelected && !other.isAccessibilitySelected);
+        assert([tab.accessibilityValue boolValue] && view.accessibilityValue == tab);
+        assert(focus.isAccessibilityFocused && view.accessibilityFocusedUIElement == focus);
+        assert(!pane.isAccessibilityFocused && !view.isAccessibilityFocused);
+        assert([other accessibilityPerformPress] && view.pressed.kind == LilAXTab && view.pressed.id == 9);
+        pane.accessibilityFocused = YES;
+        assert(view.pressed.kind == LilAXPane && view.pressed.id == 7);
+
+        // Moving the window must change the screen frame without another snapshot.
+        NSRect frame = [window convertRectToScreen:NSMakeRect(10, 300 - 4 - 24, 140, 24)];
+        assert(NSEqualRects(tab.accessibilityFrame, frame));
+        [window setFrameOrigin:NSMakePoint(180, 160)];
+        assert(NSEqualRects(tab.accessibilityFrame, NSOffsetRect(frame, 80, 80)));
+        assert([view accessibilityHitTest:tab.accessibilityFrame.origin] == tab);
+        items[0].x = 15;
+        [view updateAccessibility:items count:4 activeTab:9 focusedPane:7];
+        assert(tab == view.accessibilityTabs.firstObject && !tab.isAccessibilitySelected);
+        assert(other.isAccessibilitySelected && pane.isAccessibilityFocused && !focus.isAccessibilityFocused);
+        assert(NSEqualRects(tab.accessibilityFrame, NSOffsetRect(frame, 85, 80)));
+
+        // Reorder, repeat one ID and close a pane while retaining all old references.
+        LilAXItem changed[] = {items[1], items[0], items[1], items[2]};
+        [view updateAccessibility:changed count:4 activeTab:9 focusedPane:7];
+        assert(view.accessibilityChildren.count == 3 && view.accessibilityContents.count == 1);
+        assert(view.accessibilityTabs.firstObject == other && view.accessibilityTabs.lastObject == tab);
+        assert(!focus.accessibilityParent && !focus.isAccessibilityElement && ![focus accessibilityPerformPress]);
+        assert([tab accessibilityPerformPress] && view.pressed.kind == LilAXTab && view.pressed.id == 7);
+
+        [view updateAccessibility:items + 1 count:2 activeTab:9 focusedPane:7];
+        assert(!tab.accessibilityParent && ![tab accessibilityPerformPress]);
+        assert(view.accessibilityChildrenInNavigationOrder.count == 2);
+        assert(view.accessibilityTabs.firstObject == other && view.accessibilityContents.firstObject == pane);
+        [view updateAccessibility:NULL count:0 activeTab:0 focusedPane:0];
+        assert(!view.accessibilityChildren.count && !view.accessibilityValue);
+        assert(!view.accessibilityTabs.count && !view.accessibilityContents.count);
+        assert(![tab accessibilityPerformPress] && ![pane accessibilityPerformPress]);
+        assert(!tab.accessibilityParent && !tab.accessibilityWindow && !tab.isAccessibilitySelected);
+        assert(NSEqualRects(pane.accessibilityFrame, NSZeroRect) && !pane.isAccessibilityFocused);
+        assert(!window.visible);
+        [window close];
+
+        __weak LilAccessibleView *weakView;
+        __weak NSAccessibilityElement *weakTab;
+        @autoreleasepool {
+            LilAccessibleView *temporary = [LilAccessibleView new];
+            [temporary updateAccessibility:items count:4 activeTab:7 focusedPane:5];
+            weakView = temporary;
+            weakTab = temporary.accessibilityTabs.firstObject;
+        }
+        assert(!weakView && !weakTab);
+    }
+}

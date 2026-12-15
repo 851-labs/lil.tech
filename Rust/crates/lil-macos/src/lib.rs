@@ -2,6 +2,7 @@
 
 #![cfg(target_os = "macos")]
 
+pub mod access;
 mod atlas;
 mod metal;
 mod text;

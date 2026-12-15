@@ -3,7 +3,8 @@
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use lil_layout::Axis;
+use lil_layout::{Axis, PaneId, TabId};
+use lil_macos::access::{self, Item};
 use lil_macos::window::{self, Cursor, Input, Mode, Response, Window};
 use lil_scene::Scene;
 
@@ -104,6 +105,23 @@ impl Window for App {
             }
             Input::MotionPreference => true,
             Input::Wake => false,
+            Input::ActivateTab(id) => {
+                let session = &mut view.session;
+                reply.handled = session.select_tab(session.time(), TabId(id)).is_ok();
+                reply.handled
+            }
+            Input::FocusPane(id) => {
+                let session = &mut view.session;
+                let workspace = session.workspace();
+                // A cached accessibility element can outlive the pane it describes.
+                if workspace.pane_ids().contains(&PaneId(id))
+                    && (!workspace.is_zoomed() || workspace.focused_pane() == PaneId(id))
+                {
+                    session.press_pane(session.time(), PaneId(id));
+                    reply.handled = true;
+                }
+                reply.handled
+            }
         };
         reply.redraw = moving || changed;
         self.pause(reply.redraw);
@@ -115,8 +133,44 @@ impl Window for App {
         let more = self.advance(at);
         self.pause(more);
         self.frames += 1;
-        (self.view.draw(), more)
+        let scene = self.view.draw();
+        let selection = self.view.session.selection();
+        access::publish(
+            &items(&self.view),
+            selection.active_tab.0,
+            selection.focused_pane.0,
+        );
+        (scene, more)
     }
+}
+
+/// Keep the order from layout. Geometry comes from the frame we just drew.
+/// Exiting nodes can be visible for a while after they stop taking input.
+fn items(view: &View) -> Vec<Item> {
+    let workspace = view.session.workspace();
+    let tabs = &view.frame.tabs;
+    let mut items = Vec::new();
+    for id in workspace.tab_ids() {
+        if let Some(tab) = tabs.iter().find(|tab| tab.id == id) {
+            items.push(Item::tab(id.0, tab.pill));
+        }
+    }
+    let page = tabs
+        .iter()
+        .find(|tab| tab.active)
+        .and_then(|tab| tab.content.as_ref());
+    for id in workspace.pane_ids() {
+        if workspace.is_zoomed() && id != workspace.focused_pane() {
+            continue;
+        }
+        // A focus change can precede the first frame of the incoming page.
+        let pane = page.and_then(|page| page.panes.iter().find(|pane| pane.id == id));
+        items.push(Item::pane(
+            id.0,
+            pane.map(|pane| pane.rect).unwrap_or_default(),
+        ));
+    }
+    items
 }
 
 #[cfg(test)]
@@ -170,6 +224,27 @@ mod tests {
         assert_eq!(app.view.session.time().as_millis(), 1020);
         assert!(app.view.session.workspace().held_tab().is_none());
         assert!(!app.view.session.has_pointer_capture());
+    }
+
+    #[test]
+    fn accessibility_cannot_reopen_a_closing_tab_or_focus_a_departing_pane() {
+        let mut app = App::new(View::new(820., 560., None));
+        app.input(ms(0), key('t'), true);
+        app.frame(ms(0), 820., 560.);
+        assert_eq!(items(&app.view).len(), 3);
+        assert!(app.input(ms(1), Input::ActivateTab(1), true).handled);
+        assert_eq!(app.view.session.selection().active_tab, TabId(1));
+        app.input(ms(2), key('w'), false);
+        app.frame(ms(3), 820., 560.);
+        assert_eq!(app.view.frame.tabs.len(), 2);
+        assert_eq!(items(&app.view).len(), 2);
+        assert!(!app.input(ms(4), Input::ActivateTab(1), false).handled);
+        app.input(ms(5), key('d'), true);
+        app.frame(ms(5), 820., 560.);
+        assert!(app.input(ms(6), Input::FocusPane(2), false).handled);
+        app.input(ms(7), key('w'), false);
+        assert!(!app.input(ms(8), Input::FocusPane(2), false).handled);
+        assert_eq!(app.view.session.selection().focused_pane, PaneId(3));
     }
 
     #[test]

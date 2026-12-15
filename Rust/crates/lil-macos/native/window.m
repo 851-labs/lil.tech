@@ -1,10 +1,11 @@
 #import "window.h"
+#import "access.h"
 #import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalDisplayLink.h>
 
 API_AVAILABLE(macos(14.0))
-@interface LilView : NSView <NSWindowDelegate, CAMetalDisplayLinkDelegate> {
+@interface LilView : LilAccessibleView <NSWindowDelegate, CAMetalDisplayLinkDelegate> {
     void *_context;
     LilInput _input;
     LilFrame _render;
@@ -19,7 +20,6 @@ static LilView *activeView API_AVAILABLE(macos(14.0));
 
 @implementation LilView
 
-- (BOOL)isFlipped { return YES; }
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)mouseDownCanMoveWindow { return NO; }
 
@@ -48,10 +48,19 @@ static LilView *activeView API_AVAILABLE(macos(14.0));
 }
 
 - (uint32_t)send:(uint32_t)kind event:(NSEvent *)event {
+    return [self send:kind event:event key:0];
+}
+
+- (BOOL)activateAccessibilityItem:(LilAXItem)item {
+    uint32_t kind = item.kind == LilAXTab ? LilActivateTab : LilFocusPane;
+    return ([self send:kind event:nil key:item.id] & LilHandled) != 0;
+}
+
+- (uint32_t)send:(uint32_t)kind event:(NSEvent *)event key:(uint32_t)key {
     if (self != activeView) return 0;
     NSSize size = self.bounds.size;
     LilEvent e = {
-        .time = CACurrentMediaTime(), .kind = kind,
+        .time = CACurrentMediaTime(), .kind = kind, .key = key,
         .width = size.width, .height = size.height, .scale = _surface.contentsScale,
         .reduce_motion = _reduceMotion,
     };
@@ -123,6 +132,7 @@ static LilView *activeView API_AVAILABLE(macos(14.0));
 
 - (void)windowWillClose:(NSNotification *)note {
     activeView = nil;
+    [self updateAccessibility:NULL count:0 activeTab:0 focusedPane:0];
     [_link invalidate];
     _link = nil;
     [NSApp stop:nil];
@@ -239,4 +249,12 @@ void lil_window_wake(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (@available(macOS 14.0, *)) [activeView send:LilCommandsReady event:nil];
     });
+}
+
+void lil_window_accessibility(const LilAXItem *items, size_t count,
+                              uint32_t active_tab, uint32_t focused_pane) {
+    if (@available(macOS 14.0, *)) {
+        if (NSThread.isMainThread)
+            [activeView updateAccessibility:items count:count activeTab:active_tab focusedPane:focused_pane];
+    }
 }

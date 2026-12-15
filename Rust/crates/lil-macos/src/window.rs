@@ -37,6 +37,8 @@ pub enum Input {
     },
     MotionPreference,
     Wake,
+    ActivateTab(u32),
+    FocusPane(u32),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -198,6 +200,8 @@ impl Event {
             },
             8 => Input::MotionPreference,
             9 => Input::Wake,
+            10 => Input::ActivateTab(self.key),
+            11 => Input::FocusPane(self.key),
             _ => return None,
         })
     }
