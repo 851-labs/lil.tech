@@ -2,62 +2,88 @@
 
 # Native macOS apps
 
-Start with Settings. Click **Compact spacing**, then run `toggle-compact` from the live CLI. The same switch should slide back. It should still have keyboard focus. If the model rejects an action, the switch should show the value the app kept.
+## Try Settings
 
-That small test covers the main design decision. **Rust owns the value. AppKit owns the control.** Each app chooses its layout and which parts to draw itself.
+On a Mac with macOS 14 or later, Xcode and the [pinned Rust toolchain](../Rust/rust-toolchain.toml), run these commands from the repository root.
 
-## Where the code goes
+```sh
+cd Rust
+cargo run --offline --locked -p lil-settings -- --live-cli
+```
 
-| Owner | Example |
-| --- | --- |
-| App model and commands | Settings stores the current theme. A key, a click and a script can all select Pine. |
-| App view | The Mac layout places the three themes in one segmented control. The portable layout can use three buttons. |
-| `lil-ui` | Connect a control ID to an action, lay it out, track focus and tell the window which controls are visible. Keep a way to draw without a window. |
-| `lil-macos` | Create and update AppKit objects, handle their events, read user preferences and draw the rest of the scene with Metal. |
-| `lil-scene` | Describe portable drawing commands. A scene can be rendered without AppKit views. |
+1. Settings opens on **General**. Choose **Layout** in the main pane or the sidebar, then turn on **Compact spacing**. The rows move closer together.
+2. In the same terminal, enter `status`. Look for `page=Layout` and `compact=true`.
+3. Enter `toggle-compact`. The reply should include `compact=false`. Switch back to the window. The same switch should be off and still have focus.
 
-Keep the macOS code in one crate. Organize it by window lifecycle, input, rendering, text, controls, appearance, materials, accessibility and system services as each grows. Keep the Objective-C calls behind the existing Rust interface. A backend can be replaced without changing the app model. An app can supply a whole Mac view or share parts of its layout with other platforms.
+**Rust owns the value. AppKit owns the control.** Clicking the switch and sending a command change the same [preferences](../Rust/apps/lil-settings/src/model.rs). They apply only to this demo. Settings keeps them in memory as you search, navigate and resize. Closing the window discards them.
 
-## First pass through the five apps
+Use ⌘F to search across sections. `⌘[` and `⌘]` move back and forward through the pages. **Changed Settings** shows values that differ from the defaults. **Reset defaults** restores all preferences, including ones hidden by the current filter.
 
-### 1. Prepare the window
+The [Mac layout](../Rust/apps/lil-settings/src/view/macos.rs) starts at 740 × 552 points. At **620 points wide or more**, it shows a sidebar and a detail pane. Below 620 points, all five settings share one searchable form. Try shrinking the window to its 400 × 500 minimum while a search is active. The search text and focus should survive. **Compact spacing** adjusts row height independently of window width.
 
-- [ ] Put the Metal layer in a dedicated child view. Keep the existing editor, controls and materials in sibling views. Route clicks on empty space through to the canvas.
-- [ ] Keep coordinates in points, measured from the top left. Test resizing, backing scale changes and title bar dragging. Pause the display link when idle or covered.
-- [ ] Use a native title bar where appropriate. Keep the old full-size canvas available to existing callers.
-- [ ] Resolve semantic colors, fonts, accent and accessibility preferences for each window. Refresh an idle window when its appearance changes. Check light and dark appearances, Increase Contrast, Reduce Motion and Reduce Transparency.
+## Choose a window layout
 
-### 2. Host native controls
+The [window builder](../Rust/engine/lil-ui/src/window.rs) offers two ways to use the Mac appearance.
 
-- [ ] Keep native views by stable ID. Update frames, labels, enabled state and values in place. Remove hidden controls and reject actions from retired views. Never recreate a text editor on every frame.
-- [ ] Add buttons, switches, segmented choices, search, system symbols and context menus. Give each segment an explicit action. Give each icon a spoken name.
-- [ ] Synchronize changes from the keyboard, pointer, accessibility, CLI and MCP. A programmatic update must never trigger a second action. Keep focus and selection across a resize. Preserve marked text during input method composition.
-- [ ] Expose each control once to accessibility. Use AppKit for native elements and the existing accessibility bridge for custom drawing. Check Tab, Shift-Tab, Space, Return, Escape and disabled controls.
-- [ ] Use system materials for sidebars and floating controls. On macOS 26 and later use Liquid Glass where it helps distinguish controls from content. Keep a solid or visual effect fallback for older systems. Avoid drawing a second copy under a native view.
-
-A single Metal surface sits behind the native controls. An app that needs overlapping shapes, transforms or custom clipping can keep those elements together on the canvas. A floating native control should have its own hit target. Its empty surroundings should pass through to the canvas.
-
-### 3. Refactor the apps
-
-| App | Mac view | How to check it |
+| Method | What the app lays out | Examples |
 | --- | --- | --- |
-| Settings | Search, a grouped form, a theme selector, switches and reset | Filter while typing, toggle a row that moves, clear the filter and reset. Check the selected theme after a CLI edit. |
-| Calculator | Right-aligned display, system typography, a large keypad and a clear pending operator | Enter 12 + 3 = with keys and clicks. Check long values, errors, cancellation and the wide zero at minimum width. |
-| Files | Source list, search, navigation, sortable columns, a selection and a contextual menu | Browse the sample directory, drag a pin, filter, sort, reveal and open. Keep the large list virtualized and real folders read-only. |
-| Notes | Note list, new and pin actions, a native document editor and quiet word count | Switch notes and type before the next frame. Check undo, composed characters and external revisions. Keep note bodies out of inspection. |
-| Playground | Native presets and playback controls around a Metal graph and draggable puck | Reverse while moving, scrub, resize, pause and replay. Verify reduced motion and that a settled window sleeps. |
+| `.system_style()` | The content below a standard title bar | Calculator, Notes and Playground |
+| `.unified_titlebar()` | The content and the header behind the title bar. Leave at least 84 × 44 points clear at the top left for the window buttons. Unhandled presses in the top 52 points can drag the window. | Settings and Files |
 
-The Mail experiment runs inside the paused multiplexer. It stays separate from this work.
+Both options supply `ui.system_style()` inside `App::view`. Read it there to get the current colors, font sizes, accent, contrast and transparency preferences. The runtime passes Reduce Motion to `App::animate`. A window built without either option retains the original full-size canvas. Headless sessions and `--inspect` use the portable layout.
 
-### 4. Verify the result
+The app chooses what to draw itself. [`lil-scene`](../Rust/engine/lil-scene/src/lib.rs) describes that drawing in portable commands. [`lil-macos`](../Rust/engine/lil-macos/native/window.m) handles the Objective-C calls and hosts the Metal surface, controls and editor in separate views. Layout and input use points measured from the top left. The window pauses its display link when idle or covered. An appearance change can wake it to redraw.
 
-- [ ] Run the engine isolation test, the offline workspace tests and all five apps in hidden windows. Compare live CLI and MCP results with the headless model. Exercise native controls in the actual apps.
-- [ ] Check minimum and default sizes, both appearances and 1× and 2× output. A Metal-only render cannot show AppKit controls or verify glass. Inspect the assembled window separately.
-- [ ] Check a real keyboard, a non-Latin input method, VoiceOver, increased contrast, reduced transparency and two displays. Record any checks that still require a person.
+## Connect controls to actions
 
-## Work after the first five apps
+Use the [`lil-ui` helpers](../Rust/engine/lil-ui/src/system.rs) from your app’s view. The [Mac adapter](../Rust/engine/lil-ui/src/window/macos/controls.rs) translates their requests into AppKit controls. Keep each ID stable when a row moves. The host updates a control in place and removes it when the view stops requesting it.
 
-These are separate changes. Each should have a small example and a regression test before another app depends on it.
+- `ui.system_button` takes a labeled `Control::button` and a `ButtonFace`. For an image button, use a face such as `ButtonFace::Symbol("chevron.left")` and a spoken label such as “Back”.
+- `ui.system_switch` takes the current value and the action to send when it changes. Clicking the label activates the same switch.
+- `ui.segmented` takes an ID, label and action for each segment. Pass the selected ID or `None` for a custom value. Tab visits the group once. The arrow keys change the selection.
+- `ui.search` keeps a native search field mounted across focus changes. Handle committed text in `Event::Edit`.
+- `ui.context_item` reuses a visible button’s action and enabled state. Use `ui.context_item_for` with a stable row or document ID when changing the selection should invalidate an open menu.
+
+AppKit exposes the native controls to accessibility. The engine supplies accessibility information for the custom rows and labels it draws. When a system control is partly clipped, `lil-ui` can draw its portable version on the canvas with the same ID and action.
+
+## Draw symbols and use glass
+
+For a decorative symbol inside a custom row, use `ui.symbol`. The [General page](../Rust/apps/lil-settings/src/view/macos/navigation.rs) uses a chevron like this one. The row supplies the accessible name.
+
+```rust
+use lil_ui::{Color, Icon, Rect, Symbol, SymbolWeight, Ui};
+
+fn disclosure<A>(ui: &mut Ui<A>, bounds: Rect, color: Color) {
+    ui.symbol(
+        Symbol::new("chevron.right")
+            .weight(SymbolWeight::Bold)
+            .fallback(Icon::ChevronRight),
+        bounds,
+        color,
+    );
+}
+```
+
+Find names in Apple’s [SF Symbols app](https://developer.apple.com/sf-symbols/) and check the [design guidelines](https://developer.apple.com/design/human-interface-guidelines/sf-symbols). On macOS, the [renderer](../Rust/engine/lil-macos/src/atlas.rs) caches a monochrome mask for the requested symbol, size and weight. Metal can change the tint without drawing a new mask. If the installed system lacks the symbol, the [portable icon](../Rust/engine/lil-scene/src/icon.rs) fills the same space. Without a fallback the space stays empty.
+
+[Playground](../Rust/apps/lil-playground/src/view/macos.rs) groups its three playback buttons over `Decoration::Glass`. The background lets clicks pass through to the canvas. Keep canvas labels outside the glass because the material sits above Metal. The adapter uses `NSGlassEffectView` when built with a supporting SDK and running on macOS 26 or later. Older systems use a visual effect view. When Reduce Transparency is on, `ui.decorate` returns `false` and Playground draws a solid background.
+
+## Try the other apps
+
+| App | What to try |
+| --- | --- |
+| [Calculator](../Rust/apps/lil-calculator/src/view/macos.rs) | Enter `12 + 3 =` with a mix of keys and clicks. Resize the window and check the wide zero key. |
+| [Files](../Rust/apps/lil-files/src/view.rs) | Search the sample library, select a folder, then use its contextual menu. Drag a row to **Pinned here** and sort the list. Real folders are read-only. |
+| [Notes](../Rust/apps/lil-notes/src/view/macos.rs) | Select text in the native editor, pin the note and check the selection. Press ⌘N and type immediately. |
+| [Playground](../Rust/apps/lil-playground/src/view.rs) | Choose **Smooth**, change the duration and watch the preset selection clear. Reverse the puck, drag across the graph and replay at quarter speed. |
+
+The [verification guide](experiments/standalone.md) covers the hidden windows, CLI and MCP comparisons, and light and dark previews. A Mac preview combines Metal drawing with AppKit controls and the document editor. Check glass against a live backdrop, keyboard navigation, VoiceOver, a non-Latin input method, accessibility preferences and display changes [in person](experiments/standalone.md#what-still-needs-a-person).
+
+The Mail experiment runs inside the paused multiplexer and is separate from these five apps.
+
+## Future work
+
+The current adapter manages one window and one active document editor. The following work is planned. Each change should have a small example and a regression test before another app depends on it.
 
 | Order | Work | Completion test |
 | --- | --- | --- |
@@ -73,6 +99,7 @@ These are separate changes. Each should have a small example and a regression te
 ## Apple references
 
 - [AppKit and Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/310/) covers windows, sidebars, controls and search.
+- [NSImage symbol configuration](https://developer.apple.com/documentation/appkit/nsimage/symbolconfiguration-swift.class) describes how AppKit sizes and styles system symbols.
 - [Layer-backed and layer-hosting views](https://developer.apple.com/documentation/appkit/nsview/wantslayer) explains why the Metal surface gets a dedicated child view.
 - [NSGlassEffectView](https://developer.apple.com/documentation/appkit/nsglasseffectview), [NSColor](https://developer.apple.com/documentation/appkit/nscolor) and [NSFont](https://developer.apple.com/documentation/appkit/nsfont) cover materials and appearance.
 - [NSSwitch](https://developer.apple.com/documentation/appkit/nsswitch), [NSSegmentedControl](https://developer.apple.com/documentation/appkit/nssegmentedcontrol) and [NSToolbar](https://developer.apple.com/documentation/appkit/nstoolbar) describe the native controls.

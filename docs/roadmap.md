@@ -90,7 +90,7 @@ See [Chenguini](research/chenguini.md), [Handwired](research/handwired.md) and [
 - [x] Expose the same opt-in actions through the UI, CLI, headless tests and MCP. Verify discovery, invalid inputs and equivalent results. Keep raw drawing available to custom controls.
 - [x] Document the public APIs, examples, trade-offs, local checks and remaining platform limitations. Run the [release checks](publishing.md) before choosing a public version.
 
-To repeat the handoff, [export the source](getting-started.md#take-just-the-engine). The [platform tests](../Rust/engine/lil-ui/tests/backend.rs) drive the runtime through its public API. The [CLI and MCP tests](../Rust/tests/actions.py) exercise all 70 app actions. We packaged the eight libraries in a temporary release rehearsal. The crates are still unpublished.
+To repeat the handoff, [export the source](getting-started.md#take-just-the-engine). The [platform tests](../Rust/engine/lil-ui/tests/backend.rs) drive the runtime through its public API. The [CLI and MCP tests](../Rust/tests/actions.py) exercise all 81 app actions. We packaged the eight libraries in a temporary release rehearsal. The crates are still unpublished.
 
 ## What comes after these apps
 

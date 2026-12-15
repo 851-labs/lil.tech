@@ -10,6 +10,7 @@ Use the [pinned Rust toolchain](../Rust/rust-toolchain.toml). Opening a native w
 - [Start a separate project](#start-a-separate-project)
 - [Take just the engine](#take-just-the-engine)
 - [How the button works](#how-the-button-works)
+- [Use a Mac button](#use-a-mac-button)
 - [Draw a custom control](#draw-a-custom-control)
 - [Try the five apps](#try-the-five-apps)
 
@@ -80,9 +81,30 @@ ui.button(ADD_BUTTON, button, "Add one", Add, style);
 
 To test a click, create a `Runtime`, ask for `bounds(ADD_BUTTON)` and send a press and release inside that rectangle. To test the action without the pointer, call `runtime.command(Duration::ZERO, "add")`. The counter test compares the results from the pointer, keyboard, CLI and MCP.
 
+## Use a Mac button
+
+In the counter’s `main`, add `.system_style()` after `Window::new("Counter", 320., 272.)`. This puts the title bar above the content. In `view`, replace the `ui.button` line with the following code.
+
+```rust
+if ui.system_style().is_some() {
+    ui.system_button(
+        ADD_BUTTON,
+        button,
+        lil_ui::Control::button("Add one", Add),
+        lil_ui::ButtonFace::Prominent,
+    );
+} else {
+    ui.button(ADD_BUTTON, button, "Add one", Add, style);
+}
+```
+
+Run the counter again. AppKit draws the button on the Mac. The number and hint still use the colors you chose. In headless mode, `ui.system_style()` returns `None` and the counter uses the original button. Both versions keep the same ID and `Add` action.
+
+To draw a header behind the title bar like Settings, use `.unified_titlebar()` in place of `.system_style()`. Leave the top-left 84 × 44 points clear for the window buttons. The [Mac guide](macos.md#choose-a-window-layout) covers both layouts, system colors, switches, segmented controls and search.
+
 ## Draw a custom control
 
-[`Ui::custom`](../Rust/engine/lil-ui/src/ui.rs) lets you paint a button, switch or choice with [scene primitives](../Rust/engine/lil-scene/src/lib.rs). For example, replace the button line above with this code to draw a star that increments the count.
+[`Ui::custom`](../Rust/engine/lil-ui/src/ui.rs) lets you paint a button, switch or choice with [scene primitives](../Rust/engine/lil-scene/src/lib.rs). To draw a star that increments the count, replace the original `ui.button` line with this code. If you tried the Mac button, replace the entire `if` block.
 
 ```rust
 use lil_ui::{Control, Icon};
@@ -96,6 +118,8 @@ ui.custom(ADD_BUTTON, button, Control::button("Add one", Add), move |scene, stat
 
 The painter receives the original rectangle even when it’s partly clipped. The engine clips drawing, clicks and accessibility bounds together. It keeps the painter until the next view change, so capture any colors or labels it needs by value. Moving the pointer can update shading without rerunning `view`.
 
+For a system glyph, see [how Settings draws a chevron with a portable fallback](macos.md#draw-symbols-and-use-glass). Use `scene.symbol` inside a custom painter and `ui.symbol` in the rest of the view.
+
 ## Try the five apps
 
 Run each command from `Rust/`. The examples keep changes in memory. Closing Notes discards what you type.
@@ -103,10 +127,12 @@ Run each command from `Rust/`. The examples keep changes in memory. Closing Note
 | Command | Try this |
 | --- | --- |
 | `cargo run --offline -p lil-calculator` | Enter `12 + 3 =`. Press `=` again to repeat the addition. |
-| `cargo run --offline -p lil-settings` | Search for “compact”, turn it on and clear the search. |
+| `cargo run --offline -p lil-settings` | From **General**, choose **Layout** and turn on **Compact spacing**. Open **Changed Settings** to review it. |
 | `cargo run --offline -p lil-files` | Drag a row into Pinned here. Change the sort order and jump back to the pin. |
 | `cargo run --offline -p lil-notes` | Select some text and resize the window until the selection wraps. |
 | `cargo run --offline -p lil-playground` | Catch the moving puck, throw it back and scrub the replay. |
+
+Settings switches to a single searchable form below 620 points wide. Your preferences stay in memory until you close the window. [Try the live CLI](macos.md#try-settings) to change a switch from the terminal.
 
 Files starts with 100,000 generated entries. To browse a real folder read-only, use `cargo run --offline -p lil-files -- --directory ./engine`. Pinning only changes the current session.
 
