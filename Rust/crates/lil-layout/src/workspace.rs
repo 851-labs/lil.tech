@@ -62,7 +62,7 @@ impl Default for Config {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Tab {
     id: TabId,
     root: Node,
@@ -711,6 +711,27 @@ impl Workspace {
         result
     }
 
+    /// Moving, closing and resizing depend on which panes are siblings. When
+    /// animation delays a merge, compute the intended sizes on a settled copy.
+    /// The operation can run twice and must only edit its arguments.
+    fn reshape<R>(&mut self, operation: impl Fn(&mut Tab, &mut Ids, Rect, &Config) -> R) -> R {
+        self.edit(|tab, ids, area, config| {
+            if !tab.root.has_temporary_group(None) {
+                return operation(tab, ids, area, config);
+            }
+            let mut settled = tab.clone();
+            settled.step(Step::Finish, config);
+            operation(&mut settled, &mut ids.clone(), area, config);
+            let result = operation(tab, ids, area, config);
+            // Use fractions even when the window is minimized to zero points.
+            let tiles = settled.root.tiles(Rect::new(0., 0., 1., 1.), Mode::Settled);
+            let mut staying = tiles.into_iter().filter(|tile| !tile.exiting);
+            tab.root.retarget(&mut staying);
+            debug_assert!(staying.next().is_none());
+            result
+        })
+    }
+
     /// Divides the focused pane's place with a new pane on the `direction` side, and focuses it.
     pub fn split(&mut self, direction: Direction) -> PaneId {
         self.last_pane += 1;
@@ -726,7 +747,7 @@ impl Workspace {
 
     /// Closes the focused pane, and its tab with it if it's the last one.
     pub fn close_pane(&mut self) {
-        let last = self.edit(|tab, _, _, _| {
+        let last = self.reshape(|tab, _, _, _| {
             let id = tab.focused();
             if !tab.root.close(id) {
                 return true;
@@ -791,7 +812,7 @@ impl Workspace {
 
     /// Moves the focused pane to the `direction` edge of the tab, along its whole side.
     pub fn move_to_edge(&mut self, direction: Direction) {
-        self.edit(|tab, ids, _, _| {
+        self.reshape(|tab, ids, _, _| {
             if tab.root.move_pane(tab.focused(), direction, None, ids) {
                 tab.zoomed = None;
             }
@@ -800,7 +821,7 @@ impl Workspace {
 
     /// Moves a pane of the active tab to the `direction` side of another.
     pub fn move_pane(&mut self, id: PaneId, direction: Direction, anchor: PaneId) {
-        self.edit(|tab, ids, area, _| {
+        self.reshape(|tab, ids, area, _| {
             let staying = tab.staying(area);
             if staying.contains(&id)
                 && staying.contains(&anchor)
@@ -813,7 +834,7 @@ impl Workspace {
 
     /// Moves the divider nearest the focused pane by `amount` points in `direction`.
     pub fn resize(&mut self, direction: Direction, amount: f32) {
-        self.edit(|tab, _, area, config| {
+        self.reshape(|tab, _, area, config| {
             if tab.zoomed.is_none() {
                 tab.root
                     .resize(tab.focused(), direction, amount, area, config.min_pane);
@@ -1639,6 +1660,53 @@ mod tests {
                 for delay in [0., 0.035, 0.15, 0.35] {
                     assert_within(&expected, &run(Some(delay)), 0.01, "settled panes");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn editing_a_temporary_group_has_the_same_result_at_any_speed() {
+        use Direction::{Down, Left, Right};
+        let split: fn(&mut Workspace) = |w| {
+            w.split(Right);
+        };
+        let edge: fn(&mut Workspace) = |w| w.move_to_edge(Right);
+        let down: fn(&mut Workspace) = |w| {
+            w.split(Down);
+        };
+        let left: fn(&mut Workspace) = |w| {
+            w.split(Left);
+        };
+        let previous: fn(&mut Workspace) = |w| w.focus_next(false);
+        let close = Workspace::close_pane;
+        let resize: fn(&mut Workspace) = |w| w.resize(Right, 48.);
+        let beside: fn(&mut Workspace) = |w| w.move_pane(w.focused_pane(), Left, PaneId(1));
+        for commands in [
+            &[split, split, edge, edge][..],
+            &[split, split, edge, resize],
+            &[split, down, left, previous, close, close],
+            &[split, down, left, previous, close, beside],
+            &[split, down, left, previous, edge, resize],
+        ] {
+            let run = |delay: Option<f32>| {
+                let mut w = workspace();
+                for command in commands {
+                    let before = drawn(&w);
+                    command(&mut w);
+                    assert_continuous(&before, &drawn(&w), "edit during a merge");
+                    if let Some(dt) = delay {
+                        w.tick(dt);
+                    } else {
+                        w.finish_animations();
+                    }
+                }
+                settle(&mut w);
+                assert_at_rest(&w);
+                drawn(&w)
+            };
+            let expected = run(None);
+            for delay in [0., 0.035, 0.15, 0.35] {
+                assert_within(&expected, &run(Some(delay)), 0.01, "settled groups");
             }
         }
     }

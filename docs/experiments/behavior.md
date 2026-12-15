@@ -13,6 +13,7 @@ The [window](../../Rust/crates/lil-app/src/view.rs) and the [tests](../../Rust/c
 - [Press the key several times](#press-the-key-several-times)
 - [Close a pane while it opens](#close-a-pane-while-it-opens)
 - [Two splits and a close](#two-splits-and-a-close)
+- [Move a pane twice](#move-a-pane-twice)
 - [Reduce Motion](#reduce-motion)
 - [Move focus as soon as a pane closes](#move-focus-as-soon-as-a-pane-closes)
 - [Read the same frame twice](#read-the-same-frame-twice)
@@ -65,6 +66,14 @@ Repeat the test with the close at 32, 49.99, 50, 50.01, 65, 70 and 85 ms. Compar
 Split right twice. The three panes get one half, one quarter and one quarter of the available width. Close the last pane. The remaining panes should divide the space in a 2 to 1 ratio, whether you waited for either split to finish or ran all three commands at once.
 
 The first version temporarily nested the second split. Closing the last pane before the animation ended gave its space to its immediate sibling, leaving two equal halves. We now put both panes directly in the parent split and transfer weight as the new pane opens. The [live test](../../Rust/crates/lil-app/tests/live.py) checks that the window agrees with a headless session that settles after each command.
+
+## Move a pane twice
+
+Split right twice, then move the last pane to the right edge twice. It should get a third of the available space both times. This used to depend on how quickly you pressed the keys. While the other two panes were still moving, the second command counted them as a single column and gave the last pane half the window.
+
+The [layout code](../../Rust/crates/lil-layout/src/workspace.rs) now checks whether a group is waiting to merge. If so, it tries the edit on a settled copy to find the final sizes. It then changes the targets on the live panes. Setting a new target preserves the spring’s current position and velocity.
+
+Run `cargo test -p lil-layout editing_a_temporary_group` from `Rust/`. The test issues commands at 0, 35, 150 and 350 ms intervals and compares the result with waiting for each animation to finish.
 
 ## Reduce Motion
 

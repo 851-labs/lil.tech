@@ -98,19 +98,19 @@ impl Pane {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum Node {
     Leaf(Pane),
     Split(Split),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Split {
     pub axis: Axis,
     pub children: Vec<Child>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Child {
     /// Stable while the child lives, so a divider drag can find it again after the tree changes.
     pub id: u64,
@@ -148,7 +148,7 @@ pub(crate) struct Divider {
 }
 
 /// Hands out the ids of a workspace.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Ids {
     last: u64,
 }
@@ -372,6 +372,52 @@ impl Node {
     }
 
     // Changing the layout
+
+    /// A closing row can hide a column group which will merge into its parent.
+    /// Until it does, the live tree and the settled tree can disagree on neighbors.
+    pub fn has_temporary_group(&self, parent: Option<Axis>) -> bool {
+        let Node::Split(split) = self else {
+            return false;
+        };
+        let staying = || split.children.iter().filter(|child| !child.exiting);
+        Some(split.axis) == parent
+            || staying().count() == 1
+            || staying().any(|child| child.node.has_temporary_group(Some(split.axis)))
+    }
+
+    /// Fit the live groups to the destination sizes without disturbing their
+    /// current positions or velocities. Normalization preserves leaf order.
+    pub fn retarget(&mut self, tiles: &mut impl Iterator<Item = Tile>) -> Rect {
+        let split = match self {
+            Self::Leaf(pane) => {
+                let tile = tiles.next().expect("one destination per staying pane");
+                debug_assert_eq!(tile.pane.id, pane.id);
+                return tile.rect;
+            }
+            Self::Split(split) => split,
+        };
+        // Columns add their widths and share a height. Rows do the reverse.
+        let mut rect = Rect::default();
+        let mut total = 0.0;
+        let mut length = 0.0;
+        let mut sizes = Vec::new();
+        for child in split.children.iter_mut().filter(|child| !child.exiting) {
+            rect = child.node.retarget(tiles);
+            let size = rect.span(split.axis).1;
+            total += child.weight.target();
+            length += size;
+            sizes.push((child, size));
+        }
+        if length > 0.0 {
+            for (child, size) in sizes {
+                let target = total * size / length;
+                if (child.weight.target() - target).abs() > 1e-6 * total {
+                    child.weight.set_target(target);
+                }
+            }
+        }
+        rect.with_span(split.axis, 0.0, length)
+    }
 
     /// Divides `anchor`'s place between it and `new`, which enters on the `direction` side.
     pub fn split(
