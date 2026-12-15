@@ -99,7 +99,7 @@ Start with private helpers. Use [`pub(super)` or `pub(crate)`](https://doc.rust-
 
 Hold the shortcut for Next Tab. The [window](../Rust/multiplexer/lil-app/src/view.rs) knows which key is down. The [session](../Rust/multiplexer/lil-session/src/lib.rs) decides whether a repeat counts. The [headless test](experiments/behavior.md#hold-next-tab) can send the same repeats without opening a window or copying that rule.
 
-In the [original experiment](engine-plan.md#testing-the-timing) we selected tab 4 at 60 Hz and tab 3 at 120 Hz. The session now advances the animation to the time of the key before it checks how much of the active tab is visible. Both runs select tab 3.
+In the [original experiment](experiments/behavior.md#replay-helper), the same held shortcut selected tab 4 at 60 Hz and tab 3 at 120 Hz. The session now advances the animation to the time of the key before it checks how much of the active tab is visible. Both runs select tab 3.
 
 The desktop has **one executable**. Here’s what each crate does when you press ⌘D.
 

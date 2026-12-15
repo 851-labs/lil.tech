@@ -53,7 +53,7 @@ Suppose a pane starts opening at 0 ms. You close it at 65 ms. On a 60 Hz display
 | 65 ms | Change the target. Keep the current position and speed. |
 | 65 to 66.67 ms | Move toward the new target for the remaining 1.67 ms. The pane can still be getting wider as it slows down. |
 
-The prototype currently applies the close and then advances the entire interval toward the new target. That gives a click at 65 ms an effect as early as 50 ms. The earlier the previous frame was, the larger the error. [[8]](#ref-8)
+The original prototype applied the close and then advanced the entire interval toward the new target. That made a click at 65 ms take effect at 50 ms. The earlier the previous frame was, the larger the error. [[8]](#ref-8)
 
 Mini OS processes input at its recorded time. Its simulation advances in 4 ms steps, so the change takes effect within one step. It checks every 64 ms of simulated time whether the springs can stop. The screen can still refresh at 120 Hz. [[3]](#ref-3)
 
@@ -63,14 +63,14 @@ When it only needs a picture, Mini OS works on a temporary copy. It keeps change
 
 **Our pane test.** We split a 992 × 656 pt workspace to the right, closed the new pane at 65 ms and measured its width at 100 ms. We used our Rust layout code with simulated frame times. Both columns use the same spring. [[8]](#ref-8)
 
-| Display | Current order | Close at 65 ms |
+| Display | Original prototype | Close at 65 ms |
 | --- | --- | --- |
 | 30 Hz | 153.32 pt | 260.91 pt |
 | 60 Hz | 216.17 pt | 260.91 pt |
 | 120 Hz | 242.50 pt | 260.91 pt |
 | 240 Hz | 254.29 pt | 260.91 pt |
 
-With the second order the largest difference was under 0.0001 pt. If we change the spring later, the width will change. The test in the [engine plan](../engine-plan.md) checks that the four runs still agree.
+When we applied the close at 65 ms, the widths differed by less than 0.0001 pt. The [regression test](../experiments/behavior.md#close-a-pane-while-it-opens) now checks that the widths at six refresh rates differ by less than 0.01 pt. That leaves us free to tune the spring.
 
 <details>
 <summary>Repeat the pane test in Rust</summary>

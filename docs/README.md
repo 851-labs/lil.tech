@@ -41,7 +41,7 @@ The last reply should show `15`. The keypad, keyboard shortcuts, CLI and MCP all
 
 ### lil desktop
 
-[`Rust/multiplexer/`](../Rust/multiplexer/) holds the pane and tab manager. **Development is paused** while we work on the engine. The [prototype](engine-plan.md) still runs and has its own [commands](commands.md), [behavior tests](experiments/behavior.md), [rendering comparisons](experiments/native-rendering.md) and [spring experiments](experiments/spring-solvers.md).
+[`Rust/multiplexer/`](../Rust/multiplexer/) holds the pane and tab manager. **Development is paused** while we work on the engine. You can still [run the prototype](#try-the-prototype) and try its [commands](commands.md). The experiments cover [pane and tab behavior](experiments/behavior.md), [native rendering](experiments/native-rendering.md) and [spring solvers](experiments/spring-solvers.md).
 
 ### lilOS
 

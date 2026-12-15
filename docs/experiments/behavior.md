@@ -1,4 +1,4 @@
-[Engine notes](../README.md) / [Desktop prototype](../engine-plan.md)
+[Engine notes](../README.md) / [Desktop prototype](../README.md#try-the-prototype)
 
 # Pane and tab behavior
 
