@@ -382,7 +382,7 @@ pub fn render(scene: Scene, window: WindowHandle<WorkspaceView>, cx: &mut App) {
             .timer(Duration::from_millis(200))
             .await;
         let Ok(view) = window.entity(cx) else { return };
-        view.update(cx, |view, _| view.set_fixed_step(STEP));
+        view.update(cx, |view, _| view.start_replay(STEP, scene == Scene::Demo));
 
         let mut play = Play {
             steps: scene.steps(),

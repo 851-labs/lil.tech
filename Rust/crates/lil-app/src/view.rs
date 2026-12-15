@@ -369,9 +369,13 @@ impl WorkspaceView {
 
 #[cfg(feature = "offscreen")]
 impl WorkspaceView {
-    /// Makes every frame advance time by `step` seconds, whatever the clock says.
-    pub fn set_fixed_step(&mut self, step: f32) {
+    /// Startup draws can arrive at any time. Only the captured frames should
+    /// count toward the demo's lead-in.
+    pub fn start_replay(&mut self, step: f32, demo: bool) {
         self.fixed_step = Some(step);
+        if demo {
+            self.play_demo(0.5);
+        }
     }
 
     /// Nothing is moving, and no demo is playing.
