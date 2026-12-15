@@ -189,3 +189,41 @@ fn repeats_follow_the_binding_even_when_motion_is_in_progress() {
     assert!(!session.repeat(now, Action::ToggleZoom));
     assert!(session.workspace().is_zoomed());
 }
+
+#[test]
+fn a_tab_press_selects_immediately_and_a_drag_only_starts_past_four_points() {
+    let mut session = five_tabs();
+    let tab = &session.workspace().frame().tabs[1];
+    let x = tab.pill.x + 20.;
+    session.press_tab(tab.id, x);
+    assert_eq!(session.workspace().active_tab(), tab.id);
+    assert!(!session.move_pointer(x + 4., 0.));
+    assert_eq!(session.workspace().held_tab(), None);
+    assert!(session.move_pointer(x + 5., 0.));
+    assert_eq!(session.workspace().held_tab(), Some(tab.id));
+    assert_eq!(session.workspace().frame().tabs[1].pill, tab.pill);
+    assert!(session.release_pointer());
+    assert_eq!(session.workspace().held_tab(), None);
+    assert!(!session.move_pointer(x + 10., 0.));
+}
+
+#[test]
+fn a_divider_keeps_its_grab_offset_until_release() {
+    let mut session = split();
+    session.advance_to(Duration::from_secs(1));
+    let divider = |s: &Session| {
+        s.workspace().frame().tabs[0]
+            .content
+            .as_ref()
+            .unwrap()
+            .dividers[0]
+    };
+    let before = divider(&session);
+    let x = before.rect.x + 1.;
+    session.press_divider(before, x, 90.);
+    assert_eq!(session.dragged_divider(), Some(before.id));
+    assert!(session.move_pointer(x + 30., 140.));
+    assert!((divider(&session).rect.x - before.rect.x - 30.).abs() < 0.01);
+    assert!(session.release_pointer());
+    assert_eq!(session.dragged_divider(), None);
+}

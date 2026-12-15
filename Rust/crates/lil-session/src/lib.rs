@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod action;
+mod pointer;
 
 use std::time::Duration;
 
@@ -15,6 +16,7 @@ pub use action::Action;
 pub struct Session {
     workspace: Workspace,
     time: Duration,
+    capture: Option<pointer::Capture>,
 }
 
 impl Session {
