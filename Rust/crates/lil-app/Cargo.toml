@@ -22,3 +22,4 @@ gpui.workspace = true
 gpui_platform.workspace = true
 lil-layout.workspace = true
 lil-motion.workspace = true
+lil-session.workspace = true

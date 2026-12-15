@@ -2657,6 +2657,7 @@ dependencies = [
  "gpui_platform",
  "lil-layout",
  "lil-motion",
+ "lil-session",
 ]
 
 [[package]]
@@ -2669,6 +2670,13 @@ dependencies = [
 [[package]]
 name = "lil-motion"
 version = "0.0.0"
+
+[[package]]
+name = "lil-session"
+version = "0.0.0"
+dependencies = [
+ "lil-layout",
+]
 
 [[package]]
 name = "linebender_resource_handle"

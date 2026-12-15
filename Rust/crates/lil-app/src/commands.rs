@@ -1,85 +1,20 @@
-//! Everything the workspace can be told to do, and the keys that say it.
-//!
-//! A [`Command`] is plain data, so a key press, a click and the demo's script all go through the
-//! same door: [`WorkspaceView::run`].
+//! GPUI bindings for workspace actions and the two commands local to the window.
 
 use gpui::{Context, InteractiveElement, KeyBinding, actions};
-use lil_layout::Direction::{self, Down, Left, Right, Up};
+use lil_layout::Direction::{Down, Left, Right, Up};
+use lil_session::Action;
 
 use crate::view::WorkspaceView;
+use Command::Workspace;
 
 /// The key context the bindings apply in: the workspace view sets it on its root.
 pub const KEY_CONTEXT: &str = "Workspace";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Command {
-    Split(Direction),
-    ClosePane,
-    Focus(Direction),
-    FocusNext {
-        forward: bool,
-    },
-    Resize(Direction),
-    Swap(Direction),
-    MoveToEdge(Direction),
-    ToggleZoom,
-    NewTab,
-    CloseTab,
-    NextTab {
-        forward: bool,
-    },
-    /// The tab at this place in the tab bar, counting from 0.
-    GoToTab(usize),
-    MoveTab {
-        forward: bool,
-    },
+    Workspace(Action),
     ToggleSlowMotion,
     PlayDemo,
-}
-
-/// What a command does when its key is held down and repeats.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Held {
-    /// Nothing more: it ran when the key went down.
-    Once,
-    /// It runs again on every repeat.
-    Again,
-    /// It runs again once the active tab's panes are mostly in view.
-    WhenTabsCatchUp,
-    /// It runs again once the focus ring is mostly on its pane.
-    WhenRingCatchesUp,
-}
-
-impl Command {
-    /// A key repeats about 30 times a second, and a spring takes half a second to show one
-    /// step. So what repeats does depends on where the steps lead.
-    pub fn held(self) -> Held {
-        match self {
-            // On and off 30 times a second is half on, for as long as the key is down. And
-            // going to the tab that's already active is nothing to do again.
-            Command::ToggleZoom
-            | Command::ToggleSlowMotion
-            | Command::PlayDemo
-            | Command::GoToTab(_) => Held::Once,
-            // Each of these slides the row of tabs by one, and stepping through the tabs
-            // wraps round. Taken faster than the row slides, the view stops following: it
-            // shows the average of where it's been sent, which is the middle of the tab bar.
-            // So these wait for the view, and it passes every tab in turn.
-            Command::NextTab { .. } | Command::NewTab | Command::CloseTab | Command::ClosePane => {
-                Held::WhenTabsCatchUp
-            }
-            // The same, for the focus ring going round the panes.
-            Command::FocusNext { .. } => Held::WhenRingCatchesUp,
-            // These run into an end (the edge of the tab, the smallest a pane gets, the end of
-            // the tab bar) or add up (splits), and the springs follow at their own pace.
-            Command::Split(_)
-            | Command::Focus(_)
-            | Command::Resize(_)
-            | Command::Swap(_)
-            | Command::MoveToEdge(_)
-            | Command::MoveTab { .. } => Held::Again,
-        }
-    }
 }
 
 /// Declares a GPUI action per command, with its keys. From one table come the actions, the key
@@ -101,51 +36,51 @@ macro_rules! commands {
 }
 
 commands! {
-    SplitRight ["cmd-d"] => Command::Split(Right),
-    SplitDown ["cmd-shift-d"] => Command::Split(Down),
-    SplitLeft ["cmd-alt-d"] => Command::Split(Left),
-    SplitUp ["cmd-alt-shift-d"] => Command::Split(Up),
-    ClosePane ["cmd-w"] => Command::ClosePane,
+    SplitRight ["cmd-d"] => Workspace(Action::Split(Right)),
+    SplitDown ["cmd-shift-d"] => Workspace(Action::Split(Down)),
+    SplitLeft ["cmd-alt-d"] => Workspace(Action::Split(Left)),
+    SplitUp ["cmd-alt-shift-d"] => Workspace(Action::Split(Up)),
+    ClosePane ["cmd-w"] => Workspace(Action::ClosePane),
 
-    FocusLeft ["cmd-alt-left"] => Command::Focus(Left),
-    FocusRight ["cmd-alt-right"] => Command::Focus(Right),
-    FocusUp ["cmd-alt-up"] => Command::Focus(Up),
-    FocusDown ["cmd-alt-down"] => Command::Focus(Down),
-    FocusNext ["cmd-]"] => Command::FocusNext { forward: true },
-    FocusPrevious ["cmd-["] => Command::FocusNext { forward: false },
+    FocusLeft ["cmd-alt-left"] => Workspace(Action::Focus(Left)),
+    FocusRight ["cmd-alt-right"] => Workspace(Action::Focus(Right)),
+    FocusUp ["cmd-alt-up"] => Workspace(Action::Focus(Up)),
+    FocusDown ["cmd-alt-down"] => Workspace(Action::Focus(Down)),
+    FocusNext ["cmd-]"] => Workspace(Action::FocusNext { forward: true }),
+    FocusPrevious ["cmd-["] => Workspace(Action::FocusNext { forward: false }),
 
-    ResizeLeft ["cmd-ctrl-left"] => Command::Resize(Left),
-    ResizeRight ["cmd-ctrl-right"] => Command::Resize(Right),
-    ResizeUp ["cmd-ctrl-up"] => Command::Resize(Up),
-    ResizeDown ["cmd-ctrl-down"] => Command::Resize(Down),
+    ResizeLeft ["cmd-ctrl-left"] => Workspace(Action::Resize(Left)),
+    ResizeRight ["cmd-ctrl-right"] => Workspace(Action::Resize(Right)),
+    ResizeUp ["cmd-ctrl-up"] => Workspace(Action::Resize(Up)),
+    ResizeDown ["cmd-ctrl-down"] => Workspace(Action::Resize(Down)),
 
-    SwapLeft ["cmd-shift-left"] => Command::Swap(Left),
-    SwapRight ["cmd-shift-right"] => Command::Swap(Right),
-    SwapUp ["cmd-shift-up"] => Command::Swap(Up),
-    SwapDown ["cmd-shift-down"] => Command::Swap(Down),
+    SwapLeft ["cmd-shift-left"] => Workspace(Action::Swap(Left)),
+    SwapRight ["cmd-shift-right"] => Workspace(Action::Swap(Right)),
+    SwapUp ["cmd-shift-up"] => Workspace(Action::Swap(Up)),
+    SwapDown ["cmd-shift-down"] => Workspace(Action::Swap(Down)),
 
-    MoveToLeftEdge ["cmd-ctrl-shift-left"] => Command::MoveToEdge(Left),
-    MoveToRightEdge ["cmd-ctrl-shift-right"] => Command::MoveToEdge(Right),
-    MoveToTopEdge ["cmd-ctrl-shift-up"] => Command::MoveToEdge(Up),
-    MoveToBottomEdge ["cmd-ctrl-shift-down"] => Command::MoveToEdge(Down),
+    MoveToLeftEdge ["cmd-ctrl-shift-left"] => Workspace(Action::MoveToEdge(Left)),
+    MoveToRightEdge ["cmd-ctrl-shift-right"] => Workspace(Action::MoveToEdge(Right)),
+    MoveToTopEdge ["cmd-ctrl-shift-up"] => Workspace(Action::MoveToEdge(Up)),
+    MoveToBottomEdge ["cmd-ctrl-shift-down"] => Workspace(Action::MoveToEdge(Down)),
 
-    ToggleZoom ["cmd-shift-enter"] => Command::ToggleZoom,
+    ToggleZoom ["cmd-shift-enter"] => Workspace(Action::ToggleZoom),
 
-    NewTab ["cmd-t"] => Command::NewTab,
-    CloseTab ["cmd-shift-w"] => Command::CloseTab,
-    NextTab ["cmd-}", "cmd-shift-]", "ctrl-tab"] => Command::NextTab { forward: true },
-    PreviousTab ["cmd-{", "cmd-shift-[", "ctrl-shift-tab"] => Command::NextTab { forward: false },
-    MoveTabLeft ["cmd-alt-shift-left"] => Command::MoveTab { forward: false },
-    MoveTabRight ["cmd-alt-shift-right"] => Command::MoveTab { forward: true },
-    GoToTab1 ["cmd-1"] => Command::GoToTab(0),
-    GoToTab2 ["cmd-2"] => Command::GoToTab(1),
-    GoToTab3 ["cmd-3"] => Command::GoToTab(2),
-    GoToTab4 ["cmd-4"] => Command::GoToTab(3),
-    GoToTab5 ["cmd-5"] => Command::GoToTab(4),
-    GoToTab6 ["cmd-6"] => Command::GoToTab(5),
-    GoToTab7 ["cmd-7"] => Command::GoToTab(6),
-    GoToTab8 ["cmd-8"] => Command::GoToTab(7),
-    GoToTab9 ["cmd-9"] => Command::GoToTab(8),
+    NewTab ["cmd-t"] => Workspace(Action::NewTab),
+    CloseTab ["cmd-shift-w"] => Workspace(Action::CloseTab),
+    NextTab ["cmd-}", "cmd-shift-]", "ctrl-tab"] => Workspace(Action::NextTab { forward: true }),
+    PreviousTab ["cmd-{", "cmd-shift-[", "ctrl-shift-tab"] => Workspace(Action::NextTab { forward: false }),
+    MoveTabLeft ["cmd-alt-shift-left"] => Workspace(Action::MoveTab { forward: false }),
+    MoveTabRight ["cmd-alt-shift-right"] => Workspace(Action::MoveTab { forward: true }),
+    GoToTab1 ["cmd-1"] => Workspace(Action::GoToTab(0)),
+    GoToTab2 ["cmd-2"] => Workspace(Action::GoToTab(1)),
+    GoToTab3 ["cmd-3"] => Workspace(Action::GoToTab(2)),
+    GoToTab4 ["cmd-4"] => Workspace(Action::GoToTab(3)),
+    GoToTab5 ["cmd-5"] => Workspace(Action::GoToTab(4)),
+    GoToTab6 ["cmd-6"] => Workspace(Action::GoToTab(5)),
+    GoToTab7 ["cmd-7"] => Workspace(Action::GoToTab(6)),
+    GoToTab8 ["cmd-8"] => Workspace(Action::GoToTab(7)),
+    GoToTab9 ["cmd-9"] => Workspace(Action::GoToTab(8)),
 
     ToggleSlowMotion ["cmd-shift-m"] => Command::ToggleSlowMotion,
     PlayDemo ["cmd-shift-p"] => Command::PlayDemo,

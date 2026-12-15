@@ -2,6 +2,7 @@
 //! divided into panes by splits, where everything that changes is animated and every animation
 //! can be interrupted.
 
+mod clock;
 mod commands;
 mod demo;
 #[cfg(feature = "offscreen")]
@@ -43,14 +44,8 @@ fn main() {
     } else {
         size(px(1040.), px(680.))
     };
-    #[cfg(feature = "offscreen")]
-    let demo_after = match scene {
-        Some(offscreen::Scene::Demo) => Some(0.5),
-        Some(_) => None,
-        None => demo.then_some(4.0),
-    };
-    #[cfg(not(feature = "offscreen"))]
-    let demo_after = demo.then_some(4.0);
+    // Offscreen playback starts once its fixed clock is ready.
+    let demo_after = (demo && !render).then_some(4.0);
 
     gpui_platform::application().run(move |cx: &mut App| {
         cx.bind_keys(commands::key_bindings());

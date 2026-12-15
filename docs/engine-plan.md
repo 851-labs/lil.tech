@@ -4,7 +4,7 @@
 
 Start with one interaction. If you close a pane while it’s opening, which pane gets the next keystroke? How much of the closing pane can you still see?
 
-Write down what you expect, then make that example run as a test. When a rule changes, review the example and its implementation together.
+Write down what you expect, then make that example run as a test. When a rule changes, review the example and its implementation together. Commit each working change separately and push it to GitHub right away. Merge related checkpoints into `main` through a pull request once `pr-ok` passes.
 
 **On this page**
 
@@ -18,14 +18,14 @@ Write down what you expect, then make that example run as a test. When a rule ch
 
 ## First change
 
-Start with **Next Tab**. A held key should land on the same tab whether the display refreshes at 60 or 120 Hz. Two quick presses should still count as two presses.
+We started with **Next Tab**. A held key should land on the same tab whether the display refreshes at 60 or 120 Hz. Two quick presses should still count as two presses.
 
-- [ ] Run the [held key and separate press examples](experiments/behavior.md#hold-next-tab) against a Rust session that works without a window.
-- [ ] Use that session in the window. Advance to the time of each key event before deciding whether to accept a repeat.
-- [ ] Run the offscreen keyboard, tab drag and demo scenes. Check that each comes to rest and that the keyboard visits tabs in order.
-- [ ] Remove the second copy of the repeat rule from the [replay helper](experiments/behavior.md#replay-helper).
+- [x] Run the [held key and separate press examples](experiments/behavior.md#hold-next-tab) against a Rust session that works without a window.
+- [x] Use that session in the window. Advance to the time of each key callback before deciding whether to accept a repeat.
+- [x] Run the offscreen keyboard, tab drag and demo scenes. Check that each comes to rest and that the keyboard visits tabs in order.
+- [x] Remove the second copy of the repeat rule from the [replay helper](experiments/behavior.md#replay-helper).
 
-After that, try closing a pane during a split, then dragging a tab across two others. For each interaction, write down what should happen, make it repeatable without a window, then check it in the app. Commit each working change separately.
+**Next up** is the [tab drag that changed direction](research/gpui.md#estimating-the-speed-of-a-tab-when-you-let-go). Replay the same pointer positions and timestamps at 60 and 120 Hz. Check the tab’s first movement after release, then check where it settles.
 
 ## Close a pane while it opens
 
@@ -40,15 +40,15 @@ Start with one pane in a workspace 992 points wide. Split it to the right, then 
 
 The prototype already [moves focus on close](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-layout/src/workspace.rs#L674-L701). The [spring keeps its position and velocity](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-motion/src/lib.rs#L77-L80) when we change its target. The layout [removes the pane](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-layout/src/tree.rs#L652-L661) once it finishes shrinking.
 
-At 60 Hz the last frame before the close was at 50 ms. The pane spent another 15 ms opening. If we [apply the close](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-app/src/view.rs#L126-L158) before [advancing the whole frame](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-app/src/view.rs#L318-L337), we lose those 15 ms.
+At 60 Hz the last frame before the close was at 50 ms. The pane spent another 15 ms opening. The original window [applied the close](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-app/src/view.rs#L126-L158) before [advancing the whole frame](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-app/src/view.rs#L318-L337), so we lost those 15 ms.
 
-**Proposed rule.** Advance motion to the timestamp of each input, then apply it. If two inputs arrive at the same time, process them in arrival order before drawing.
+The [session](../Rust/crates/lil-session/src/lib.rs) now advances motion to the timestamp of each keyboard action, then applies it. Actions with the same timestamp run in arrival order. The [window](../Rust/crates/lil-app/src/view.rs) uses the time it receives the key because GPUI’s key event doesn’t include a hardware timestamp.
 
 ## Testing the timing
 
-The six examples in [Pane and tab behavior](experiments/behavior.md) use the prototype’s actual layout and spring code. [Rustdoc](https://doc.rust-lang.org/rustdoc/write-documentation/documentation-tests.html) runs each code block as a test. A small helper supplies the clock and checks when a [held key](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-layout/src/workspace.rs#L444-L455) can repeat.
+Run [Pane and tab behavior](experiments/behavior.md#run-the-examples) to check the same code the app uses. The [tests](../Rust/crates/lil-session/tests/behavior.rs) supply key events and redraws. The session checks when a [held key](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-layout/src/workspace.rs#L444-L455) can repeat.
 
-**All six passed** when we advanced to each input first. Three failed when we simulated the prototype’s order. Two caught differences in pane width. With the same held key, we also ended up on tab 4 at 60 Hz and tab 3 at 120 Hz.
+We first compared the two approaches in [six examples](https://github.com/851-labs/lil.tech/blob/1f33d1f38997fedca93b7e9b930d9e3f77df3808/docs/experiments/behavior.md#run-the-examples) run by [Rustdoc](https://doc.rust-lang.org/rustdoc/write-documentation/documentation-tests.html). With the old timing, one held shortcut selected tab 4 at 60 Hz and tab 3 at 120 Hz. With the new timing, the same sequence selects **tab 3 at all six rates** from 30 to 240 Hz.
 
 In the [Handwired comparison](research/handwired.md), we tried the new order at 30, 60, 120 and 240 Hz. At 100 ms the closing pane was 260.91 points wide in every run. The test checks that the widths agree within 0.01 point. That leaves us free to tune the spring.
 
@@ -62,9 +62,9 @@ Cheng Lou’s [animation guide](https://github.com/chenglou/chenguini/blob/b4518
 
 ## Build order
 
-The [crate map](architecture.md) shows where each step fits. The first change would let the window and the headless tests use the same code for input and timing.
+The [crate map](architecture.md) shows where each step fits.
 
-1. **Run without a window.** Give the Rust engine a clock, input events and a way to read [the current frame](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-layout/src/workspace.rs#L574-L627). Point the tests at that code. Skip a redraw or add one. The same pane should still get the next key, and the closing pane should disappear at the same time.
+1. **Run without a window.** We can now supply input and time, then read [the current frame](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-layout/src/workspace.rs#L574-L627). The tests vary the redraw schedule and check which tab gets selected and how wide a closing pane is.
 2. **Draw the split offscreen.** The [existing GPUI demo](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-app/src/offscreen.rs#L1-L19) uses an invisible window. We can compare its output with our renderer at 1× and 2×. Look for a gap at the divider, text outside a pane or a focus ring behind the wrong tab.
 3. **Try it in a real window.** Keep window creation, input, text and GPU calls in a small macOS layer. Call the OS directly from Rust to avoid third-party dependencies. Linux and Windows can supply their own implementations later. Measure input to display, idle wakeups and the first key after rest.
 4. **Select a tab from outside the window.** A [click](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-app/src/view.rs#L237-L246) and a [shortcut](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-layout/src/workspace.rs#L909-L934) already end up in the same Rust function. Let a command select a tab by workspace and tab ID. Return the active tab and focused pane. Test it after reordering tabs, then after closing the target. A closed tab should return an error even if you can still see it shrinking.

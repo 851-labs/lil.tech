@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 lil-layout = { path = "crates/lil-layout" }
 lil-motion = { path = "crates/lil-motion" }
+lil-session = { path = "crates/lil-session" }
 
 # GPUI isn't released to crates.io any more (0.2.2 there is from October 2025), so it comes from
 # Zed's repository, pinned to the commit of a stable Zed release: v1.30.2. `gpui` is the framework
