@@ -72,9 +72,19 @@
     NSString *prior = _reported;
     _reported = [text copy];
     [_textView breakUndoCoalescing];
+    // A worker may deliver several commands during one AppKit event.
+    BOOL separate = _history.groupsByEvent && !_history.groupingLevel;
+    if (separate) {
+        _history.groupsByEvent = NO;
+        [_history beginUndoGrouping];
+    }
     BOOL changed = [_textView performValidatedReplacementInRange:NSMakeRange(0, _textView.string.length)
         withAttributedString:[[NSAttributedString alloc] initWithString:text]];
     [_textView breakUndoCoalescing];
+    if (separate) {
+        [_history endUndoGrouping];
+        _history.groupsByEvent = YES;
+    }
     if (!changed) {
         _reported = prior;
         return NO;

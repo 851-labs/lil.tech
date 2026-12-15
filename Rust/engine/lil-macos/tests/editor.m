@@ -126,9 +126,19 @@ int main(void) {
         shortcut(window, @"Z", YES);
         assert(changes == 6 && [last isEqual:body] && [view.string isEqual:body]);
 
+        // Several agent requests may arrive before the run loop returns.
+        // Each successful edit should be individually reversible.
+        assert([editor replaceText:@"First draft"]);
+        assert([editor replaceText:@"Second draft"]);
+        assert(changes == 6 && [view.string isEqual:@"Second draft"]);
+        shortcut(window, @"z", NO);
+        assert(changes == 7 && [last isEqual:@"First draft"]);
+        shortcut(window, @"z", NO);
+        assert(changes == 8 && [last isEqual:body]);
+
         [view setMarkedText:@"に" selectedRange:NSMakeRange(1, 0) replacementRange:NSMakeRange(0, 1)];
         [editor close];
-        assert(changes == 6 && window.firstResponder == host && !editor.superview);
+        assert(changes == 8 && window.firstResponder == host && !editor.superview);
         clipboardShortcuts(host);
         assert(!window.visible && !NSApp.active && !NSApp.keyWindow);
         [window close];
