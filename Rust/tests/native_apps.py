@@ -2,6 +2,7 @@
 """Opt-in macOS checks. Render offscreen and run only invisible timed windows."""
 
 import json
+from struct import iter_unpack
 import subprocess
 import sys
 
@@ -15,19 +16,54 @@ def run(app, *args, data=b""):
     ).stdout
 
 
-def renders(app):
-    # Use the app's own default size in points, independent of the screen scale.
+def render(app, size, scale, *appearance, options=()):
+    w, h = (n * scale for n in size)
+    frame = run(app, *options, "--render", str(scale), *appearance)
+    header = (f"P7\nWIDTH {w}\nHEIGHT {h}\nDEPTH 4\nMAXVAL 255\n"
+              "TUPLTYPE RGB_ALPHA\nENDHDR\n").encode()
+    case = (app, size, scale, *appearance)
+    assert frame.startswith(header), (*case, "PAM dimensions")
+    pixels = frame[len(header):]
+    assert len(pixels) == w * h * 4, (*case, "PAM payload")
+    colors = {pixels[i:i+3] for i in range(0, len(pixels), 4 * 97) if pixels[i+3]}
+    assert len(colors) >= 3, (*case, "empty or flat render")
+    return pixels
+
+
+def check_control(pixels, width, scale, appearance, bounds, case):
+    # These regions are blank in the Metal scene. Look for contrasting marks
+    # over a light or dark background, allowing for different fonts and bezels.
+    left, top, right, bottom = (n * scale for n in bounds)
+    stride = width * scale * 4
+    levels = []
+    for y in range(top, bottom):
+        row = pixels[y * stride + left * 4:y * stride + right * 4]
+        levels.extend((r + g + b) // 3 for r, g, b, a in iter_unpack("4B", row) if a)
+    assert levels, (*case, "transparent native control")
+    mean = sum(levels) / len(levels)
+    assert (mean > 128) == (appearance == "light"), (*case, "wrong control appearance", mean)
+    assert sum(abs(v - mean) > 60 for v in levels) >= 10, (*case, "missing native control")
+
+
+def renders(app, window, minimum, controls):
     width, _, height = run(app, "--inspect").split(maxsplit=3)[:3]
+    assert (int(width), int(height)) == window, (app, "default size", width, height)
     for scale in (1, 2):
-        w, h = int(width) * scale, int(height) * scale
-        frame = run(app, "--render", str(scale))
-        header = (f"P7\nWIDTH {w}\nHEIGHT {h}\nDEPTH 4\nMAXVAL 255\n"
-                  "TUPLTYPE RGB_ALPHA\nENDHDR\n").encode()
-        assert w > 0 and h > 0 and frame.startswith(header), (app, scale, "PAM dimensions")
-        pixels = frame[len(header):]
-        assert len(pixels) == w * h * 4, (app, scale, "PAM payload")
-        colors = {pixels[i:i+3] for i in range(0, len(pixels), 4 * 97) if pixels[i+3]}
-        assert len(colors) >= 3, (app, scale, "empty or flat render")
+        render(app, window, scale)
+
+    w, h = minimum
+    for x, y in ((w - 1, h), (w, h - 1)):
+        result = subprocess.run(
+            [app, "--size", str(x), str(y), "--inspect"], capture_output=True, timeout=20,
+        )
+        assert result.returncode == 1 and b"invalid window size" in result.stderr, (
+            app, "expected size rejection", x, y, result.stderr,
+        )
+
+    for scale, appearance in ((1, "light"), (2, "dark")):
+        pixels = render(app, minimum, scale, appearance, options=("--size", str(w), str(h)))
+        for name, bounds in controls.items():
+            check_control(pixels, w, scale, appearance, bounds, (app, appearance, name))
 
 
 def live_mcp(app, steps):
@@ -50,31 +86,36 @@ def live_mcp(app, steps):
     return [r["result"]["content"] for r in replies]
 
 
-def check(app, *commands):
-    renders(app)
+def check(app, window, minimum, *commands, **controls):
+    renders(app, window, minimum, controls)
     steps = [*commands, "status"]
     data = ("\n".join(steps) + "\n").encode()
     initial, *expected = map(json.loads, run(app, "--headless", data=b"status\n" + data).splitlines())
     assert len(expected) == len(steps) and all(r["ok"] for r in expected), app
     assert initial["status"] != expected[-1]["status"], (app, "action did not change status")
-    assert not run(app, *SMOKE, data=data), (app, "unexpected ordinary smoke output")
+    size = ("--size", *map(str, minimum))
+    assert not run(app, *size, *SMOKE, data=data), (app, "unexpected ordinary smoke output")
     live = run(app, "--live-cli", *SMOKE, data=data)
     assert list(map(json.loads, live.splitlines())) == expected, (app, "live CLI mismatch")
     content = [[{"type": "text", "text": r["status"]}] for r in expected]
     assert live_mcp(app, steps) == content, (app, "live MCP mismatch")
-    print(f"{app} passed both render scales and all three smoke modes", flush=True)
+    print(f"{app} passed default and minimum previews, light/dark controls and all smoke modes", flush=True)
     return [r["status"] for r in expected]
 
 
 def main(calculator, settings, files, notes, playground):
-    check(calculator, "digit-7")
-    check(settings, "toggle-compact")
-    check(files, "pin")
+    # Bounds are (left, top, right, bottom) in points at the minimum size.
+    check(calculator, (340, 474), (264, 370), "digit-7", keypad=(20, 160, 180, 250))
+    check(settings, (740, 552), (400, 500), "toggle-compact", search=(25, 50, 195, 78))
+    check(files, (960, 646), (640, 440), "pin", search=(475, 19, 610, 47), pin=(458, 393, 530, 423))
     draft = '  Private "draft" ☕  '
-    saved, read, public = check(notes, "replace-note 1 0 " + draft, "read-note")
+    saved, read, public = check(
+        notes, (824, 544), (558, 392), "replace-note 1 0 " + draft, "read-note",
+        pin=(502, 20, 538, 54), editor=(225, 76, 510, 155),
+    )
     assert saved == public and "Private" not in public and read == "1 1 " + draft
     # Avoid comparing a running spring across different clocks.
-    check(playground, "reduce-motion", "left")
+    check(playground, (880, 620), (650, 560), "reduce-motion", "left", presets=(375, 330, 615, 362))
 
 
 if __name__ == "__main__":
