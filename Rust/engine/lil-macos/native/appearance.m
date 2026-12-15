@@ -3,8 +3,11 @@
 // NSFont and CTFont are toll-free bridged. The caller owns the returned font.
 CTFontRef lil_create_monospace_font(double size, bool bold) {
     @autoreleasepool {
-        NSFont *font = [NSFont monospacedSystemFontOfSize:size
-            weight:bold ? NSFontWeightBold : NSFontWeightRegular];
+        NSFontWeight weight = bold ? NSFontWeightBold : NSFontWeightRegular;
+        NSFont *font = [NSFont monospacedSystemFontOfSize:size weight:weight];
+        // Concurrent first use can return nil on macOS. Retry once before
+        // dropping a label. A proportional fallback would misalign code.
+        if (!font) font = [NSFont monospacedSystemFontOfSize:size weight:weight];
         return (__bridge_retained CTFontRef)font;
     }
 }
