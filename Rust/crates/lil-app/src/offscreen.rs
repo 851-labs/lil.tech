@@ -309,14 +309,7 @@ impl Play {
                     from_x + (x - from_x) * progress,
                     from_y + (y - from_y) * progress,
                 );
-                let pressed = self.pressed;
-                self.send(window, cx, |position, modifiers| {
-                    PlatformInput::MouseMove(MouseMoveEvent {
-                        position,
-                        pressed_button: pressed.then_some(MouseButton::Left),
-                        modifiers,
-                    })
-                });
+                self.send_move(window, cx);
             }
             if self.elapsed < seconds {
                 // The step isn't over, and the time is used up.
@@ -347,6 +340,16 @@ impl Play {
             view.update(cx, |view, _| view.draw_pointer(x, y, pressed));
         }
         Ok(())
+    }
+
+    fn send_move(&self, window: &mut Window, cx: &mut App) {
+        self.send(window, cx, |position, modifiers| {
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position,
+                pressed_button: self.pressed.then_some(MouseButton::Left),
+                modifiers,
+            })
+        });
     }
 
     /// Puts a mouse event into the window, at the pointer.
@@ -384,15 +387,24 @@ pub fn render(scene: Scene, window: WindowHandle<WorkspaceView>, cx: &mut App) {
         let Ok(view) = window.entity(cx) else { return };
         view.update(cx, |view, _| view.start_replay(STEP, scene == Scene::Demo));
 
+        // Even a hidden window inherits the real cursor position. A moving
+        // divider can pass under it and light up in an otherwise identical run.
+        let pointer = match scene {
+            Scene::Tabs => (520.0, 150.0), // Below the tab bar, on its way in.
+            Scene::Hold | Scene::Demo => (-1.0, -1.0),
+        };
         let mut play = Play {
             steps: scene.steps(),
             next: 0,
             elapsed: 0.0,
-            // Below the tab bar, on its way in.
-            from: (520.0, 150.0),
-            pointer: (520.0, 150.0),
+            from: pointer,
+            pointer,
             pressed: false,
             keys_sent: 0,
+        };
+        let Ok(()) = cx.update_window(window.into(), |_, window, cx| play.send_move(window, cx))
+        else {
+            return;
         };
         let mut output = std::io::stdout().lock();
         let mut at_rest = 0;
