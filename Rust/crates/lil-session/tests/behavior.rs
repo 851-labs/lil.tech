@@ -71,6 +71,52 @@ fn held_next_tab_uses_the_input_time_at_every_refresh_rate() {
 }
 
 #[test]
+fn holding_a_tab_key_wraps_in_order_and_stops_on_release() {
+    for forward in [true, false] {
+        let action = Action::NextTab { forward };
+        let order = if forward {
+            [2, 3, 4, 5, 1]
+        } else {
+            [5, 4, 3, 2, 1]
+        };
+        let visits = RATES.map(|hz| {
+            let mut session = five_tabs();
+            let start = session.time();
+            let mut display = Display::new(start, hz);
+            session.dispatch(start, action);
+            let mut tabs = vec![session.workspace().active_tab()];
+            // Hold for three seconds with a 250 ms delay and 30 repeats per second.
+            let first_repeat = start + Duration::from_millis(250);
+            for i in 0.. {
+                let at = first_repeat + Duration::from_secs_f64(i as f64 / 30.);
+                if at >= start + Duration::from_secs(3) {
+                    break;
+                }
+                display.before(&mut session, at);
+                let ran = session.repeat(at, action);
+                let active = session.workspace().active_tab();
+                assert_eq!(ran, active != *tabs.last().unwrap());
+                if ran {
+                    tabs.push(active);
+                }
+            }
+            let released = *tabs.last().unwrap();
+            let end = start + Duration::from_secs(5);
+            display.before(&mut session, end);
+            assert!(!session.advance_to(end));
+            assert_eq!(session.workspace().active_tab(), released);
+            assert!(session.workspace().shows_active_tab());
+            assert!(tabs.len() > order.len());
+            for (i, tab) in tabs.iter().enumerate() {
+                assert_eq!(*tab, TabId(order[i % order.len()]), "{hz} Hz at step {i}");
+            }
+            tabs
+        });
+        assert!(visits.iter().all(|tabs| *tabs == visits[0]), "{visits:?}");
+    }
+}
+
+#[test]
 fn separate_presses_run_in_order_even_at_the_same_time() {
     let mut session = five_tabs();
     let start = session.time();
