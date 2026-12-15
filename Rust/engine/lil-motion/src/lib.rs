@@ -20,6 +20,12 @@
 //! [`Spring::step`] evaluates the damped spring equation for the elapsed
 //! time in seconds. It returns whether to request another frame. You can
 //! pass a long interval in one call after a missed frame.
+//!
+//! Use [`Animations`] to drive several springs from event and frame timestamps.
+
+mod animations;
+
+pub use animations::Animations;
 
 /// How a spring feels: how fast it is, and how much it bounces.
 #[derive(Clone, Copy, Debug, PartialEq)]
