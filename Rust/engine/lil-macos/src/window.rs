@@ -324,6 +324,7 @@ pub struct WindowOptions<'a> {
     min_height: f32,
     managed_focus: bool,
     standard_titlebar: bool,
+    system_editor: bool,
 }
 
 impl<'a> WindowOptions<'a> {
@@ -339,6 +340,7 @@ impl<'a> WindowOptions<'a> {
             min_height: 1.,
             managed_focus: false,
             standard_titlebar: false,
+            system_editor: false,
         }
     }
 
@@ -372,6 +374,14 @@ impl<'a> WindowOptions<'a> {
     #[must_use]
     pub fn standard_titlebar(mut self, enabled: bool) -> Self {
         self.standard_titlebar = enabled;
+        self
+    }
+
+    /// Use system document colors and the preferred body font with a
+    /// full-size content view. Standard title bars already opt into this.
+    #[must_use]
+    pub fn system_editor(mut self, enabled: bool) -> Self {
+        self.system_editor = enabled;
         self
     }
 
@@ -426,6 +436,7 @@ impl<'a> WindowOptions<'a> {
             smoke_ms,
             managed_focus: self.managed_focus,
             standard_titlebar: self.standard_titlebar,
+            system_editor: self.system_editor,
         };
         // SAFETY: AppKit rejects nested and off-main runs. The UTF-8 title,
         // device and callback state live through the call, which detaches all
@@ -532,6 +543,7 @@ struct NativeOptions {
     smoke_ms: u32,
     managed_focus: bool,
     standard_titlebar: bool,
+    system_editor: bool,
 }
 
 #[repr(C)]

@@ -39,11 +39,13 @@ pub(super) fn run<A: App>(
     WindowOptions::new(options.title, bounds.w, bounds.h)
         .min_size(options.minimum.0, options.minimum.1)
         .managed_focus(true)
-        .standard_titlebar(options.system_style)
+        .standard_titlebar(options.system_style && !options.unified)
+        .system_editor(options.system_style)
         .run(
             &mut Host {
                 app: rt,
                 system_style: options.system_style,
+                unified: options.unified,
                 origin: None,
                 live,
             },
@@ -54,6 +56,7 @@ pub(super) fn run<A: App>(
 struct Host<A: App> {
     app: Runtime<A>,
     system_style: bool,
+    unified: bool,
     origin: Option<Duration>,
     live: Option<Live>,
 }
@@ -85,7 +88,8 @@ impl<A: App> window::Window for Host<A> {
         {
             synchronize(rt);
         }
-        let drag = !self.system_style && matches!(input, Native::Press { y, .. } if y < 32.);
+        let drag = matches!(input, Native::Press { y, .. } if
+            (self.unified && y < 52.) || (!self.system_style && y < 32.));
         // A delayed arrow or Escape from the previous focus owner must not
         // become a shortcut in the current document.
         if let Native::Edit { field, .. } = input
@@ -413,10 +417,33 @@ mod tests {
     }
 
     #[test]
+    fn a_unified_header_drags_only_in_its_top_strip() {
+        let mut host = Host {
+            app: Runtime::new(Timer::default(), 300., 160.),
+            system_style: true,
+            unified: true,
+            origin: None,
+            live: None,
+        };
+        let press = |host: &mut Host<Timer>, y| {
+            host.input(Duration::ZERO, Native::Press { x: 120., y }, false)
+                .drag_window
+        };
+        assert!(press(&mut host, 46.));
+        assert!(!press(&mut host, 52.));
+        host.unified = false;
+        assert!(!press(&mut host, 16.));
+        host.system_style = false;
+        assert!(press(&mut host, 16.));
+        assert!(!press(&mut host, 32.));
+    }
+
+    #[test]
     fn input_and_frames_share_a_clock_relative_to_launch() {
         let mut host = Host {
             app: Runtime::new(Timer::default(), 100., 80.),
             system_style: false,
+            unified: false,
             origin: None,
             live: None,
         };

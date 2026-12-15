@@ -40,6 +40,7 @@ API_AVAILABLE(macos(14.0))
     uint32_t _fieldID;
 }
 @property (nonatomic) BOOL managedFocus;
+@property (nonatomic) BOOL systemEditor;
 - (uint32_t)send:(uint32_t)kind event:(NSEvent *)event key:(uint32_t)key
            field:(uint32_t)field text:(NSString *)text;
 @end
@@ -150,7 +151,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
         }];
         _editorID = identifier;
         _editor.managedFocus = _managedFocus;
-        if (!(self.window.styleMask & NSWindowStyleMaskFullSizeContentView)) [_editor useSystemStyle];
+        if (_systemEditor) [_editor useSystemStyle];
         if (_managedFocus) _editor.onAccessibilityFocus = ^{
             if (!view.editorIsComposing)
                 [view send:LilActivateControl event:nil key:identifier field:0 text:nil];
@@ -557,6 +558,7 @@ int lil_window_run(void *context, void *device, LilWindowOptions options,
         if (!options.smoke_ms) app.mainMenu = applicationMenu(window);
         LilView *view = [[LilView alloc] initWithFrame:rect];
         view.managedFocus = options.managed_focus;
+        view.systemEditor = options.standard_titlebar || options.system_editor;
         return [view run:window device:gpu smoke:options.smoke_ms context:context input:input frame:frame];
     }
 }

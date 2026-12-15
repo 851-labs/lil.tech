@@ -43,6 +43,7 @@ typedef struct {
     uint32_t smoke_ms;
     bool managed_focus;
     bool standard_titlebar; // AppKit owns the title bar outside the content rect.
+    bool system_editor; // Use system document colors even under a transparent title bar.
 } LilWindowOptions;
 
 // Main thread only. Borrows context and the optional MTLDevice until return.

@@ -25,6 +25,7 @@ pub struct Window<'a> {
     height: f32,
     minimum: (f32, f32),
     system_style: bool,
+    unified: bool,
 }
 
 impl<'a> Window<'a> {
@@ -37,6 +38,7 @@ impl<'a> Window<'a> {
             height,
             minimum: (1., 1.),
             system_style: false,
+            unified: false,
         }
     }
 
@@ -46,6 +48,17 @@ impl<'a> Window<'a> {
     #[must_use]
     pub fn system_style(mut self) -> Self {
         self.system_style = true;
+        self.unified = false;
+        self
+    }
+
+    /// Extend the system-style layout into the title bar, preserving the
+    /// window buttons at the top left. Reserve at least 84 × 44 points for
+    /// them. Unhandled presses in the top 52 points can drag the window.
+    #[must_use]
+    pub fn unified_titlebar(mut self) -> Self {
+        self.system_style = true;
+        self.unified = true;
         self
     }
 
