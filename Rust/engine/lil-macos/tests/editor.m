@@ -49,6 +49,45 @@ static void shortcut(NSWindow *window, NSString *key, BOOL shift) {
     assert([window performKeyEquivalent:event]);
 }
 
+static void resetDuringTyping(Host *host) {
+    __block NSString *reported;
+    LilEditor *editor = [[LilEditor alloc] initWithFrame:host.bounds text:@"Sample"
+        onChange:^(NSString *text) { reported = text; }];
+    [host addSubview:editor];
+    NSTextView *view = editor.textView;
+    assert([host.window makeFirstResponder:view]);
+    NSUndoManager *history = view.undoManager;
+
+    // Do not return to the run loop between typing, Reset and Command-Z.
+    [view insertText:@"a" replacementRange:NSMakeRange(6, 0)];
+    [view insertText:@"b" replacementRange:NSMakeRange(7, 0)];
+    assert([reported isEqual:@"Sampleab"] && history.groupsByEvent && history.groupingLevel == 1);
+    assert([editor replaceText:@"Sample"] && [reported isEqual:@"Sampleab"]);
+    shortcut(host.window, @"z", NO);
+    assert([view.string isEqual:@"Sampleab"] && [reported isEqual:view.string]);
+    shortcut(host.window, @"z", NO);
+    assert([view.string isEqual:@"Sample"] && !history.canUndo);
+    shortcut(host.window, @"Z", YES);
+    assert([view.string isEqual:@"Sampleab"]);
+    shortcut(host.window, @"Z", YES);
+    assert([view.string isEqual:@"Sample"] && !history.canRedo);
+
+    // Typing on either side of another replacement still groups normally.
+    assert(history.groupsByEvent && !history.groupingLevel);
+    [view insertText:@"x" replacementRange:NSMakeRange(6, 0)];
+    [view insertText:@"y" replacementRange:NSMakeRange(7, 0)];
+    assert([editor replaceText:@"Reset"]);
+    [view insertText:@"1" replacementRange:NSMakeRange(5, 0)];
+    [view insertText:@"2" replacementRange:NSMakeRange(6, 0)];
+    shortcut(host.window, @"z", NO);
+    assert([view.string isEqual:@"Reset"]);
+    shortcut(host.window, @"z", NO);
+    assert([view.string isEqual:@"Samplexy"]);
+    shortcut(host.window, @"z", NO);
+    assert([view.string isEqual:@"Sample"] && [reported isEqual:view.string]);
+    [editor close];
+}
+
 static CGFloat layoutHeight(NSTextView *view) {
     [view.layoutManager ensureLayoutForTextContainer:view.textContainer];
     return [view.layoutManager usedRectForTextContainer:view.textContainer].size.height;
@@ -139,6 +178,7 @@ int main(void) {
         [view setMarkedText:@"に" selectedRange:NSMakeRange(1, 0) replacementRange:NSMakeRange(0, 1)];
         [editor close];
         assert(changes == 8 && window.firstResponder == host && !editor.superview);
+        resetDuringTyping(host);
         clipboardShortcuts(host);
         assert(!window.visible && !NSApp.active && !NSApp.keyWindow);
         [window close];

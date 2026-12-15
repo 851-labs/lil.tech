@@ -38,6 +38,7 @@
     void (^_changed)(NSString *);
     NSUndoManager *_history;
     NSString *_reported;
+    BOOL _splitUndoGroup;
 }
 
 - (instancetype)initWithFrame:(NSRect)frame text:(NSString *)text
@@ -102,6 +103,19 @@
 
 - (void)textDidChange:(NSNotification *)notification { [self reportChange]; }
 
+- (BOOL)textView:(NSTextView *)view shouldChangeTextInRanges:(NSArray<NSValue *> *)ranges
+    replacementStrings:(NSArray<NSString *> *)replacements {
+    // A model edit can arrive while AppKit still has the typing group open.
+    // Start a fresh group in its place and leave the final close to AppKit.
+    if (_splitUndoGroup && _history.groupsByEvent && _history.groupingLevel == 1 &&
+        !_history.isUndoing && !_history.isRedoing) {
+        [_history endUndoGrouping];
+        [_history beginUndoGrouping];
+    }
+    _splitUndoGroup = NO;
+    return YES;
+}
+
 - (BOOL)textShouldEndEditing:(NSText *)text {
     return !_managedFocus || !_textView.hasMarkedText;
 }
@@ -115,19 +129,12 @@
     NSString *prior = _reported;
     _reported = [text copy];
     [_textView breakUndoCoalescing];
-    // A worker may deliver several commands during one AppKit event.
-    BOOL separate = _history.groupsByEvent && !_history.groupingLevel;
-    if (separate) {
-        _history.groupsByEvent = NO;
-        [_history beginUndoGrouping];
-    }
+    // Isolate this replacement from both preceding and following edits.
+    _splitUndoGroup = YES;
     BOOL changed = [_textView performValidatedReplacementInRange:NSMakeRange(0, _textView.string.length)
         withAttributedString:[[NSAttributedString alloc] initWithString:text]];
     [_textView breakUndoCoalescing];
-    if (separate) {
-        [_history endUndoGrouping];
-        _history.groupsByEvent = YES;
-    }
+    _splitUndoGroup = changed;
     if (!changed) {
         _reported = prior;
         return NO;
