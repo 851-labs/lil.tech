@@ -115,8 +115,11 @@ impl App for Browser {
             }
             Event::Edit { id: SEARCH, text } => self.filter(text.clone(), self.folder.folders_only),
             Event::Submit(SEARCH) => return self.apply(First).is_ok(),
-            Event::Key(key) if key.key == Key::Escape && self.drag.captured() => {
-                self.drag.cancel();
+            Event::Key(key)
+                if key.key == Key::Escape
+                    && (self.drag.captured() || self.thumb_grab.is_some()) =>
+            {
+                self.pointer(Input::Cancel, cx);
             }
             Event::Key(key)
                 if key.key == Key::Enter
@@ -149,8 +152,9 @@ impl Browser {
         match input {
             Input::Press { x, y } => {
                 self.drag.cancel();
-                self.held = None;
+                self.held = self.hit(x, y);
                 self.thumb_grab = None;
+                self.last_click = self.last_click.filter(|(id, _)| Some(*id) == self.held);
                 if p.rail.contains(x, y)
                     && let Some(thumb) = p.thumb(self)
                 {
@@ -162,8 +166,7 @@ impl Browser {
                     }
                     return true;
                 }
-                if let Some(id) = self.hit(x, y) {
-                    self.held = Some(id);
+                if self.held.is_some() {
                     self.drag.press(cx.at, [x, y], [x - 18., y - ROW / 2.]);
                 }
                 // Let the normal button handle a click and its focus ring.
@@ -186,10 +189,11 @@ impl Browser {
             }
             Input::Cancel | Input::Move { pressed: false, .. } => {
                 let dragging = self.drag.dragging();
-                self.drag.cancel();
+                let interrupted = self.drag.cancel();
                 self.thumb_grab = None;
-                if input == Input::Cancel {
-                    self.held = None;
+                self.held = None;
+                if interrupted || input == Input::Cancel {
+                    self.last_click = None;
                 }
                 dragging
             }
@@ -220,6 +224,8 @@ impl Browser {
                         self.last_click = None;
                         return self.apply(Open).is_ok();
                     }
+                } else {
+                    self.last_click = None;
                 }
                 false
             }

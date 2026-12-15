@@ -307,3 +307,40 @@ fn pins_show_differences_in_both_the_project_number_and_the_filename() {
     }
     assert_eq!(labels.len(), 4, "{labels:?}");
 }
+
+#[test]
+fn escape_cancels_a_scrollbar_drag_until_the_next_press() {
+    let mut rt = runtime();
+    let p = Layout::new(Rect::new(0., 0., 960., 628.));
+    let thumb = p.thumb(rt.model()).unwrap();
+    let x = thumb.x + 1.;
+    rt.input(NOW, Event::Input(Input::Press { x, y: thumb.y + 1. }));
+    rt.input(NOW, Event::Key(KeyPress::new(Key::Escape)));
+    rt.input(
+        NOW,
+        Event::Input(Input::Move {
+            x,
+            y: p.rail.bottom(),
+            pressed: true,
+        }),
+    );
+    assert_eq!(rt.model().list.offset(), 0.);
+}
+
+#[test]
+fn a_click_elsewhere_interrupts_a_folder_double_click() {
+    let mut rt = runtime();
+    let r = rt.bounds(FIRST_ID).unwrap();
+    let at = (r.x + 16., r.y + 16.);
+    for (ms, (x, y)) in [(10, at), (125, (48., 65.)), (230, at)] {
+        for input in [Input::Press { x, y }, Input::Release { x, y }] {
+            rt.input(Duration::from_millis(ms), Event::Input(input));
+        }
+    }
+    assert!(!rt.model().can_go_back());
+    let (x, y) = at;
+    for input in [Input::Press { x, y }, Input::Release { x, y }] {
+        rt.input(Duration::from_millis(310), Event::Input(input));
+    }
+    assert!(rt.model().can_go_back());
+}
