@@ -1,3 +1,5 @@
+mod macos;
+
 use super::{Cmd, Notes};
 use crate::model::Entry;
 use lil_ui::layout::{
@@ -68,6 +70,9 @@ impl Notes {
     }
 
     pub(crate) fn draw(&self, ui: &mut Ui<Cmd>) {
+        if let Some(style) = ui.system_style() {
+            return macos::draw(self, ui, style);
+        }
         let [side, page] = panels(ui.bounds());
         ui.fill(side, SIDEBAR, 0.);
         ui.fill(page, PAPER, 0.);
@@ -88,16 +93,8 @@ impl Notes {
             style(GOLD, PAPER),
         );
 
-        let (count, start) = self.list_position(list);
-        let start = start.round() as usize;
-        for (i, entry) in self.entries.iter().skip(start).take(count).enumerate() {
-            let rect = Rect::new(
-                list.x + 10.,
-                list.y + ROW * i as f32,
-                list.w - 20.,
-                ROW - 4.,
-            );
-            note_row(ui, rect, entry, start + i == self.selected);
+        for (rect, entry, selected) in self.visible_rows(list) {
+            note_row(ui, rect, entry, selected);
         }
 
         let [prev, position, next] = row(
@@ -147,27 +144,78 @@ impl Notes {
 
         ui.fill(Rect::new(header.x, header.bottom(), header.w, 1.), RULE, 0.);
         let editor = Rect::new(body.x, body.y + 14., body.w, (body.h - 20.).max(0.));
-        ui.editor_versioned(
-            entry.editor_id(),
-            editor,
-            &entry.text,
-            "Start typing a note…",
-            entry.editor_version,
-        );
+        entry.editor(ui, editor);
 
         ui.fill(Rect::new(footer.x, footer.y, footer.w, 1.), RULE, 0.);
-        let words = entry
+        ui.label(13, footer, entry.counts(), 12., MUTED, false, Align::Left);
+    }
+
+    // Both layouts use the same viewport and row pitch as scroll_list.
+    fn visible_rows(&self, list: Rect) -> impl Iterator<Item = (Rect, &Entry, bool)> {
+        let (count, start) = self.list_position(list);
+        let start = start.round() as usize;
+        self.entries
+            .iter()
+            .skip(start)
+            .take(count)
+            .enumerate()
+            .map(move |(i, entry)| {
+                let rect = Rect::new(
+                    list.x + 10.,
+                    list.y + ROW * i as f32,
+                    list.w - 20.,
+                    ROW - 4.,
+                );
+                (rect, entry, start + i == self.selected)
+            })
+    }
+}
+
+impl Entry {
+    fn editor(&self, ui: &mut Ui<Cmd>, rect: Rect) {
+        ui.editor_versioned(
+            self.editor_id(),
+            rect,
+            &self.text,
+            "Start typing a note…",
+            self.editor_version,
+        );
+    }
+
+    fn counts(&self) -> String {
+        let words = self
             .text
             .split_whitespace()
             .filter(|s| s.chars().any(char::is_alphanumeric))
             .count();
-        let chars = entry.text.chars().count();
-        let counts = format!(
+        let chars = self.text.chars().count();
+        format!(
             "{}   ·   {}",
             quantity(words, "word"),
             quantity(chars, "character")
-        );
-        ui.label(13, footer, counts, 12., MUTED, false, Align::Left);
+        )
+    }
+
+    // Inspection exposes control names. Keep the title and preview in the drawing only.
+    fn choice(&self, selected: bool) -> Control<Cmd> {
+        let pinned = if self.pinned { ", pinned" } else { "" };
+        Control::choice(
+            format!("Note {}{pinned}", self.id),
+            selected,
+            Cmd::Select(self.id),
+        )
+    }
+
+    fn preview(&self) -> (&str, &str) {
+        let mut lines = self
+            .text
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty());
+        (
+            lines.next().unwrap_or("Untitled"),
+            lines.next().unwrap_or("No additional text"),
+        )
     }
 }
 
@@ -176,21 +224,9 @@ fn quantity(n: usize, noun: &str) -> String {
 }
 
 fn note_row(ui: &mut Ui<Cmd>, rect: Rect, entry: &Entry, selected: bool) {
-    let mut lines = entry
-        .text
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty());
-    let title = lines.next().unwrap_or("Untitled");
-    let subtitle = lines.next().unwrap_or("No additional text");
+    let (title, subtitle) = entry.preview();
     let background = if selected { SELECTED } else { SIDEBAR };
-    // Inspection exposes control names. Keep the title and preview in the drawing only.
-    let pinned = if entry.pinned { ", pinned" } else { "" };
-    let choice = Control::choice(
-        format!("Note {}{pinned}", entry.id),
-        selected,
-        Cmd::Select(entry.id),
-    );
+    let choice = entry.choice(selected);
     ui.custom(entry.editor_id() + 1, rect, choice, move |scene, state| {
         let border = if state.input.focused { 2. } else { 0. };
         scene.quad(rect, state.background(background), 8., border, GOLD);

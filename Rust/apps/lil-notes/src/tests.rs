@@ -1,6 +1,6 @@
 use super::*;
 use crate::view::{NEW, NEXT, PIN, PREVIOUS};
-use lil_ui::{Input, Rect, Role, Runtime};
+use lil_ui::{ButtonFace, Input, Rect, Role, Runtime, SystemStyle, Widget};
 use std::time::Duration;
 
 const NOW: Duration = Duration::ZERO;
@@ -16,25 +16,101 @@ fn key(c: char) -> KeyPress {
 fn controls_and_editor_fit_at_minimum_and_wide_sizes() {
     for (w, h) in [(558., 392.), (824., 544.), (1440., 900.)] {
         let mut runtime = Runtime::new(Notes::default(), w, h);
-        let frame = runtime.draw(NOW);
-        assert!(!frame.commands().is_empty());
-        let viewport = Rect::new(0., 0., w, h);
-        let mut bounds = Vec::new();
-        for id in [NEW, PIN, PREVIOUS, NEXT, 103, 105, 107, 109, 102] {
-            let r = runtime.bounds(id).expect("expected a visible control");
-            assert!(r.y >= 32. && r.w >= 38. && r.h >= 28.);
-            assert_eq!(r.intersection(viewport), Some(r));
-            for &other in &bounds {
-                assert!(
-                    r.intersection(other).is_none(),
-                    "overlap {r:?} and {other:?}"
-                );
+        for style in [None, Some(SystemStyle::default())] {
+            runtime.set_system_style(style);
+            let frame = runtime.draw(NOW);
+            assert!(!frame.commands().is_empty());
+            let viewport = Rect::new(0., 0., w, h);
+            let mut bounds = Vec::new();
+            for id in [NEW, PIN, PREVIOUS, NEXT, 103, 105, 107, 109, 102] {
+                let r = runtime.bounds(id).expect("expected a visible control");
+                assert!(style.is_some() || r.y >= 32.);
+                assert!(r.w >= 38. && r.h >= 28.);
+                assert_eq!(r.intersection(viewport), Some(r));
+                for &other in &bounds {
+                    assert!(
+                        r.intersection(other).is_none(),
+                        "overlap {r:?} and {other:?}"
+                    );
+                }
+                bounds.push(r);
             }
-            bounds.push(r);
+            let editor = runtime.bounds(102).unwrap();
+            assert!(editor.w > 290. && editor.h > 220.);
         }
-        let editor = runtime.bounds(102).unwrap();
-        assert!(editor.w > 290. && editor.h > 220.);
     }
+}
+
+#[test]
+fn system_controls_switch_editors_before_the_next_frame_without_disclosing_text() {
+    let mut rt = Runtime::new(Notes::default(), 558., 392.);
+    rt.set_system_style(Some(SystemStyle::default()));
+    let click = |rt: &mut Runtime<Notes>, id| {
+        assert!(matches!(
+            rt.system_controls().widget(id),
+            Some(Widget::Button(ButtonFace::Symbol(_)))
+        ));
+        assert!(rt.input(NOW, Event::Input(Input::Activate(id))).handled);
+    };
+    let edit = |id, text: &str| Event::Edit {
+        id,
+        text: text.into(),
+    };
+    click(&mut rt, NEW);
+    assert_eq!(rt.focused(), Some(110));
+    assert!(rt.input(NOW, edit(110, "秘密\nPrivate body")).handled);
+    assert_eq!(rt.editor_revision(110), Some(0));
+    click(&mut rt, NEXT);
+    assert_eq!(rt.focused(), Some(102));
+    assert!(!rt.input(NOW, edit(110, "delayed")).handled);
+    click(&mut rt, PREVIOUS);
+    let doc = rt.native_editors().document.unwrap();
+    assert_eq!((doc.id, doc.text.as_str()), (110, "秘密\nPrivate body"));
+    assert!(!rt.inspect().contains("秘密"));
+    assert!(!rt.inspect().contains("Private body"));
+    rt.invoke(NOW, "replace-note", Some("5 1 外部\nPrivate edit"))
+        .unwrap();
+    assert_eq!(rt.editor_revision(110), Some(2));
+    click(&mut rt, PIN);
+    assert_eq!(rt.focused(), Some(PIN));
+    assert_eq!(rt.native_editors().document.unwrap().revision, 2);
+    assert_eq!(
+        rt.system_controls().widget(PIN),
+        Some(Widget::Button(ButtonFace::Symbol("pin.slash")))
+    );
+    assert!(!rt.inspect().contains("Private edit"));
+}
+
+#[test]
+fn pin_menu_tracks_the_selected_row_and_disappears_when_scrolled_away() {
+    let mut rt = Runtime::new(Notes::default(), 558., 392.);
+    rt.set_system_style(Some(SystemStyle::default()));
+    let pin_menu = |rt: &Runtime<Notes>| {
+        rt.system_controls()
+            .menu()
+            .iter()
+            .find(|item| item.target == PIN)
+            .map(|item| (item.owner, item.bounds))
+    };
+    // Creating a note changes the owner even when the row stays in place.
+    let selected = rt.bounds(103).unwrap();
+    assert_eq!(pin_menu(&rt), Some((102, selected)));
+    rt.command(NOW, "new-note").unwrap();
+    assert_eq!(pin_menu(&rt), Some((110, selected)));
+    let scroll = |r: Rect| Event::Scroll {
+        x: r.x + 1.,
+        y: r.y + 1.,
+        delta: 100.,
+    };
+    assert!(!rt.input(NOW, scroll(rt.bounds(NEW).unwrap())).handled);
+    assert!(!rt.input(NOW, scroll(rt.bounds(110).unwrap())).handled);
+    assert!(rt.input(NOW, scroll(selected)).handled);
+    assert_eq!(pin_menu(&rt), None);
+    assert_eq!(rt.system_controls().menu()[0].target, NEW);
+    assert_eq!(rt.focused(), Some(110));
+    assert!(rt.input(NOW, Event::Input(Input::Activate(105))).handled);
+    assert_eq!(rt.focused(), Some(104));
+    assert_eq!(pin_menu(&rt), Some((104, rt.bounds(105).unwrap())));
 }
 
 #[test]

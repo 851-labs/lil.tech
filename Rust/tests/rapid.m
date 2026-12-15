@@ -45,6 +45,18 @@ static void press(NSWindow *w, NSInteger tag) {
     activate(button(w, tag));
 }
 
+// Ask for a menu at the row's actual bounds without displaying it.
+static NSMenu *menuForRow(NSWindow *w, id row) {
+    NSRect r = [row accessibilityFrame];
+    NSPoint p = [w convertPointFromScreen:NSMakePoint(NSMidX(r), NSMidY(r))];
+    NSEvent *event = [NSEvent mouseEventWithType:NSEventTypeRightMouseDown location:p
+        modifierFlags:0 timestamp:0 windowNumber:w.windowNumber context:nil
+        eventNumber:0 clickCount:1 pressure:0];
+    NSMenu *menu = [w.contentView menuForEvent:event];
+    assert(menu);
+    return menu;
+}
+
 static void calculator(NSWindow *w) {
     NSButton *plus = child(w, @"lil.button.19");
     press(w, 16); // 1
@@ -95,26 +107,38 @@ static void wideSettings(NSWindow *w) {
     assert([child(w, @"lil.choice.42") isAccessibilitySelected]);
     assert([w.contentView handleKey:key(w, 3, @"f", NSEventModifierFlagCommand)]);
     assert(editor(w).isFieldEditor);
+    NSSegmentedControl *themes = child(w, @"lil.group.11");
+    assert(themes.window == w && themes.target && themes.action);
     [editor(w) insertText:@"contrast" replacementRange:NSMakeRange(0, 0)];
-    [editor(w) interpretKeyEvents:@[key(w, 48, @"\t", 0)]];
+    // Filtering must retire the old choices before Tab or a display frame.
+    assert(!themes.window && !themes.target && !themes.action);
     assert([child(w, @"lil.toggle.20") isKindOfClass:NSSwitch.class]);
+    [editor(w) interpretKeyEvents:@[key(w, 48, @"\t", 0)]];
 }
 
 static void notes(NSWindow *w) {
     NSEventModifierFlags cmd = NSEventModifierFlagCommand;
-    // Press Pin through accessibility to move focus out of the document.
+    // The native Pin button takes focus without replacing the document.
     // A direct edit must reach the app before we switch notes on the same frame.
     NSTextView *body = editor(w);
     assert(!body.isFieldEditor);
-    id pin = nil;
-    for (id child in w.contentView.accessibilityChildren)
-        if ([[child accessibilityIdentifier] isEqual:@"lil.button.2"]) pin = child;
-    assert(pin && [pin accessibilityPerformPress] && w.firstResponder == w.contentView);
+    id first = child(w, @"lil.choice.103");
+    NSButton *pin = button(w, 2);
+    assert([first isAccessibilitySelected] && [pin.accessibilityLabel isEqual:@"Pin note"]);
+    body.selectedRange = NSMakeRange(1, 3);
+    activate(pin);
+    assert(w.firstResponder == pin && w.contentView.accessibilityFocusedUIElement == pin);
+    assert([pin.accessibilityLabel isEqual:@"Unpin note"] && [first isAccessibilitySelected]);
+    assert(NSEqualRanges(body.selectedRange, NSMakeRange(1, 3)));
     [body setAccessibilityValue:@"A changed note"];
     assert(editor(w) == body);
     assert([w.contentView handleKey:key(w, 30, @"]", cmd)]);
+    assert(!body.window && !body.delegate && ![first isAccessibilitySelected]);
+    id second = child(w, @"lil.choice.105");
+    assert([second isAccessibilitySelected]);
+    assert(![menuForRow(w, first) itemWithTag:2] && [menuForRow(w, second) itemWithTag:2].enabled);
     assert([w.contentView handleKey:key(w, 33, @"[", cmd)]);
-    assert([editor(w).string isEqual:@"A changed note"]);
+    assert([first isAccessibilitySelected] && [editor(w).string isEqual:@"A changed note"]);
 
     NSTextView *old = editor(w);
     assert([w.contentView handleKey:key(w, 45, @"n", cmd)]);
