@@ -84,5 +84,27 @@ int main(void) {
         assert(calls == 3 && !NSApp.active && !NSApp.keyWindow);
         [controls close];
         [w close];
+
+        // A flipped control at the top of the content must stay there at both
+        // scales. Rendering to memory cannot touch the desktop or fill the rest
+        // of the underlying Metal bitmap.
+        LilControlSpec button = {.id=1, .kind=LilPush, .flags=LilEnabled,
+            .x=10, .y=5, .w=100, .h=32, .label="Example"};
+        for (unsigned scale = 1; scale <= 2; ++scale) {
+            unsigned side = 144 * scale;
+            uint8_t *pixels = calloc(side * side, 4);
+            assert(lil_preview_controls(&button, 1, pixels, side, side, scale, scale == 2, NULL, NULL));
+            bool ink = false;
+            for (unsigned y = 0; y < side; ++y) {
+                for (unsigned x = 0; x < side; ++x) {
+                    if (pixels[(y * side + x) * 4 + 3]) {
+                        assert(y < 54 * scale);
+                        ink = true;
+                    }
+                }
+            }
+            assert(ink && !NSApp.active && !NSApp.keyWindow);
+            free(pixels);
+        }
     }
 }

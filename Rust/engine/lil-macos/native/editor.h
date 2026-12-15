@@ -9,5 +9,6 @@
 - (instancetype)initWithFrame:(NSRect)frame text:(NSString *)text
                      onChange:(void (^)(NSString *))changed;
 - (BOOL)replaceText:(NSString *)text;
+- (void)useSystemStyle;
 - (void)close;
 @end

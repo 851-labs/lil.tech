@@ -1,5 +1,16 @@
 #import "appearance.h"
 
+bool lil_preview_appearance(LilAppearance *out, int32_t mode) {
+    if (![NSThread isMainThread] || !out) return false;
+    @autoreleasepool {
+        NSAppearance *appearance = NSApplication.sharedApplication.effectiveAppearance;
+        if (mode >= 0) appearance = [NSAppearance appearanceNamed:
+            mode ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+        LilResolveAppearance(appearance, out);
+        return true;
+    }
+}
+
 static uint8_t channel(CGFloat value) {
     return (uint8_t)lround(fmin(1, fmax(0, value)) * 255);
 }

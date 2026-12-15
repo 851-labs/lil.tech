@@ -78,6 +78,13 @@
     return self;
 }
 
+- (void)useSystemStyle {
+    self.appearance = nil;
+    self.backgroundColor = NSColor.textBackgroundColor;
+    _textView.backgroundColor = self.backgroundColor;
+    _textView.font = [NSFont preferredFontForTextStyle:NSFontTextStyleBody options:@{}];
+}
+
 - (void)setFrame:(NSRect)frame {
     if (NSEqualRects(frame, self.frame)) return;
     [super setFrame:frame];

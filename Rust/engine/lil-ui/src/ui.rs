@@ -641,7 +641,8 @@ impl<A> Ui<A> {
                     let el = control.element;
                     if hosted && let Some(widget) = self.controls.widget(el.id) {
                         if widget == crate::Widget::Switch {
-                            let label = Rect::new(r.x, r.y, (r.w - 48.).max(0.), r.h);
+                            // A regular AppKit switch can be 54 points wide.
+                            let label = Rect::new(r.x, r.y, (r.w - 64.).max(0.), r.h);
                             s.text_with_overflow(
                                 label,
                                 &el.label,

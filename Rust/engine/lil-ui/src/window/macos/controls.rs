@@ -4,6 +4,10 @@ use crate::{App, ButtonFace, Decoration, Role, Runtime, Tint, Widget};
 use lil_macos::controls::{self, Control, Kind};
 
 pub(super) fn sync<A: App>(rt: &Runtime<A>) {
+    controls::update(&views(rt), rt.focused());
+}
+
+pub(super) fn views<A: App>(rt: &Runtime<A>) -> Vec<Control<'_>> {
     let controls = rt.system_controls();
     let mut views = Vec::new();
     for &(id, bounds, decoration) in controls.decorations() {
@@ -69,5 +73,5 @@ pub(super) fn sync<A: App>(rt: &Runtime<A>) {
             });
         }
     }
-    controls::update(&views, rt.focused());
+    views
 }

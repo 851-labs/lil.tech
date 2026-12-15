@@ -11,6 +11,7 @@ typedef struct {
 } LilAppearance;
 
 bool lil_window_appearance(LilAppearance *out);
+bool lil_preview_appearance(LilAppearance *out, int32_t mode);
 
 #ifdef __OBJC__
 #import <AppKit/AppKit.h>

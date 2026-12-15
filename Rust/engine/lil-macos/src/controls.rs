@@ -88,10 +88,62 @@ const _: () = assert!(size_of::<Spec>() == 64);
 /// [crate::window::Input::Edit]. Updating from the model never invokes the action.
 /// Off the main thread or outside a running window this has no effect.
 pub fn update(controls: &[Control<'_>], focused: Option<u32>) {
+    with_specs(controls, |specs| {
+        // SAFETY: the spec buffers live until AppKit copies them and returns.
+        unsafe { lil_window_controls(specs.as_ptr(), specs.len(), focused.unwrap_or(0)) }
+    });
+}
+
+/// Draw AppKit views over a rendered Metal image on the main thread. This
+/// uses an unordered window. Desktop backdrops and key-window focus effects
+/// can differ from a live window. Supply a document to include its text view.
+pub fn paint_preview(
+    image: &mut crate::Image,
+    scale: u32,
+    dark: bool,
+    controls: &[Control<'_>],
+    document: Option<(Rect, &str)>,
+) -> Result<(), String> {
+    let bytes = (image.width as usize)
+        .checked_mul(image.height as usize)
+        .and_then(|n| n.checked_mul(4));
+    if !matches!(scale, 1 | 2) || bytes != Some(image.pixels.len()) || image.pixels.is_empty() {
+        return Err("invalid AppKit preview size or scale".into());
+    }
+    let mut frame = [0.; 4];
+    let text = document.map(|(r, text)| {
+        frame = [r.x, r.y, r.w, r.h];
+        string(text)
+    });
+    let ok = with_specs(controls, |specs| {
+        // SAFETY: the bitmap's length was checked above. All input buffers
+        // remain valid until AppKit has finished drawing and released the context.
+        unsafe {
+            lil_preview_controls(
+                specs.as_ptr(),
+                specs.len(),
+                image.pixels.as_mut_ptr(),
+                image.width,
+                image.height,
+                scale,
+                dark,
+                frame.as_ptr(),
+                text.as_ref().map_or(null(), |s| s.as_ptr()),
+            )
+        }
+    });
+    ok.then_some(())
+        .ok_or_else(|| "cannot draw AppKit preview on this thread".into())
+}
+
+fn string(value: &str) -> CString {
+    CString::new(value).unwrap_or_else(|_| CString::new(value.replace('\0', "�")).unwrap())
+}
+
+fn with_specs<T>(controls: &[Control<'_>], f: impl FnOnce(&[Spec]) -> T) -> T {
     let mut strings = Vec::with_capacity(controls.len());
     let mut store = |value: &str| {
-        let s =
-            CString::new(value).unwrap_or_else(|_| CString::new(value.replace('\0', "�")).unwrap());
+        let s = string(value);
         let p = s.as_ptr();
         strings.push(s);
         p
@@ -158,11 +210,20 @@ pub fn update(controls: &[Control<'_>], focused: Option<u32>) {
             }
         })
         .collect();
-    // SAFETY: the specs and all CString buffers are alive for this call.
-    // AppKit copies values into its own objects and keeps no Rust pointers.
-    unsafe { lil_window_controls(specs.as_ptr(), specs.len(), focused.unwrap_or(0)) };
+    f(&specs)
 }
 
 unsafe extern "C" {
     fn lil_window_controls(specs: *const Spec, count: usize, focused: u32);
+    fn lil_preview_controls(
+        specs: *const Spec,
+        count: usize,
+        pixels: *mut u8,
+        width: u32,
+        height: u32,
+        scale: u32,
+        dark: bool,
+        frame: *const f32,
+        document: *const c_char,
+    ) -> bool;
 }

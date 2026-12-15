@@ -150,12 +150,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
         }];
         _editorID = identifier;
         _editor.managedFocus = _managedFocus;
-        if (!(self.window.styleMask & NSWindowStyleMaskFullSizeContentView)) {
-            _editor.appearance = nil;
-            _editor.backgroundColor = NSColor.textBackgroundColor;
-            _editor.textView.backgroundColor = _editor.backgroundColor;
-            _editor.textView.font = [NSFont preferredFontForTextStyle:NSFontTextStyleBody options:@{}];
-        }
+        if (!(self.window.styleMask & NSWindowStyleMaskFullSizeContentView)) [_editor useSystemStyle];
         if (_managedFocus) _editor.onAccessibilityFocus = ^{
             if (!view.editorIsComposing)
                 [view send:LilActivateControl event:nil key:identifier field:0 text:nil];

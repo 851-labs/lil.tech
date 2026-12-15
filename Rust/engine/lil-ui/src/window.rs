@@ -132,7 +132,7 @@ impl<'a> Window<'a> {
             }
             ["--help"] | ["-h"] => {
                 println!(
-                    "{} [--size WIDTH HEIGHT] [--action 'ID [TEXT]']... [--headless | --mcp | --inspect | --live-cli | --live-mcp | --smoke MS | --render [1|2]]",
+                    "{} [--size WIDTH HEIGHT] [--action 'ID [TEXT]']... [--headless | --mcp | --inspect | --live-cli | --live-mcp | --smoke MS | --render [1|2 [light|dark]]]",
                     self.title
                 );
                 println!(
@@ -147,6 +147,7 @@ impl<'a> Window<'a> {
             | ["--smoke", _]
             | ["--render"]
             | ["--render", "1" | "2"]
+            | ["--render", "1" | "2", "light" | "dark"]
             | ["--live-cli" | "--live-mcp"]
             | ["--live-cli" | "--live-mcp", "--smoke", _] => {
                 #[cfg(all(feature = "native", target_os = "macos"))]

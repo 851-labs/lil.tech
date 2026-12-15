@@ -20,15 +20,12 @@ pub(super) fn run<A: App>(
 ) -> Result<(), String> {
     let mode = match args {
         ["--render", ..] => {
-            let scale = if args.get(1) == Some(&"2") { 2. } else { 1. };
-            let scene = rt.draw_with(
-                Duration::ZERO,
-                DrawOptions {
-                    paragraph: Some(&mut paragraph::paint),
-                    ..DrawOptions::default()
-                },
-            );
-            return render(scene, scale);
+            let scale = if args.get(1) == Some(&"2") { 2 } else { 1 };
+            let dark = args.get(2).map(|s| *s == "dark");
+            if dark.is_some() && !options.system_style {
+                return Err("appearance previews require a system-style window".into());
+            }
+            return render(&mut rt, scale, options.system_style, dark);
         }
         [.., "--smoke", duration] => Mode::Smoke(
             duration
@@ -327,8 +324,43 @@ fn event(input: Native) -> Option<Event> {
 }
 
 /// Write a PAM stream. Convert premultiplied BGRA to straight RGBA.
-fn render(scene: Scene, scale: f32) -> Result<(), String> {
-    let mut image = lil_macos::Renderer::new()?.offscreen(&scene, scale)?;
+fn render<A: App>(
+    rt: &mut Runtime<A>,
+    scale: u32,
+    system: bool,
+    dark: Option<bool>,
+) -> Result<(), String> {
+    let palette = if system {
+        let p = lil_macos::appearance::Appearance::preview(dark)
+            .ok_or("AppKit previews require the main thread")?;
+        rt.set_system_style(Some(p.into()));
+        Some(p)
+    } else {
+        None
+    };
+    let opts = DrawOptions {
+        native_editors: system && rt.native_editors().field.is_none(),
+        paragraph: Some(&mut paragraph::paint),
+    };
+    let scene = if system {
+        rt.draw_hosted(Duration::ZERO, opts)
+    } else {
+        rt.draw_with(Duration::ZERO, opts)
+    };
+    let mut image = lil_macos::Renderer::new()?.offscreen(&scene, scale as f32)?;
+    if let Some(p) = palette {
+        let editor = rt
+            .native_editors()
+            .document
+            .map(|e| (e.bounds, e.text.as_str()));
+        lil_macos::controls::paint_preview(
+            &mut image,
+            scale,
+            p.dark,
+            &controls::views(rt),
+            editor,
+        )?;
+    }
     for pixel in image.pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
         let alpha = u32::from(pixel[3]);

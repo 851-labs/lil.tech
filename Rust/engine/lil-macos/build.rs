@@ -28,6 +28,7 @@ fn main() {
         "editor",
         "field",
         "metal",
+        "preview",
         "watch",
         "window",
     ] {

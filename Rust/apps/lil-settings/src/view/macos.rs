@@ -17,7 +17,7 @@ pub(super) fn draw(app: &Settings, ui: &mut Ui<Command>, s: SystemStyle) {
     let w = (b.w - 40.).min(580.);
     let area = Rect::new((b.w - w).floor() / 2., 14., w, b.h - 28.);
     let [tools, body, footer] = column(area, 14., [Fixed(32.), Weight(1.), Fixed(32.)]);
-    let [find, changed] = row(tools, 20., [Weight(1.), Fixed(132.)]);
+    let [find, changed] = row(tools, 18., [Weight(1.), Fixed(154.)]);
     ui.search(SEARCH, find, &app.search, "Search settings");
     ui.system_switch(
         CHANGED,

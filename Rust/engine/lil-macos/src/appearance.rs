@@ -67,6 +67,14 @@ impl Appearance {
         unsafe { lil_window_appearance(&mut result) }.then_some(result)
     }
 
+    /// Resolve a preview palette on the main thread, without changing desktop
+    /// preferences. Pass None to follow the application's effective appearance.
+    pub fn preview(dark: Option<bool>) -> Option<Self> {
+        let mut result = Self::default();
+        // SAFETY: the palette is initialized by value with no retained pointers.
+        unsafe { lil_preview_appearance(&mut result, dark.map_or(-1, i32::from)) }.then_some(result)
+    }
+
     /// Resolve one of the named system colors, including its alpha.
     pub fn color(self, name: SystemColor) -> Color {
         let [r, g, b, a] = self.colors[name as usize].map(|c| c as f32 / 255.);
@@ -76,4 +84,5 @@ impl Appearance {
 
 unsafe extern "C" {
     fn lil_window_appearance(out: *mut Appearance) -> bool;
+    fn lil_preview_appearance(out: *mut Appearance, mode: i32) -> bool;
 }

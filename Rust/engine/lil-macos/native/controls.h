@@ -17,6 +17,9 @@ typedef struct {
 } LilControlSpec;
 
 void lil_window_controls(const LilControlSpec *items, size_t count, uint32_t focused);
+bool lil_preview_controls(const LilControlSpec *items, size_t count, uint8_t *pixels,
+                          uint32_t width, uint32_t height, uint32_t scale, bool dark,
+                          const float *editor_bounds, const char *document);
 
 #ifdef __OBJC__
 #import <AppKit/AppKit.h>
