@@ -23,6 +23,9 @@ pub struct Case {
 }
 
 impl Case {
+    pub const TOP: f32 = 10.;
+    pub const INSET: f32 = 12.;
+
     const fn new(title: &'static str, height: f32, code: &'static str) -> Self {
         Self {
             title,
@@ -51,9 +54,13 @@ impl Case {
         self.code.lines().count() as f32 * 18. + 20.
     }
 
+    pub fn sample_height(&self) -> f32 {
+        self.height + 2. * Self::INSET
+    }
+
     pub fn stride(&self) -> f32 {
         // Title, padded specimen, source, then space before the next heading.
-        self.header_height() + self.height + 24. + self.source_height() + 24.
+        self.header_height() + self.sample_height() + self.source_height() + 24.
     }
 }
 

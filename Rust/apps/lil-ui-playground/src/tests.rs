@@ -59,8 +59,20 @@ fn every_page_fits_at_the_minimum_size_and_across_resizes() {
                 );
                 let base = 9000 + index as u32 * 10;
                 assert_eq!(rt.bounds(base).unwrap().h, 24.);
+                assert!(!case.hint.is_empty(), "missing hint for {page:?} {name}");
+                assert_eq!(rt.bounds(base + 1).unwrap().h, 20.);
                 for (i, el) in rt.elements().iter().enumerate() {
                     let r = el.bounds;
+                    if [DEFAULT, MINIMUM].contains(&(width, height))
+                        && el.id >= 40
+                        && el.role != Role::Label
+                    {
+                        let viewport = rt.model().sections.viewport;
+                        assert!(
+                            r.y > viewport.y && r.bottom() < viewport.bottom(),
+                            "{page:?} {name} cuts a control at {width} × {height}: {el:?}"
+                        );
+                    }
                     assert!(r.intersection(Rect::new(0., 0., 84., 44.)).is_none());
                     for other in &rt.elements()[..i] {
                         assert!(

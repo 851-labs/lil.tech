@@ -103,7 +103,7 @@ pub fn draw(app: &Playground, ui: &mut Ui<Command>) {
         }
     };
     ui.with_clip(viewport, |ui| {
-        let mut y = viewport.y + 10. - app.sections.offset.round();
+        let mut y = viewport.y + pages::Case::TOP - app.sections.offset.round();
         for (i, case) in cases.iter().enumerate() {
             if y >= viewport.bottom() {
                 break;
@@ -146,10 +146,20 @@ pub fn draw(app: &Playground, ui: &mut Ui<Command>) {
                 x,
                 title.y + case.header_height(),
                 width,
-                case.height + 24. + case.source_height(),
+                case.sample_height() + case.source_height(),
             );
-            let area = Rect::new(x + 16., card.y + 12., width - 32., case.height);
-            let code = Rect::new(x, area.bottom() + 12., width, case.source_height());
+            let area = Rect::new(
+                x + 16.,
+                card.y + pages::Case::INSET,
+                width - 32.,
+                case.height,
+            );
+            let code = Rect::new(
+                x,
+                card.y + case.sample_height(),
+                width,
+                case.source_height(),
+            );
             ui.quad(card, panel, 12., 1., edge);
             ui.with_clip(code, |ui| ui.quad(card, source, 12., 1., edge));
             ui.fill(Rect { h: 1., ..code }, edge, 0.);

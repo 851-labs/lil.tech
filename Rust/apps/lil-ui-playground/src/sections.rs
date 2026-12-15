@@ -12,9 +12,26 @@ pub struct Sections {
 }
 
 impl Sections {
+    // Where a live example would be cut by a viewport edge, in page coordinates.
+    fn sample_at(page: Page, edge: f32) -> Option<std::ops::Range<f32>> {
+        let mut y = pages::Case::TOP;
+        for case in pages::cases(page) {
+            let top = y + case.header_height();
+            let bottom = top + case.sample_height();
+            if edge > top + pages::Case::INSET && edge < bottom - pages::Case::INSET {
+                return Some(top..bottom);
+            }
+            y += case.stride();
+        }
+        None
+    }
+
     fn limit(&self, page: Page) -> f32 {
         let content: f32 = pages::cases(page).iter().map(|c| c.stride()).sum();
-        (content - self.viewport.h).max(0.)
+        let end = (content - self.viewport.h).max(0.);
+        // Leave a little space after the last snippet if stopping exactly
+        // there would leave half of the previous control under the title.
+        Self::sample_at(page, end).map_or(end, |sample| sample.end)
     }
 
     pub fn rail(&self) -> Rect {
@@ -44,6 +61,17 @@ impl Sections {
         self.index = index;
         let y: f32 = cases[..index].iter().map(|c| c.stride()).sum();
         self.offset = y.min(self.limit(page));
+        // Keep adjacent controls whole when jumping from search or the
+        // keyboard. Scrolling by hand remains continuous.
+        if let Some(next) = Self::sample_at(page, self.offset + self.viewport.h) {
+            let before = next.start - self.viewport.h;
+            if before >= 0.
+                && next.start >= y + cases[index].stride()
+                && Self::sample_at(page, before).is_none()
+            {
+                self.offset = before;
+            }
+        }
     }
 
     pub fn reveal(&mut self, page: Page, index: usize) {
