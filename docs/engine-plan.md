@@ -42,7 +42,7 @@ The prototype already [moves focus on close](https://github.com/851-labs/lil.tec
 
 At 60 Hz the last frame before the close was at 50 ms. The pane spent another 15 ms opening. The original window [applied the close](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-app/src/view.rs#L126-L158) before [advancing the whole frame](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-app/src/view.rs#L318-L337), so we lost those 15 ms.
 
-The [session](../Rust/crates/lil-session/src/lib.rs) now advances motion to the timestamp of each keyboard action, then applies it. Actions with the same timestamp run in arrival order. The [window](../Rust/crates/lil-app/src/view.rs) uses the time it receives the key because GPUI’s key event doesn’t include a hardware timestamp.
+The [session](../Rust/crates/lil-session/src/lib.rs) advances motion to the timestamp of each keyboard action, then applies it. Actions with the same timestamp run in arrival order. The [window](../Rust/crates/lil-app/src/host.rs) measures both input and display callbacks with `CACurrentMediaTime()`. This is when AppKit delivers the event. Time spent waiting for delivery is still worth measuring.
 
 ## Testing the timing
 
@@ -56,7 +56,7 @@ The tests use a simulated clock. They can tell us which tab was selected. To mea
 
 ## Where animations run
 
-I’d start on the **CPU, on the UI thread**. Rust keeps each spring’s position, velocity and target together with layout and focus. On macOS, AppKit delivers input. A [display link](https://developer.apple.com/documentation/quartzcore/cametaldisplaylink) tells us when to prepare a frame. Metal draws the result on the GPU. Once the last spring settles and nothing else needs drawing, we stop asking for frames.
+Motion runs on the **CPU, on the UI thread**. Rust keeps each spring’s position, velocity and target together with layout and focus. On macOS, AppKit delivers input. A [display link](https://developer.apple.com/documentation/quartzcore/cametaldisplaylink) tells us when to prepare a frame. Metal draws the result on the GPU. Once the last spring settles and nothing else needs drawing, we stop asking for frames.
 
 Cheng Lou’s [animation guide](https://github.com/chenglou/chenguini/blob/b4518d493e14cebdf1a752245a4b8bf79c9dde03/docs/Animation.md#L3-L16) explains why the app should control motion during a gesture. He [leaves threading open](https://x.com/_chenglou/status/2100383764979609873). Starting on one thread is our choice. We can measure whether text layout or another task needs its own worker.
 
@@ -65,7 +65,7 @@ Cheng Lou’s [animation guide](https://github.com/chenglou/chenguini/blob/b4518
 The [crate map](architecture.md) shows where each step fits.
 
 1. **Run without a window.** We can now supply input and time, then read [the current frame](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-layout/src/workspace.rs#L574-L627). The tests vary the redraw schedule and check which tab gets selected and how wide a closing pane is.
-2. **Draw the split offscreen.** The [existing GPUI demo](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-app/src/offscreen.rs#L1-L19) uses an invisible window. We can compare its output with our renderer at 1× and 2×. Look for a gap at the divider, text outside a pane or a focus ring behind the wrong tab.
+2. **Draw the split offscreen.** The [native replay](experiments/native-rendering.md) and the live window draw the same scene. Compare the focus ring, gaps and text clipping at 1× and 2×.
 3. **Try it in a real window.** Keep window creation, input, text and GPU calls in a small macOS layer. Call the OS directly from Rust to avoid third-party dependencies. Linux and Windows can supply their own implementations later. Measure input to display, idle wakeups and the first key after rest.
 4. **Select a tab from outside the window.** A [click](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-app/src/view.rs#L237-L246) and a [shortcut](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-layout/src/workspace.rs#L909-L934) already end up in the same Rust function. Let a command select a tab by workspace and tab ID. Return the active tab and focused pane. Test it after reordering tabs, then after closing the target. A closed tab should return an error even if you can still see it shrinking.
 

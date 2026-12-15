@@ -8,7 +8,7 @@ I’d use **modules** to separate code that changes for different reasons. I’d
 
 **On this page**
 
-- [Why add a fourth crate?](#why-add-a-fourth-crate)
+- [Why separate the session?](#why-separate-the-session)
 - [Where the code goes](#where-the-code-goes)
 - [Selecting a tab](#selecting-a-tab)
 - [Trying a different spring solver](#trying-a-different-spring-solver)
@@ -16,7 +16,7 @@ I’d use **modules** to separate code that changes for different reasons. I’d
 - [Native windows and editable apps](#native-windows-and-editable-apps)
 - [Rust projects worth reading](#rust-projects-worth-reading)
 
-## Why add a fourth crate?
+## Why separate the session?
 
 Hold the shortcut for Next Tab. The [window](../Rust/crates/lil-app/src/view.rs) knows which key is down. The [session](../Rust/crates/lil-session/src/lib.rs) decides whether a repeat counts. The [headless test](experiments/behavior.md#hold-next-tab) can send the same repeats without opening a window or copying that rule.
 
@@ -31,7 +31,7 @@ window          input and time     tabs and panes     springs
                 headless tests
 ```
 
-[`lil-app`](../Rust/crates/lil-app/Cargo.toml) also depends on GPUI, `lil-layout` for drawing types and `lil-motion` for the slow-motion effect. Run `cargo tree -p lil-session --edges normal` from `Rust/` to check the dependencies of the session.
+[`lil-app`](../Rust/crates/lil-app/Cargo.toml) also uses `lil-layout` for geometry, `lil-motion` for slow motion and `lil-scene` to describe what to draw. [`lil-macos`](../Rust/crates/lil-macos/src/lib.rs) draws that scene. Run `cargo tree --locked --offline` from `Rust/` to see every dependency.
 
 The session owns a `Workspace` and decides when to issue each operation. Layout decides what the operation does to the panes. A script can select a tab without caring how fast someone can hold down a key.
 
@@ -44,8 +44,9 @@ Rust/crates/
 ├── lil-app/
 │   └── src/
 │       ├── main.rs         Open the window and connect it to a session
-│       ├── commands.rs     Map GPUI shortcuts to actions
-│       ├── clock.rs        Track time between callbacks or step a replay
+│       ├── commands.rs     Map shortcuts to actions
+│       ├── host.rs         Handle input, advance time and schedule redraws
+│       ├── scene.rs        Draw and hit-test the same pane and tab geometry
 │       ├── view.rs         Translate events, draw a frame and request redraws
 │       ├── theme.rs        Colors, fonts and spacing
 │       ├── demo.rs         Play a scripted sequence of actions
@@ -63,6 +64,7 @@ Rust/crates/
 │       ├── lib.rs          Export the types callers need
 │       ├── tree.rs         Split weights, pane sizes and removal
 │       └── workspace.rs    Tabs, focus, pane operations and frame geometry
+├── lil-macos/             AppKit window, display link, Core Text and Metal
 ├── lil-geometry/          Rectangles in points, intersections, axes and directions
 ├── lil-scene/             Ordered shapes, text and nested clips for one frame
 └── lil-motion/
@@ -70,7 +72,7 @@ Rust/crates/
         └── lib.rs          Spring state, solver, retargeting and when to stop
 ```
 
-**The caller supplies time.** The [window clock](../Rust/crates/lil-app/src/clock.rs) measures time between key callbacks and redraws. A test supplies exact timestamps. For a close at 65 ms, the session advances motion to 65 ms, then closes the pane. Actions with the same timestamp run in arrival order. Reading a frame twice leaves the state alone.
+**The caller supplies time.** The [window clock](../Rust/crates/lil-app/src/host.rs) measures time between key callbacks and redraws. A test supplies exact timestamps. For a close at 65 ms, the session advances motion to 65 ms, then closes the pane. Actions with the same timestamp run in arrival order. Reading a frame twice leaves the state alone.
 
 Spring calculations run on the CPU, on the UI thread in the app. `session.advance_to(at)` returns whether the workspace is still moving. The window requests another frame while motion, slow mode or the demo needs one.
 
@@ -107,7 +109,7 @@ I’d keep the closed-form solver. It can advance over a long pause in one calcu
 | --- | --- |
 | Compare two ways to estimate drag speed | Two private functions with the same input samples. Replay one drag through both. |
 | Make a long file easier to read | Move related code into a private module. About half of [`workspace.rs`](../Rust/crates/lil-layout/src/workspace.rs) is tests. |
-| Keep GPUI out of headless tests | Give the session its own [dependency list](../Rust/crates/lil-session/Cargo.toml). |
+| Keep AppKit out of headless tests | Give the session its own [dependency list](../Rust/crates/lil-session/Cargo.toml). |
 | Let multiple backends implement a service | Define the smallest trait the caller needs once we know how the implementations differ. |
 | Speed up building after an edit | [Measure the build](https://doc.rust-lang.org/cargo/reference/timings.html) before splitting. A long chain of crates can leave each waiting for the previous one. |
 
@@ -119,13 +121,13 @@ Start with private helpers. Use [`pub(super)` or `pub(crate)`](https://doc.rust-
 
 | When | What I’d add |
 | --- | --- |
-| We draw the first native macOS window | `lil-macos` with `window`, `events`, `display_link`, `metal` and `core_text` modules. Keep native handles and unsafe calls here. Add text input and accessibility as we support them. |
+| The macOS window needs another OS service | Put the native calls in [`lil-macos`](../Rust/crates/lil-macos). Its `native` directory contains the Objective-C adapters. Rust owns the window logic, text masks and drawing commands. |
 | The multiplexer and an app both need to draw text and controls | `lil-ui` with `controls`, `layout`, `text`, `paint`, `hit_test` and `accessibility` modules. The host converts pane rectangles into space for controls. |
 | An agent connects to the host | Start `cli` and `mcp` as modules in `lil-app`. Have both read the same action descriptions. Keep permission checks and workspace lookup together in the host. |
 | We bring up Windows or Linux | Add `lil-windows` or `lil-linux`. Each translates native events and draws the same portable commands. The executable chooses a backend. The session stays independent of the OS. |
 | An edited app runs in a separate process | Start with the [mail filter](experiments/mail-filter.md). Extract `lil-protocol` when both programs need the same versioned requests, replies and errors. Keep app-specific actions such as `save_filter` in the app. |
 
-The native engine can use Rust’s standard library, our own crates and OS APIs. The [prototype’s GPUI dependencies](../Rust/Cargo.toml) can go once the native path works. Rebuilding one crate and replacing a running app are separate problems. For live editing we also need to preserve state, check the new version and [keep the last working one available](apps.md#editing-an-installed-app).
+The [Rust workspace](../Rust/Cargo.toml) uses the standard library, our crates and OS APIs. For live editing we also need to preserve state, check the new version and [keep the last working one available](apps.md#editing-an-installed-app).
 
 ## Rust projects worth reading
 

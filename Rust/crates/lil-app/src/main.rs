@@ -1,102 +1,72 @@
-//! lil: the start of the next lil.tech, on GPUI. For now it's a window manager: tabs, each
-//! divided into panes by splits, where everything that changes is animated and every animation
-//! can be interrupted.
+//! Render a multiplexer session with the native backend.
 
-mod clock;
 mod commands;
 mod demo;
-#[cfg(feature = "offscreen")]
+#[cfg(target_os = "macos")]
+mod host;
 mod offscreen;
+mod scene;
 mod theme;
 mod view;
 
-use gpui::{
-    App, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions, actions,
-    point, prelude::*, px, size,
-};
+#[cfg(target_os = "macos")]
+fn run() -> Result<(), String> {
+    use lil_macos::Renderer;
+    use std::io::{self, Write};
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let usage = "usage: lil [--demo] [--smoke MS] | --render [demo|tabs|hold] [--scale 1|2]";
+    let mut args = args.into_iter().peekable();
+    if args.next_if_eq(&"--render").is_none() {
+        let demo = args.next_if_eq(&"--demo").is_some();
+        let smoke = if args.next_if_eq(&"--smoke").is_some() {
+            Some(args.next().and_then(|s| s.parse().ok()).ok_or(usage)?)
+        } else {
+            None
+        };
+        if args.next().is_some() {
+            return Err(usage.into());
+        }
+        return host::open(demo, smoke);
+    }
+    let name = args.next_if(|arg| !arg.starts_with('-'));
+    let scene = offscreen::Scene::named(name).ok_or(usage)?;
+    let scale = match (args.next(), args.next()) {
+        (None, None) | (Some("--scale"), Some("1")) => 1.,
+        (Some("--scale"), Some("2")) => 2.,
+        _ => return Err(usage.into()),
+    };
+    if args.next().is_some() {
+        return Err(usage.into());
+    }
 
-use crate::view::WorkspaceView;
+    let mut renderer = Renderer::new()?;
+    let mut output = io::stdout().lock();
+    offscreen::render(scene, |scene| {
+        let mut image = renderer.offscreen(scene, scale)?;
+        // The window's background is opaque. PAM uses RGBA, Metal uses BGRA.
+        for pixel in image.pixels.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+        }
+        writeln!(
+            output,
+            "P7\nWIDTH {}\nHEIGHT {}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR",
+            image.width, image.height
+        )
+        .and_then(|()| output.write_all(&image.pixels))
+        .map_err(|e| e.to_string())
+    })
+    .map(|_| ())
+}
 
-actions!(lil, [Quit]);
+#[cfg(not(target_os = "macos"))]
+fn run() -> Result<(), String> {
+    Err("the native renderer currently needs macOS".into())
+}
 
 fn main() {
-    // `--demo` plays the scripted demo a few seconds after launch (time to start a recording), in
-    // a smaller window, so that what's in it is larger in a video.
-    let demo = std::env::args().any(|argument| argument == "--demo");
-    // `--render` plays a scene without a screen, and writes the frames to standard output.
-    #[cfg(feature = "offscreen")]
-    let scene = {
-        let arguments: Vec<String> = std::env::args().collect();
-        let at = arguments.iter().position(|argument| argument == "--render");
-        at.map(|at| {
-            let name = arguments.get(at + 1).map(String::as_str);
-            offscreen::Scene::named(name).unwrap_or_else(|| {
-                eprintln!("lil: --render plays `demo`, `tabs` or `hold`");
-                std::process::exit(2);
-            })
-        })
-    };
-    #[cfg(not(feature = "offscreen"))]
-    let scene: Option<()> = None;
-    let render = scene.is_some();
-    let window_size = if demo || render {
-        size(px(820.), px(560.))
-    } else {
-        size(px(1040.), px(680.))
-    };
-    // Offscreen playback starts once its fixed clock is ready.
-    let demo_after = (demo && !render).then_some(4.0);
-
-    gpui_platform::application().run(move |cx: &mut App| {
-        cx.bind_keys(commands::key_bindings());
-        cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-        cx.on_action(|_: &Quit, cx| cx.quit());
-        cx.set_menus([Menu::new("lil").items([MenuItem::action("Quit lil", Quit)])]);
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                cx.quit();
-            }
-        })
-        .detach();
-
-        let mut options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                window_size,
-                cx,
-            ))),
-            // The tab bar is the title bar: the view draws it and moves the window from it.
-            titlebar: Some(TitlebarOptions {
-                title: Some("lil".into()),
-                appears_transparent: true,
-                traffic_light_position: Some(point(px(14.), px(14.))),
-            }),
-            app_owns_titlebar_drag: true,
-            window_min_size: Some(size(px(520.), px(340.))),
-            // A window that's rendered offscreen never shows up.
-            show: !render,
-            focus: !render,
-            ..Default::default()
-        };
-        if demo {
-            // GPUI draws a window that isn't the active one, or a Mac in Low Power Mode, at 30
-            // frames a second. The demo is for watching (and recording), so it gets every frame.
-            options.inactive_frame_interval = None;
-            options.low_power_frame_interval = None;
-        }
-        let window = cx
-            .open_window(options, |window, cx| {
-                cx.new(|cx| WorkspaceView::new(demo_after, window, cx))
-            })
-            .expect("the window opens");
-        #[cfg(feature = "offscreen")]
-        if let Some(scene) = scene {
-            offscreen::render(scene, window, cx);
-        }
-        // Only a build that can render offscreen has a use for the handle.
-        let _ = window;
-        if !render {
-            cx.activate(true);
-        }
-    });
+    if let Err(error) = run() {
+        eprintln!("lil: {error}");
+        std::process::exit(1);
+    }
 }

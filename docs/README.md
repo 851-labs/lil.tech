@@ -2,9 +2,9 @@
 
 The prototype is a window manager. Open a tab, split a pane, then close it before it finishes opening. Focus changes immediately and the panes keep moving. We want that behavior to hold when each pane contains a real app.
 
-Our goal is a **native Rust engine with no third-party dependencies**. You can already run the multiplexer without a window. [lil-session](../Rust/crates/lil-session/src/lib.rs) handles workspace actions and time, [lil-layout](../Rust/crates/lil-layout/src/workspace.rs) calculates pane geometry and [lil-motion](../Rust/crates/lil-motion/src/lib.rs) moves the springs. These three crates depend only on our code and the Rust standard library.
+The Rust workspace builds **offline with zero third-party dependencies**. [lil-session](../Rust/crates/lil-session/src/lib.rs) handles workspace actions and time, [lil-layout](../Rust/crates/lil-layout/src/workspace.rs) calculates pane geometry and [lil-motion](../Rust/crates/lil-motion/src/lib.rs) moves the springs. All three run headless.
 
-The prototype still uses [GPUI](research/gpui.md) to open a window, receive events and draw. On macOS we plan to call [AppKit](research/appkit.md), Core Text and Metal directly.
+On macOS, [lil-macos](../Rust/crates/lil-macos/src/lib.rs) opens the window with [AppKit](research/appkit.md), draws text with Core Text and presents each frame with Metal. We [compared the output](experiments/native-rendering.md#comparison-with-the-prototype) with the original [GPUI prototype](research/gpui.md).
 
 ## Start here
 
@@ -22,14 +22,30 @@ The prototype still uses [GPUI](research/gpui.md) to open a window, receive even
 
 ## Try the prototype
 
-On macOS with Xcode and the [pinned Rust toolchain](../Rust/rust-toolchain.toml) installed, run the demo from the repository root.
+On macOS 14 or later with Xcode and the [pinned Rust toolchain](../Rust/rust-toolchain.toml) installed, run the demo from the repository root.
 
 ```sh
 cd Rust
-cargo run -p lil-app -- --demo
+cargo run --offline --locked -p lil-app -- --demo
 ```
 
-The [demo](../Rust/crates/lil-app/src/demo.rs) starts after four seconds. Watch how the panes change direction when the next command arrives. Run `cargo run -p lil-app` from `Rust/` to try the [keyboard shortcuts](../Rust/crates/lil-app/src/commands.rs) yourself.
+The [demo](../Rust/crates/lil-app/src/demo.rs) starts after four seconds. Run `cargo run -p lil-app` from `Rust/` for an empty workspace. Try pressing ⌘D, then ⌘W while the split is still opening.
+
+| [Shortcut](../Rust/crates/lil-app/src/commands.rs) | Action |
+| --- | --- |
+| ⌘D / ⇧⌘D | Split right / down |
+| ⌥⌘D / ⇧⌥⌘D | Split left / up |
+| ⌘W / ⇧⌘W | Close the current pane / tab |
+| ⌘T / ⌘1 through ⌘9 | Create a tab / select by position |
+| ⌘[ or ⌘] | Focus the previous or next pane |
+| ⇧⌘[ or ⇧⌘] | Select the previous or next tab |
+| ⌥⌘ + arrow / ⌃⌘ + arrow | Focus a neighbor / resize a pane |
+| ⇧⌘ + arrow / ⇧⌃⌘ + arrow | Swap panes / move a pane to the edge |
+| ⇧⌥⌘ + left or right | Move a tab |
+| ⇧⌘Return | Zoom a pane |
+| ⇧⌘M / ⇧⌘P | Toggle slow motion / play or stop the demo |
+
+Drag a divider to resize a split, or drag a tab past the middle of another tab to reorder them. You can grab a tab while it’s still moving.
 
 ## Local checks
 
@@ -46,7 +62,7 @@ Run `git hook run pre-commit` to check what you’ve staged. A failed check stop
 
 GitHub accepts direct pushes from anyone with write access. The hook runs only in clones that enable it. GitHub Actions still handles [site deployments](../.github/workflows/main.yml) and [preview deployments](../.github/workflows/pr.yml) for pull requests.
 
-## How the new engine should draw a frame
+## How the window draws a frame
 
 1. **Read input in order.** Several mouse moves can arrive between frames. Keep each timestamp so we can [estimate the tab’s speed](research/chenguini.md#how-the-flick-demo-picks-a-corner) when you let go.
 2. **Advance motion to the input time.** A spring has a position, velocity and target. When you close a sidebar halfway through opening it, the target changes. The sidebar can keep opening briefly as it slows down. [Rune](research/rune.md#interrupting-an-animation) and [SwiftUI](research/swiftui.md#reversing-a-spring) show how this works.

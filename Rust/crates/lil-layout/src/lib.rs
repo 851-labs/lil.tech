@@ -1,7 +1,7 @@
 //! lil's window manager: tabs, each divided into panes by splits, and how all of it moves.
 //!
-//! There's no drawing here and no GPUI: a [`Workspace`] takes operations and time, and gives
-//! back rectangles. `lil-app` draws them.
+//! A [`Workspace`] takes operations and time and gives back rectangles.
+//! The app decides how to draw them.
 
 mod tree;
 mod workspace;

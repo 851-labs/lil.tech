@@ -1,35 +1,20 @@
-//! Plays a scene without a screen: `lil --render`, in a build with the `offscreen` feature.
-//!
-//! GPUI only draws a window that's visible, so with the screen locked, or the window covered,
-//! nothing moves and there's nothing to record. Here the window is never shown. Each frame is
-//! drawn by hand, a sixtieth of a second of the motion's time after the last, rendered to a
-//! texture, and written to standard output as a PAM image, which `ffmpeg` reads as a stream:
+//! Play a scene at 60 frames per second of simulated time without opening a window.
+//! The driver writes each frame to standard output as a PAM image.
 //!
 //! ```sh
-//! cargo run -p lil-app --features offscreen -- --render |
+//! cargo run -p lil-app -- --render |
 //!     ffmpeg -f image2pipe -c:v pam -framerate 60 -i - -pix_fmt yuv420p demo.mp4
 //! ```
 //!
-//! `--render` plays the demo, `--render tabs` drags tabs about, and `--render hold` holds keys
-//! down. Those two scenes have a pointer and a keyboard of their own: presses, moves, releases
-//! and key repeats go into the window as mouse and key events, the way the system's would, so
-//! they go through the same hit testing, key bindings and listeners.
-//!
-//! It shows what the app draws, at exactly 60 frames a second however long a frame took to
-//! draw. It says nothing about how smoothly the app runs on a screen: for that, record the screen.
+//! `--render` plays the demo. `--render tabs` drags tabs and `--render hold` holds
+//! shortcuts. Both use the same pointer and key handlers as the window.
 
-use std::io::Write;
-use std::time::Duration;
-
-use gpui::{
-    App, AppContext, Entity, KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PlatformInput, Window, WindowHandle, point, px,
-};
+use crate::scene::Hit;
+use crate::view::{Pointer, View};
 use lil_layout::{Direction, TabId};
 use lil_session::Action;
 
-use crate::commands::Command;
-use crate::view::WorkspaceView;
+use crate::commands::{CMD, Command, SHIFT};
 
 /// The motion's time between two frames.
 const STEP: f32 = 1.0 / 60.0;
@@ -43,7 +28,7 @@ const REPEAT_EVERY: f32 = 1.0 / 30.0;
 /// What to play.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Scene {
-    /// The demo's script, which the view plays itself.
+    /// The driver plays the same script as the live window.
     Demo,
     /// Tabs dragged along the tab bar, and interrupted while they are.
     Tabs,
@@ -77,13 +62,13 @@ enum Step {
     Run(Action),
     /// Moves the pointer onto a tab, wherever the tab is by then, slowing down as it arrives.
     ToTab(u32, f32),
-    /// Moves the pointer to a point along the tab bar, from 0 at its left end to 1 at its right,
-    /// at a steady speed: let go right after, the pointer is still moving.
+    /// Move at constant speed from the current position to a fraction of the bar's width.
+    /// An immediate release carries that velocity into the throw.
     ToBar(f32, f32),
     Press,
     Release,
-    /// Holds a key down for this long: one press, then repeats.
-    Hold(&'static str, f32),
+    /// Unmodified key, modifier flags and seconds to hold for.
+    Hold(char, u32, f32),
 }
 
 use Step::*;
@@ -156,9 +141,9 @@ const HOLD: &[Step] = &[
     Run(Action::GoToTab(0)),
     Wait(1.0),
     // Next tab, held: every tab in turn, round the end and on. Then back the other way.
-    Hold("cmd-shift-]", 3.0),
+    Hold(']', CMD | SHIFT, 3.0),
     Wait(0.9),
-    Hold("cmd-shift-[", 1.6),
+    Hold('[', CMD | SHIFT, 1.6),
     Wait(0.9),
     // Four panes, and next pane held: the ring goes round them.
     Run(Action::Split(Direction::Right)),
@@ -169,12 +154,12 @@ const HOLD: &[Step] = &[
     Wait(0.15),
     Run(Action::Split(Direction::Down)),
     Wait(0.9),
-    Hold("cmd-]", 2.0),
+    Hold(']', CMD, 2.0),
     Wait(0.7),
     // Zoom, held: it zooms once.
-    Hold("cmd-shift-enter", 1.0),
+    Hold('\r', CMD | SHIFT, 1.0),
     Wait(0.4),
-    Hold("cmd-shift-enter", 0.1),
+    Hold('\r', CMD | SHIFT, 0.1),
     Wait(0.6),
 ];
 
@@ -190,6 +175,7 @@ struct Play {
     pressed: bool,
     /// How many key events the step that's under way has sent.
     keys_sent: usize,
+    caption: Option<String>,
 }
 
 impl Play {
@@ -197,83 +183,46 @@ impl Play {
         self.next == self.steps.len()
     }
 
-    /// Does what the scene does in the next `dt` seconds.
-    fn advance(
-        &mut self,
-        mut dt: f32,
-        view: &Entity<WorkspaceView>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Result<(), String> {
+    fn advance(&mut self, mut dt: f32, view: &mut View) -> Result<(), String> {
         while let Some(&step) = self.steps.get(self.next) {
             let seconds = match step {
-                Wait(seconds) | ToTab(_, seconds) | ToBar(_, seconds) | Hold(_, seconds) => seconds,
+                Wait(seconds) | ToTab(_, seconds) | ToBar(_, seconds) => seconds,
                 Run(action) => {
-                    view.update(cx, |view, cx| view.run(Command::Workspace(action), cx));
+                    view.run(Command::Workspace(action));
                     0.0
                 }
                 Press => {
                     // A press that misses the tabs would drag the window instead.
                     let (x, y) = self.pointer;
-                    let on_a_tab = view.read(cx).workspace().frame().tabs.iter().any(|tab| {
-                        x >= tab.pill.x
-                            && x < tab.pill.right()
-                            && y >= tab.pill.y
-                            && y < tab.pill.bottom()
-                    });
-                    if !on_a_tab {
+                    if !matches!(view.hit(x, y), Hit::Tab(_)) {
                         return Err(format!("step {}: no tab at {x}, {y} to press", self.next));
                     }
                     self.pressed = true;
-                    self.send(window, cx, |position, modifiers| {
-                        PlatformInput::MouseDown(MouseDownEvent {
-                            button: MouseButton::Left,
-                            position,
-                            modifiers,
-                            click_count: 1,
-                            first_mouse: false,
-                        })
-                    });
+                    view.pointer(Pointer::Press, x, y);
                     0.0
                 }
                 Release => {
                     self.pressed = false;
-                    self.send(window, cx, |position, modifiers| {
-                        PlatformInput::MouseUp(MouseUpEvent {
-                            button: MouseButton::Left,
-                            position,
-                            modifiers,
-                            click_count: 1,
-                        })
-                    });
+                    view.pointer(Pointer::Release, self.pointer.0, self.pointer.1);
                     0.0
                 }
+                Hold(key, modifiers, seconds) => {
+                    // Submit every OS repeat. The session decides which ones count.
+                    let due = if self.elapsed < REPEAT_AFTER {
+                        1
+                    } else {
+                        2 + ((self.elapsed - REPEAT_AFTER) / REPEAT_EVERY) as usize
+                    };
+                    if self.keys_sent == 0 {
+                        self.caption = Some(holding(key, modifiers));
+                    }
+                    while self.keys_sent < due {
+                        view.key(key as u32, modifiers, self.keys_sent > 0);
+                        self.keys_sent += 1;
+                    }
+                    seconds
+                }
             };
-            if let Hold(key, _) = step {
-                // The press, then a repeat for every interval the key has been down past the
-                // wait before repeating. The key events of a frame arrive before it's drawn.
-                let due = if self.elapsed < REPEAT_AFTER {
-                    1
-                } else {
-                    2 + ((self.elapsed - REPEAT_AFTER) / REPEAT_EVERY) as usize
-                };
-                if self.keys_sent == 0 {
-                    let caption = format!("holding {}", shortcut(key));
-                    view.update(cx, |view, _| view.draw_caption(Some(caption)));
-                }
-                while self.keys_sent < due {
-                    let keystroke = Keystroke::parse(key).map_err(|error| error.to_string())?;
-                    window.dispatch_event(
-                        PlatformInput::KeyDown(KeyDownEvent {
-                            keystroke,
-                            is_held: self.keys_sent > 0,
-                            prefer_character_input: false,
-                        }),
-                        cx,
-                    );
-                    self.keys_sent += 1;
-                }
-            }
             let used = dt.min(seconds - self.elapsed);
             self.elapsed += used;
             dt -= used;
@@ -282,15 +231,13 @@ impl Play {
             } else {
                 1.0
             };
-            let workspace = view.read(cx).workspace();
-            let bar = workspace.bar();
             let target = match step {
                 ToTab(id, _) => {
-                    let tabs = workspace.frame().tabs;
+                    let tabs = view.session.workspace().frame().tabs;
                     let tab = tabs.iter().find(|tab| tab.id == TabId(id));
-                    let tab = tab.ok_or(format!("step {}: there's no tab {id}", self.next))?;
-                    // Smoothstep: it slows down as it arrives. It arrives beside the tab's name,
-                    // not on it.
+                    let tab =
+                        tab.ok_or_else(|| format!("step {}: there's no tab {id}", self.next))?;
+                    // Smoothstep slows the pointer as it arrives beside the tab's name.
                     let eased = progress * progress * (3.0 - 2.0 * progress);
                     Some((
                         tab.pill.x + tab.pill.w * 0.78,
@@ -299,6 +246,7 @@ impl Play {
                     ))
                 }
                 ToBar(fraction, _) => {
+                    let bar = view.session.workspace().bar();
                     Some((bar.x + bar.w * fraction, bar.y + bar.h / 2.0, progress))
                 }
                 _ => None,
@@ -309,13 +257,19 @@ impl Play {
                     from_x + (x - from_x) * progress,
                     from_y + (y - from_y) * progress,
                 );
-                self.send_move(window, cx);
+                view.pointer(
+                    Pointer::Move {
+                        pressed: self.pressed,
+                    },
+                    self.pointer.0,
+                    self.pointer.1,
+                );
             }
             if self.elapsed < seconds {
                 // The step isn't over, and the time is used up.
                 break;
             }
-            let workspace = view.read(cx).workspace();
+            let workspace = view.session.workspace();
             eprintln!(
                 "{:>2} {step:?}: tabs {:?}, active {:?}, held {:?}",
                 self.next,
@@ -327,126 +281,110 @@ impl Play {
                 workspace.active_tab().0,
                 workspace.held_tab().map(|id| id.0),
             );
-            if matches!(step, Hold(..)) {
-                view.update(cx, |view, _| view.draw_caption(None));
-            }
+            self.caption = None;
             self.next += 1;
             self.elapsed = 0.0;
             self.keys_sent = 0;
             self.from = self.pointer;
         }
-        if self.steps.iter().any(|step| matches!(step, Press)) {
-            let ((x, y), pressed) = (self.pointer, self.pressed);
-            view.update(cx, |view, _| view.draw_pointer(x, y, pressed));
-        }
         Ok(())
     }
+}
 
-    fn send_move(&self, window: &mut Window, cx: &mut App) {
-        self.send(window, cx, |position, modifiers| {
-            PlatformInput::MouseMove(MouseMoveEvent {
-                position,
-                pressed_button: self.pressed.then_some(MouseButton::Left),
-                modifiers,
+fn holding(key: char, modifiers: u32) -> String {
+    let cmd = if modifiers & CMD != 0 { "⌘" } else { "" };
+    let shift = if modifiers & SHIFT != 0 { "⇧" } else { "" };
+    let key = if key == '\r' {
+        '↩'
+    } else {
+        key.to_ascii_uppercase()
+    };
+    format!("holding {cmd}{shift}{key}")
+}
+
+pub fn render(
+    scene: Scene,
+    mut present: impl FnMut(&lil_scene::Scene) -> Result<(), String>,
+) -> Result<View, String> {
+    let mut view = View::new(820., 560., (scene == Scene::Demo).then_some(0.5));
+
+    // Start below the tab bar or outside the window. The real cursor should
+    // never highlight a divider as it passes underneath.
+    let pointer = match scene {
+        Scene::Tabs => (520.0, 150.0),
+        Scene::Hold | Scene::Demo => (-1.0, -1.0),
+    };
+    view.pointer(Pointer::Move { pressed: false }, pointer.0, pointer.1);
+    let mut play = Play {
+        steps: scene.steps(),
+        next: 0,
+        elapsed: 0.0,
+        from: pointer,
+        pointer,
+        pressed: false,
+        keys_sent: 0,
+        caption: None,
+    };
+    let mut at_rest = 0;
+    while at_rest < TAIL {
+        play.advance(STEP, &mut view)?;
+        let (x, y) = play.pointer;
+        let cursor = (scene == Scene::Tabs).then_some((x, y, play.pressed));
+        view.overlay.caption.clone_from(&play.caption);
+        view.overlay.pointer = cursor;
+        let idle = !view.step(STEP);
+        present(&view.draw())?;
+        at_rest = if play.is_over() && idle {
+            at_rest + 1
+        } else {
+            0
+        };
+    }
+    Ok(view)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_three_scripts_settle_and_release_their_input() {
+        for scene in [Scene::Demo, Scene::Tabs, Scene::Hold] {
+            let mut frames = 0;
+            let mut view = render(scene, |drawing| {
+                frames += 1;
+                assert!(!drawing.commands().is_empty());
+                assert!(frames < 1800, "{scene:?} still moving after 30 seconds");
+                Ok(())
             })
-        });
-    }
-
-    /// Puts a mouse event into the window, at the pointer.
-    fn send(
-        &self,
-        window: &mut Window,
-        cx: &mut App,
-        event: impl FnOnce(gpui::Point<gpui::Pixels>, Modifiers) -> PlatformInput,
-    ) {
-        let position = point(px(self.pointer.0), px(self.pointer.1));
-        window.dispatch_event(event(position, Modifiers::default()), cx);
-    }
-}
-
-/// A key binding's keys, as macOS writes shortcuts: `⌘⇧]`.
-fn shortcut(keys: &str) -> String {
-    keys.split('-')
-        .map(|key| match key {
-            "cmd" => "⌘".to_string(),
-            "shift" => "⇧".to_string(),
-            "alt" => "⌥".to_string(),
-            "ctrl" => "⌃".to_string(),
-            "enter" => "↩".to_string(),
-            key => key.to_uppercase(),
-        })
-        .collect()
-}
-
-pub fn render(scene: Scene, window: WindowHandle<WorkspaceView>, cx: &mut App) {
-    cx.spawn(async move |cx| {
-        // Let the window finish opening before the first frame.
-        cx.background_executor()
-            .timer(Duration::from_millis(200))
-            .await;
-        let Ok(view) = window.entity(cx) else { return };
-        view.update(cx, |view, _| view.start_replay(STEP, scene == Scene::Demo));
-
-        // Even a hidden window inherits the real cursor position. A moving
-        // divider can pass under it and light up in an otherwise identical run.
-        let pointer = match scene {
-            Scene::Tabs => (520.0, 150.0), // Below the tab bar, on its way in.
-            Scene::Hold | Scene::Demo => (-1.0, -1.0),
-        };
-        let mut play = Play {
-            steps: scene.steps(),
-            next: 0,
-            elapsed: 0.0,
-            from: pointer,
-            pointer,
-            pressed: false,
-            keys_sent: 0,
-        };
-        let Ok(()) = cx.update_window(window.into(), |_, window, cx| play.send_move(window, cx))
-        else {
-            return;
-        };
-        let mut output = std::io::stdout().lock();
-        let mut at_rest = 0;
-        while at_rest < TAIL {
-            let image = cx.update_window(window.into(), |_, window, cx| {
-                if !play.steps.is_empty() {
-                    play.advance(STEP, &view, window, cx)?;
+            .unwrap();
+            assert!(!view.step(STEP));
+            assert!(!view.session.has_pointer_capture());
+            let workspace = view.session.workspace();
+            let tabs: Vec<_> = workspace.tab_ids().into_iter().map(|tab| tab.0).collect();
+            match scene {
+                Scene::Demo => assert_eq!(tabs, [1]),
+                Scene::Tabs => {
+                    assert_eq!(tabs, [1, 5, 4, 2]);
+                    assert_eq!(workspace.active_tab(), TabId(4));
                 }
-                view.update(cx, |_, cx| cx.notify());
-                window.draw(cx).clear(cx);
-                window
-                    .render_to_image()
-                    .map_err(|error| format!("{error:#}"))
-            });
-            let image = match image.map_err(|error| format!("{error:#}")).flatten() {
-                Ok(image) => image,
-                Err(error) => {
-                    eprintln!("lil: couldn't render a frame: {error}");
-                    break;
+                Scene::Hold => {
+                    assert_eq!(tabs, [1, 2, 3, 4, 5]);
+                    assert_eq!(workspace.active_tab(), TabId(5));
+                    assert!(!workspace.is_zoomed());
                 }
-            };
-            let header = format!(
-                "P7\nWIDTH {}\nHEIGHT {}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n",
-                image.width(),
-                image.height()
-            );
-            // Whatever reads the frames may stop early.
-            if output
-                .write_all(header.as_bytes())
-                .and_then(|()| output.write_all(image.as_raw()))
-                .is_err()
-            {
-                break;
             }
-            at_rest = if play.is_over() && view.read_with(cx, |view, _| view.is_at_rest()) {
-                at_rest + 1
-            } else {
-                0
-            };
         }
-        output.flush().ok();
-        cx.update(|cx| cx.quit());
-    })
-    .detach();
+    }
+
+    #[test]
+    fn a_closed_output_stops_the_replay_immediately() {
+        let mut frames = 0;
+        let result = render(Scene::Demo, |_| {
+            frames += 1;
+            Err("closed".to_owned())
+        });
+        assert_eq!(result.err().as_deref(), Some("closed"));
+        assert_eq!(frames, 1);
+    }
 }

@@ -28,7 +28,7 @@ Start by drawing the full frame. If a moving focus ring makes a page of text exp
 - [x] Use AppKit for the window and events, Core Text for labels and Metal for rendering. Keep macOS calls behind a small interface.
 - [x] Advance springs on the CPU on the UI thread. Ask for frames while things move. [Check that the window stops drawing at rest](experiments/native-rendering.md#when-the-window-stops-drawing) and wakes on the next input.
 - [ ] Try the keyboard shortcuts, dragging, resizing, slow motion and the demo. Check a real display for missed frames and latency.
-- [ ] Remove GPUI once the replacement handles the prototype's interactions and replay tools.
+- [x] Remove GPUI once the replacement handles the prototype's interactions and replay tools.
 
 Linux and Windows can implement their own window, text and graphics code later. [Crates and modules](architecture.md) explains which code is shared.
 

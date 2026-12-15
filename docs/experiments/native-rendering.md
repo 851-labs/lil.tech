@@ -6,8 +6,8 @@ Run these commands from `Rust/` on a Mac with Xcode. The renderer draws directly
 
 ```sh
 cargo test --locked -p lil-macos
-cargo test --locked -p lil-app --no-default-features --bin lil-native
-cargo run --release --locked -p lil-app --no-default-features --bin lil-native -- --render tabs --scale 2 |
+cargo test --locked -p lil-app
+cargo run --release --locked -p lil-app -- --render tabs --scale 2 |
   ffmpeg -f image2pipe -c:v pam -framerate 60 -i - -pix_fmt yuv420p tabs.mp4
 ```
 
@@ -15,14 +15,14 @@ FFmpeg is only needed to convert the stream of RGBA frames into a video. Use `--
 
 ## When the window stops drawing
 
-The window needs macOS 14 or later. Run `cargo run -p lil-app --no-default-features --bin lil-native` to open it. Add `-- --demo` to start the script four seconds later.
+The window needs macOS 14 or later. Run `cargo run -p lil-app` to open it. Add `-- --demo` to start the script four seconds later.
 
 The following checks use AppKit and a real display link. The window stays invisible, ignores the mouse and never takes focus. They need a logged-in desktop.
 
 ```sh
 cargo run -p lil-macos --example wake
-cargo run -p lil-app --no-default-features --bin lil-native -- --smoke 1000
-cargo run -p lil-app --no-default-features --bin lil-native -- --demo --smoke 16500
+cargo run -p lil-app -- --smoke 1000
+cargo run -p lil-app -- --demo --smoke 16500
 ```
 
 The [wake example](../../Rust/crates/lil-macos/examples/wake.rs) requests three frames, waits a quarter second, then sends a message from a worker. There should be one more frame. Across four runs here, the next draw callback started 4.5 to 7.8 ms after the message reached the main thread. This measurement ends before the GPU presents the frame.
@@ -31,9 +31,9 @@ An idle window drew once. The demo drew 1,504 frames on this Mac and finished on
 
 ## What should match?
 
-Split the window to the right. At rest the left pane has a one-point border, the right pane has a two-point focus ring and the gap between them is eight points wide. The [pixel test](../../Rust/crates/lil-app/src/native/view.rs) reads back both scales. It also checks that the pane label has visible ink.
+Split the window to the right. At rest the left pane has a one-point border, the right pane has a two-point focus ring and the gap between them is eight points wide. The [pixel test](../../Rust/crates/lil-app/src/view.rs) reads back both scales. It also checks that the pane label has visible ink.
 
-The [scene tests](../../Rust/crates/lil-app/src/native/scene.rs) cover which pane receives a click, how a dragged tab covers another tab and where the focus ring goes while a tab closes. The [Metal tests](../../Rust/crates/lil-macos/src/metal.rs) check the colour at the edge of a clip, overlapping shapes and text that moves without changing its appearance.
+The [scene tests](../../Rust/crates/lil-app/src/scene.rs) cover which pane receives a click, how a dragged tab covers another tab and where the focus ring goes while a tab closes. The [Metal tests](../../Rust/crates/lil-macos/src/metal.rs) check the colour at the edge of a clip, overlapping shapes and text that moves without changing its appearance.
 
 ## Comparison with the prototype
 
