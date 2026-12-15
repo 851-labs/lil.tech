@@ -68,24 +68,24 @@ def renders(app, window, minimum, controls):
 
 
 def gallery_previews(app, minimum):
-    # Sample a long page, clipped fallbacks at the end of a page and an editor.
-    # Inspection gives the specimen and code bounds after the requested jump.
+    # Check the heading, hint, sample and code at their bounds after a jump.
     for page, title, appearance, ids, snippet in (
+        ("buttons", "Push and prominent buttons", "light", (100,), "ui.system_button"),
         ("menus", "Different menus per trigger", "light", (2100, 2105), "ui.context_menu"),
         ("fields", "Single-line text", "light", (320,), "ui.field(FIELD"),
+        ("fields", "Single-line text", "dark", (320,), "ui.field(FIELD"),
         ("search", "Compact component filter", "dark", (3001,), "ui.search(COMPACT"),
-        ("search", "Clipped search field", "light", (3002,), "ui.search(CLIPPED"),
-        ("search", "Clipped search field", "dark", (3002,), "ui.search(CLIPPED"),
-        ("switches", "Clipped switch", "light", (127,), "ui.system_switch(127"),
+        ("typography", "Truncating long filenames", "dark", (633,), "ui.ellipsized_label"),
         ("editor", "Undoable replacement", "light", (350,), "ui.editor_versioned"),
     ):
         options = ("--size", *map(str, minimum), "--action", page, "--action", "case " + title)
         layout = run(app, *options, "--inspect").decode().splitlines()[1:]
         rows = {int(line.split()[0]): line for line in layout}
+        assert rows.keys().isdisjoint({2, 23, 24, 25}), (page, "unexpected page toolbar")
         heading = next(i for i, line in rows.items() if f' Label "{title}" ' in line)
         source = next(i for i, line in rows.items() if snippet in line)
         pixels = render(app, minimum, 1, appearance, options=options)
-        for tag in (heading, *ids, source):
+        for tag in (heading, heading + 1, *ids, source):
             rect = re.search(r" x=([\d.]+) y=([\d.]+) w=([\d.]+) h=([\d.]+)", rows[tag])
             assert rect, (app, page, rows[tag])
             x, y, w, h = map(float, rect.groups())
@@ -151,7 +151,7 @@ def main(calculator, settings, files, notes, playground, ui_playground):
         ui_playground, (980, 680), minimum,
         "set-value 1", "editor", "type " + draft, "menus", "case Nested submenus",
         "next-case", "previous-case", "segments", "set-value 2",
-        search=(16, 55, 194, 83), push=(450, 145, 540, 182),
+        search=(16, 55, 194, 83),
     )
     assert "value=1" in gallery[0].split() and "value=2" in gallery[-1].split()
     assert "modified=true" in gallery[2].split()
