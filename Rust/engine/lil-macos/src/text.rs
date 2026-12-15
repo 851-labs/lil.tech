@@ -9,6 +9,8 @@ use std::ptr::{null, null_mut};
 /// A tightly packed, top-down R8 mask. All measurements are in backing pixels.
 pub(super) struct Mask {
     pub(super) pixels: Vec<u8>,
+    /// Color-font runs only, in premultiplied RGBA8 at the same origin.
+    pub(super) color: Option<Vec<u8>>,
     pub(super) width: u32,
     pub(super) height: u32,
     /// The typographic width, including spaces. Subtract half to center the line.
@@ -53,28 +55,56 @@ pub(super) fn rasterize(text: &str, size: f32, bold: bool, scale: f32) -> Option
     let (width, height) = (width as usize, height as usize);
     let mut pixels = vec![0; width * height];
 
-    // SAFETY: The context borrows exactly height rows of width bytes. It is
-    // released before Rust accesses the buffer again, including on early exit.
+    let mut color = None;
+    // SAFETY: Both contexts borrow their exact row strides until released.
+    // The line owns its runs, their attributes and the fallback fonts.
     unsafe {
-        let context = own(CGBitmapContextCreate(
-            pixels.as_mut_ptr().cast(),
-            width,
-            height,
-            8,
-            width,
-            null(),
-            ALPHA_ONLY,
-        ))?;
-        CGContextSetShouldAntialias(context.0, true);
-        CGContextSetShouldSmoothFonts(context.0, false);
-        // Quartz uses an upwards y axis, but stores the top row first.
-        CGContextScaleCTM(context.0, scale, scale);
-        CGContextSetTextPosition(context.0, -left / scale, -bottom / scale);
-        CTLineDraw(line.0, context.0);
+        let bitmap = |data: *mut u8, stride, space, info| {
+            let cg = own(CGBitmapContextCreate(
+                data.cast(),
+                width,
+                height,
+                8,
+                stride,
+                space,
+                info,
+            ))?;
+            CGContextSetShouldAntialias(cg.0, true);
+            CGContextSetShouldSmoothFonts(cg.0, false);
+            // Quartz uses an upwards y axis, but stores the top row first.
+            CGContextScaleCTM(cg.0, scale, scale);
+            Some(cg)
+        };
+        let mask = bitmap(pixels.as_mut_ptr(), width, null(), ALPHA_ONLY)?;
+        let runs = || {
+            let array = CTLineGetGlyphRuns(line.0);
+            (0..CFArrayGetCount(array)).map(move |i| CFArrayGetValueAtIndex(array, i))
+        };
+        let is_color = |run| {
+            let font = CFDictionaryGetValue(CTRunGetAttributes(run), kCTFontAttributeName);
+            !font.is_null() && CTFontGetSymbolicTraits(font) & COLOR_GLYPHS != 0
+        };
+        let (x, y) = (-left / scale, -bottom / scale);
+        if text.is_ascii() || !runs().any(is_color) {
+            CGContextSetTextPosition(mask.0, x, y);
+            CTLineDraw(line.0, mask.0);
+        } else {
+            // Preserve the original shaped positions, including bidi, fallback
+            // and joined sequences. Only color runs need an RGB context.
+            let space = own(CGColorSpaceCreateWithName(kCGColorSpaceSRGB))?;
+            let rgba = color.insert(vec![0; width * height * 4]);
+            let rgb = bitmap(rgba.as_mut_ptr(), width * 4, space.0, PREMULTIPLIED_LAST)?;
+            for run in runs() {
+                let target = if is_color(run) { rgb.0 } else { mask.0 };
+                CGContextSetTextPosition(target, x, y);
+                CTRunDraw(run, target, Range { start: 0, len: 0 });
+            }
+        }
     }
 
     Some(Mask {
         pixels,
+        color,
         width: width as u32,
         height: height as u32,
         advance: advance as f32,
@@ -147,10 +177,15 @@ const UTF8: u32 = 0x0800_0100; // kCFStringEncodingUTF8
 const SYSTEM: u32 = 2; // kCTFontUIFontSystem
 const EMPHASIZED_SYSTEM: u32 = 3; // kCTFontUIFontEmphasizedSystem
 const ALPHA_ONLY: u32 = 7; // kCGImageAlphaOnly
+const PREMULTIPLIED_LAST: u32 = 1; // kCGImageAlphaPremultipliedLast
+const COLOR_GLYPHS: u32 = 1 << 13; // kCTFontTraitColorGlyphs
 
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     fn CFRelease(object: Ref);
+    fn CFArrayGetCount(array: Ref) -> isize;
+    fn CFArrayGetValueAtIndex(array: Ref, index: isize) -> Ref;
+    fn CFDictionaryGetValue(dictionary: Ref, key: Ref) -> Ref;
     fn CFStringCreateWithBytes(
         alloc: Ref,
         bytes: *const u8,
@@ -177,10 +212,16 @@ unsafe extern "C" {
     ) -> f64;
     fn CTLineGetImageBounds(line: Ref, context: Ref) -> Rect;
     fn CTLineDraw(line: Ref, context: Ref);
+    fn CTLineGetGlyphRuns(line: Ref) -> Ref;
+    fn CTRunGetAttributes(run: Ref) -> Ref;
+    fn CTFontGetSymbolicTraits(font: Ref) -> u32;
+    fn CTRunDraw(run: Ref, context: Ref, glyphs: Range);
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
+    static kCGColorSpaceSRGB: Ref;
+    fn CGColorSpaceCreateWithName(name: Ref) -> Ref;
     fn CGBitmapContextCreate(
         data: *mut c_void,
         width: usize,
@@ -240,8 +281,18 @@ mod tests {
                 let mask = rasterize(text, 17.0, bold, 2.0).unwrap();
                 let (w, h) = (mask.width as usize, mask.height as usize);
                 assert_eq!(mask.pixels.len(), w * h);
-                assert!(mask.pixels.iter().any(|&a| a > 0), "{text}");
-                for (y, row) in mask.pixels.chunks_exact(w).enumerate() {
+                let pixels = if let Some(color) = mask.color {
+                    color
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|rgba| rgba[3])
+                        .collect()
+                } else {
+                    mask.pixels
+                };
+                assert!(pixels.iter().any(|&a| a > 0), "{text}");
+                for (y, row) in pixels.chunks_exact(w).enumerate() {
                     assert_eq!((row[0], row[w - 1]), (0, 0), "{text}");
                     if y == 0 || y == h - 1 {
                         assert!(row.iter().all(|&a| a == 0), "{text}");

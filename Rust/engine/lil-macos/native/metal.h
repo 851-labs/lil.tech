@@ -4,7 +4,8 @@
 #include <stdint.h>
 
 // Each rectangle is x, y, width, height from the upper left. Positions and
-// lengths are points, except for mask, which selects pixels in the R8 atlas.
+// lengths are points. Text uses mask and stroke as pixel rectangles in the
+// R8 coverage and optional premultiplied RGBA8 color atlases respectively.
 typedef struct {
     float bounds[4];
     float clip[4];
@@ -22,7 +23,7 @@ void *lil_metal_device(void *renderer);
 void lil_metal_destroy(void *renderer);
 
 // Draw in array order over transparent black. All inputs are borrowed for
-// this call. The atlas is tightly packed, top row first. Pass height zero if
+// this call. Each atlas is tightly packed, top row first. Pass height zero if
 // unused, or a NULL pointer with the previous size to reuse its GPU copy.
 // For a BGRA8Unorm id<CAMetalDrawable>, submit and present asynchronously.
 // For NULL, wait and write width_px * height_px * 4 premultiplied BGRA bytes.
@@ -30,4 +31,5 @@ void lil_metal_destroy(void *renderer);
 int lil_metal_draw(void *renderer, void *drawable, uint32_t width_px, uint32_t height_px,
                    float scale, const LilMetalQuad *quads, size_t count,
                    const uint8_t *atlas, uint32_t atlas_width, uint32_t atlas_height,
+                   const uint8_t *color, uint32_t color_width, uint32_t color_height,
                    uint8_t *bgra, char *error, size_t error_capacity);

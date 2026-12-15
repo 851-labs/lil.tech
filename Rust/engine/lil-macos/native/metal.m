@@ -47,7 +47,7 @@ static NSString *const source = MSL(
         out.bounds = float4(b.xy, b.xy + b.zw);
         out.clip = float4(lo, hi);
         out.fill = premultiply(q.fill);
-        out.stroke = premultiply(q.stroke);
+        out.stroke = q.mask.z > 0.0f ? q.stroke : premultiply(q.stroke);
         out.mask = q.mask;
         out.shape = float4(max(q.shape.xy * view.z, 0.0f), q.shape.z, q.shape.w * view.z);
         out.shape.x = min(out.shape.x, 0.5f * min(b.z, b.w));
@@ -132,10 +132,24 @@ static NSString *const source = MSL(
         }
     }
 
-    fragment float4 fragment_main(Vertex v [[stage_in]], texture2d<float> atlas [[texture(0)]]) {
+    fragment float4 fragment_main(Vertex v [[stage_in]], texture2d<float> atlas [[texture(0)]],
+                                  texture2d<float> colors [[texture(1)]]) {
         float2 p = v.position.xy;
         float radius = v.shape.x, border = v.shape.y;
         float outer = coverage(p, v.bounds, v.clip, radius);
+        if (v.mask.z > 0.0f) {
+            constexpr sampler s(coord::pixel, address::clamp_to_edge, filter::linear);
+            float2 uv = (p - v.bounds.xy) / (v.bounds.zw - v.bounds.xy);
+            float2 texel = clamp(uv * v.mask.zw, 0.5f, v.mask.zw - 0.5f);
+            float4 text = v.fill * atlas.sample(s, v.mask.xy + texel).r;
+            if (v.stroke.z > 0.0f) {
+                // The label's opacity applies to both kinds of ink. Only
+                // monochrome glyphs inherit its tint.
+                float4 glyph = colors.sample(s, v.stroke.xy + texel);
+                text = glyph * v.fill.a + text * (1.0f - glyph.a);
+            }
+            return text * outer;
+        }
         if (v.shape.z != 0.0f) {
             float unit = (v.bounds.z - v.bounds.x) / 24.0f;
             uint kind = uint(v.shape.z);
@@ -149,14 +163,7 @@ static NSString *const source = MSL(
             inner = min(outer, coverage(p, inset, v.clip, radius - border));
         }
         // Fill and stroke occupy disjoint areas, even at a translucent edge.
-        float4 color = v.fill * inner + v.stroke * (outer - inner);
-        if (all(v.mask.zw > 0.0f)) {
-            constexpr sampler s(coord::pixel, address::clamp_to_edge, filter::linear);
-            float2 uv = (p - v.bounds.xy) / (v.bounds.zw - v.bounds.xy);
-            float2 texel = clamp(uv * v.mask.zw, 0.5f, v.mask.zw - 0.5f);
-            color *= atlas.sample(s, v.mask.xy + texel).r;
-        }
-        return color;
+        return v.fill * inner + v.stroke * (outer - inner);
     }
 );
 #undef MSL
@@ -166,6 +173,7 @@ static NSString *const source = MSL(
 @property(nonatomic, strong) id<MTLRenderPipelineState> pipeline;
 @property(nonatomic, strong) id<MTLTexture> emptyAtlas;
 @property(nonatomic, strong) id<MTLTexture> atlas;
+@property(nonatomic, strong) id<MTLTexture> colors;
 @property(nonatomic, strong) id<MTLTexture> offscreen;
 @end
 @implementation LilMetalRenderer
@@ -248,9 +256,20 @@ static bool valid_size(uint32_t width, uint32_t height) {
     return width && height && width <= 16384 && height <= 16384;
 }
 
+// A previous command can still be reading the last version of either atlas.
+static id<MTLTexture> upload(id<MTLDevice> device, id<MTLTexture> previous, MTLPixelFormat format,
+                              const uint8_t *pixels, uint32_t width, uint32_t height) {
+    if (!pixels) return previous.width == width && previous.height == height ? previous : nil;
+    id<MTLTexture> next = texture(device, format, width, height, MTLTextureUsageShaderRead);
+    [next replaceRegion:MTLRegionMake2D(0, 0, width, height) mipmapLevel:0
+              withBytes:pixels bytesPerRow:width * (format == MTLPixelFormatR8Unorm ? 1 : 4)];
+    return next;
+}
+
 int lil_metal_draw(void *handle, void *raw_drawable, uint32_t width, uint32_t height,
                    float scale, const LilMetalQuad *quads, size_t count,
                    const uint8_t *atlas, uint32_t atlas_width, uint32_t atlas_height,
+                   const uint8_t *color, uint32_t color_width, uint32_t color_height,
                    uint8_t *bgra, char *error, size_t capacity) {
     @autoreleasepool {
         LilMetalRenderer *renderer = (__bridge LilMetalRenderer *)handle;
@@ -259,7 +278,8 @@ int lil_metal_draw(void *handle, void *raw_drawable, uint32_t width, uint32_t he
         if (!device || (!drawable && !bgra) || !valid_size(width, height) ||
             !isfinite(scale) || scale <= 0 || (count && !quads) ||
             count > device.maxBufferLength / sizeof(*quads) ||
-            (atlas && !valid_size(atlas_width, atlas_height))) {
+            (atlas && !valid_size(atlas_width, atlas_height)) ||
+            (color && !valid_size(color_width, color_height))) {
             return fail(error, capacity, @"Invalid Metal frame arguments");
         }
 
@@ -281,24 +301,16 @@ int lil_metal_draw(void *handle, void *raw_drawable, uint32_t width, uint32_t he
 
         // A command buffer retains its own copies until the GPU has finished.
         id<MTLBuffer> instances = nil;
-        id<MTLTexture> mask = renderer.emptyAtlas;
         if (count) {
             instances = [device newBufferWithBytes:quads length:count * sizeof(*quads)
                                            options:MTLResourceStorageModeShared];
             if (!instances) return fail(error, capacity, @"Could not allocate the Metal quad buffer");
-            if (atlas) {
-                // A previous command can still be reading the last version.
-                mask = texture(device, MTLPixelFormatR8Unorm, atlas_width, atlas_height,
-                               MTLTextureUsageShaderRead);
-                if (!mask) return fail(error, capacity, @"Could not allocate the Metal text atlas");
-                [mask replaceRegion:MTLRegionMake2D(0, 0, atlas_width, atlas_height) mipmapLevel:0
-                          withBytes:atlas bytesPerRow:atlas_width];
-                renderer.atlas = mask;
-            } else if (atlas_height) {
-                mask = renderer.atlas;
-                if (mask.width != atlas_width || mask.height != atlas_height)
-                    return fail(error, capacity, @"No matching label atlas on GPU");
-            }
+            renderer.atlas = upload(device, renderer.atlas, MTLPixelFormatR8Unorm,
+                                    atlas, atlas_width, atlas_height);
+            renderer.colors = upload(device, renderer.colors, MTLPixelFormatRGBA8Unorm,
+                                     color, color_width, color_height);
+            if ((atlas_height && !renderer.atlas) || (color_height && !renderer.colors))
+                return fail(error, capacity, @"Could not allocate or reuse the Metal text atlas");
         }
 
         MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
@@ -315,7 +327,8 @@ int lil_metal_draw(void *handle, void *raw_drawable, uint32_t width, uint32_t he
             [encoder setRenderPipelineState:renderer.pipeline];
             [encoder setVertexBuffer:instances offset:0 atIndex:0];
             [encoder setVertexBytes:view length:sizeof(view) atIndex:1];
-            [encoder setFragmentTexture:mask atIndex:0];
+            [encoder setFragmentTexture:renderer.atlas ?: renderer.emptyAtlas atIndex:0];
+            [encoder setFragmentTexture:renderer.colors ?: renderer.emptyAtlas atIndex:1];
             [encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4
                       instanceCount:count];
         }

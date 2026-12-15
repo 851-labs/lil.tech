@@ -67,6 +67,9 @@ unsafe extern "C" {
         atlas: *const u8,
         atlas_width: u32,
         atlas_height: u32,
+        color: *const u8,
+        color_width: u32,
+        color_height: u32,
         bgra: *mut u8,
         error: *mut u8,
         capacity: usize,
@@ -144,20 +147,22 @@ impl Renderer {
             match command {
                 Command::Quad(q) => self.quads.push(Instance::quad(q, viewport)),
                 Command::Text(text) => {
-                    if let Some((bounds, mask)) = self.atlas.place(text, viewport)? {
+                    if let Some(tile) = self.atlas.place(text, viewport)? {
                         self.quads.push(Instance {
-                            bounds: bounds.components(),
+                            bounds: tile.bounds.components(),
                             clip: text.clip.translated(-viewport.x, -viewport.y).components(),
                             fill: rgba(text.color),
-                            stroke: [0.; 4],
+                            // Text uses the stroke slot for its optional color tile.
+                            stroke: tile.color.components(),
                             shape: [0.; 4],
-                            mask: mask.components(),
+                            mask: tile.mask.components(),
                         });
                     }
                 }
             }
         }
-        let (atlas, stride, rows) = self.atlas.upload();
+        let (atlas, stride, rows) = self.atlas.coverage.upload();
+        let (color, color_width, color_height) = self.atlas.color.upload();
         let mut error = [0; 1024];
         // SAFETY: The backend copies instances and mask pixels before returning. A null
         // drawable requests a synchronous read of exactly width * height * 4 bytes.
@@ -173,6 +178,9 @@ impl Renderer {
                 atlas.map_or(ptr::null(), |pixels| pixels.as_ptr()),
                 stride,
                 rows,
+                color.map_or(ptr::null(), |pixels| pixels.as_ptr()),
+                color_width,
+                color_height,
                 pixels,
                 error.as_mut_ptr(),
                 error.len(),
@@ -181,7 +189,9 @@ impl Renderer {
         if ok == 0 {
             return Err(message(&error));
         }
-        self.atlas.uploaded();
+        if !self.quads.is_empty() {
+            self.atlas.uploaded();
+        }
         Ok(())
     }
 }
