@@ -70,3 +70,11 @@ How Flutter can redraw a moving focus ring without repainting the text underneat
 ### [Vello](vello.md)
 
 A Rust renderer for vector graphics. We looked at how it draws edges, rounded corners and overlapping translucent shapes.
+
+### [Coffee](coffee.md)
+
+A macOS UI framework written in Rust. Its authors report using no external crates. We tried calling Core Text directly from Rust.
+
+### [Destiny](destiny.md)
+
+Bungie’s approach to scheduling work across CPU cores and sharing data between frames in the original Destiny.
