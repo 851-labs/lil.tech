@@ -15,22 +15,33 @@ enum {
 };
 enum {
     LilEnabled = 1, LilSelected = 2, LilGray = 4, LilOrange = 8, LilAccent = 16,
-    LilDestructive = 32
+    LilDestructive = 32, LilHasClip = 64
 };
 typedef struct {
     uint32_t kind, id, group, flags;
     float x, y, w, h, size;
     uint32_t depth;
     const char *label, *symbol, *value;
+    float clip[4]; // Enclosing viewport, in the same window points as the slot.
 } LilControlSpec;
 
 void lil_window_controls(const LilControlSpec *items, size_t count, uint32_t focused);
+// With a document, editor_bounds contains two rectangles in window points:
+// the full frame followed by the visible area, each as x, y, width, height.
 bool lil_preview_controls(const LilControlSpec *items, size_t count, uint8_t *pixels,
                           uint32_t width, uint32_t height, uint32_t scale, bool dark,
                           const float *editor_bounds, const char *document);
 
 #ifdef __OBJC__
 #import <AppKit/AppKit.h>
+
+// Clip a full-sized child without changing its coordinate system, editor
+// or first responder when it crosses the edge of a scrollable area.
+@interface LilViewport : NSView
+- (void)applyClip:(NSRect)clip;
+@end
+
+BOOL LilVisibleAtScreenPoint(NSView *view, NSPoint screen);
 
 @interface LilControls : NSObject
 - (instancetype)initWithHost:(NSView *)host;

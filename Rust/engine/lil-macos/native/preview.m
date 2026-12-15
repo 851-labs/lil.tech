@@ -12,7 +12,8 @@
 bool lil_preview_controls(const LilControlSpec *items, size_t count, uint8_t *pixels,
                           uint32_t width, uint32_t height, uint32_t scale, bool dark,
                           const float *editor_bounds, const char *document) {
-    if (![NSThread isMainThread] || !pixels || (scale != 1 && scale != 2)) return false;
+    if (![NSThread isMainThread] || !pixels || (document && !editor_bounds) ||
+        (scale != 1 && scale != 2)) return false;
     @autoreleasepool {
         CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
         CGContextRef bitmap = CGBitmapContextCreate(pixels, width, height, 8, (size_t)width * 4,
@@ -40,10 +41,14 @@ bool lil_preview_controls(const LilControlSpec *items, size_t count, uint8_t *pi
             LilEditor *editor = nil;
             if (document) {
                 NSRect frame = NSMakeRect(editor_bounds[0], editor_bounds[1], editor_bounds[2], editor_bounds[3]);
+                NSRect clip = NSMakeRect(editor_bounds[4], editor_bounds[5], editor_bounds[6], editor_bounds[7]);
+                LilViewport *viewport = [[LilViewport alloc] initWithFrame:NSZeroRect];
+                [viewport applyClip:clip];
+                [host addSubview:viewport];
                 editor = [[LilEditor alloc] initWithFrame:frame
                     text:[NSString stringWithUTF8String:document] onChange:nil];
                 [editor useSystemStyle];
-                [host addSubview:editor];
+                [viewport addSubview:editor];
             }
             [host layoutSubtreeIfNeeded];
             NSGraphicsContext *graphics = [NSGraphicsContext graphicsContextWithCGContext:bitmap flipped:NO];

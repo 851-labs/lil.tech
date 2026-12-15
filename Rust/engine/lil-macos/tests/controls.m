@@ -8,7 +8,7 @@
 - (BOOL)acceptsFirstResponder { return YES; }
 @end
 
-_Static_assert(sizeof(LilControlSpec) == 64, "Control must match Rust");
+_Static_assert(sizeof(LilControlSpec) == 80, "Control must match Rust");
 
 static BOOL command(NSWindow *w, NSString *key, unsigned short code, BOOL shift) {
     NSEventModifierFlags flags = NSEventModifierFlagCommand | (shift ? NSEventModifierFlagShift : 0);
@@ -81,6 +81,65 @@ static void stableFrames(LilControls *controls, LilControlSpec *items, NSUIntege
     assert(image.enabled && image.image == original && [image.contentTintColor isEqual:NSColor.controlAccentColor]);
     assert(key.font.pointSize == 22 && [key.contentTintColor isEqual:NSColor.alternateSelectedControlTextColor]);
     for (NSArray *pair in observed) [pair[0] removeObserver:writes forKeyPath:pair[1]];
+}
+
+static void viewportClipping(Host *host) {
+    LilControls *controls = [[LilControls alloc] initWithHost:host];
+    LilControlSpec items[] = {
+        {.id=1, .kind=LilGlass, .x=10, .y=40, .w=300, .h=48},
+        {.id=2, .kind=LilSegment, .x=25, .y=48, .w=80, .h=32, .group=2, .flags=LilSelected|LilEnabled, .label="A"},
+        {.id=3, .kind=LilSegment, .x=105, .y=48, .w=80, .h=32, .group=2, .flags=LilEnabled, .label="B"},
+        {.id=4, .kind=LilSymbol, .x=200, .y=48, .w=40, .h=32, .flags=LilEnabled, .symbol="star", .label="Star"},
+        {.id=5, .kind=LilSearch, .x=12, .y=120, .w=220, .h=30, .flags=LilEnabled, .label="Find", .value="hello"},
+    };
+    const size_t count = sizeof(items) / sizeof(items[0]);
+    [controls update:items count:count focused:5];
+    NSView *glass = host.subviews[1].subviews.firstObject;
+    NSView *effect = glass.subviews.firstObject;
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+    if (@available(macOS 26.0, *)) assert([effect isKindOfClass:NSGlassEffectView.class]);
+#endif
+    assert(effect && NSEqualSizes(effect.frame.size, NSMakeSize(300, 48)));
+    NSSegmentedControl *segments = (NSSegmentedControl *)controls.children[0];
+    NSControl *star = controls.children[1];
+    NSSearchField *field = (NSSearchField *)controls.children[2];
+    NSTextView *editor = (NSTextView *)field.currentEditor;
+    assert(editor);
+    editor.selectedRange = NSMakeRange(1, 3);
+    NSRect original = segments.frame;
+    for (int step=0; step<=48; ++step) {
+        // Move the viewport edge one point in from the material, then
+        // halfway through the group, then all the way back.
+        CGFloat edge = 40 + MIN(step, 48-step);
+        for (size_t i=0; i<count; ++i) {
+            items[i].flags |= LilHasClip;
+            items[i].clip[0] = 5;
+            items[i].clip[1] = edge;
+            items[i].clip[2] = 350;
+            items[i].clip[3] = 135-edge;
+        }
+        [controls update:items count:count focused:5];
+        assert(glass.superview.superview == host && glass.subviews.firstObject == effect);
+        assert(NSEqualRects(glass.frame, NSMakeRect(10,40,300,48)));
+        NSRect visibleGlass = NSIntersectionRect(glass.bounds, glass.visibleRect);
+        assert(NSHeight(visibleGlass) == 88-edge && NSHeight(effect.frame) == 48);
+        assert(controls.children[0] == segments && NSEqualRects(segments.frame, original));
+        assert(segments.selectedSegment == 0 && [segments tagForSegment:1] == 3);
+        assert(controls.children[1] == star && controls.children[2] == field);
+        assert(field.currentEditor == editor && NSEqualRanges(editor.selectedRange, NSMakeRange(1,3)));
+        if (edge == 64) {
+            NSPoint hidden = NSMakePoint(220, 58), visible = NSMakePoint(220, 70);
+            assert(![star.superview hitTest:hidden] && [star.superview hitTest:visible] == star);
+            assert(![star.superview hitTest:NSMakePoint(300, 70)]);
+            assert(![glass.superview hitTest:visible]);
+            assert(!LilVisibleAtScreenPoint(star, [host.window convertPointToScreen:
+                [host convertPoint:hidden toView:nil]]));
+            assert(LilVisibleAtScreenPoint(star, [host.window convertPointToScreen:
+                [host convertPoint:visible toView:nil]]));
+        }
+    }
+    [controls close];
+    assert(host.subviews.count == 1 && !star.window && !effect.window);
 }
 
 static void disabledControls(Host *host) {
@@ -324,7 +383,7 @@ int main(void) {
         [controls update:items+1 count:count-1 focused:0];
         NSView *first = controls.children.firstObject;
         [controls update:items count:count focused:0];
-        assert(host.subviews[0] == canvas && host.subviews[2] == first);
+        assert(host.subviews[0] == canvas && host.subviews[2] == first.superview);
         assert(!calls && !edits && controls.children.count == 5);
         for (id child in NSAccessibilityUnignoredChildren(controls.children))
             assert([child accessibilityIdentifier] != nil);
@@ -380,6 +439,7 @@ int main(void) {
         assert(toggle.state == NSControlStateValueOn && segments.selectedSegment == 0 && calls == 2);
         items[4].w = 0;
         [controls update:items count:count focused:2];
+        assert(NSIsEmptyRect(search.superview.frame));
         items[4].w = 260;
         items[4].kind = LilPush;
         [controls update:items count:count focused:2];
@@ -433,6 +493,7 @@ int main(void) {
         [menu performActionForItemAtIndex:0];
         assert(calls == 5 && !NSApp.active && !NSApp.keyWindow);
         [controls close];
+        viewportClipping(host);
         disabledControls(host);
         contextMenus(host);
         [w close];
@@ -456,6 +517,22 @@ int main(void) {
                 }
             }
             assert(ink && !NSApp.active && !NSApp.keyWindow);
+            memset(pixels, 0, side * side * 4);
+            LilControlSpec clipped = button;
+            clipped.flags |= LilHasClip;
+            clipped.clip[0] = 6;
+            clipped.clip[1] = 21;
+            clipped.clip[2] = 75;
+            clipped.clip[3] = 100;
+            assert(lil_preview_controls(&clipped, 1, pixels, side, side, scale, scale == 2, NULL, NULL));
+            ink = false;
+            for (unsigned y=0; y<side; ++y)
+                for (unsigned x=0; x<side; ++x)
+                    if (pixels[(y*side+x)*4+3]) {
+                        assert(y >= 21*scale && x < 81*scale);
+                        ink = true;
+                    }
+            assert(ink);
             free(pixels);
         }
     }

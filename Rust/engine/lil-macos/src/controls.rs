@@ -120,15 +120,27 @@ struct Spec {
     label: *const c_char,
     symbol: *const c_char,
     value: *const c_char,
+    clip: [f32; 4],
 }
-const _: () = assert!(size_of::<Spec>() == 64);
+const _: () = assert!(size_of::<Spec>() == 80);
 
 /// Synchronize the active window, dropping controls missing from this list.
 /// A user gesture sends [crate::window::Input::ActivateControl] or
 /// [crate::window::Input::Edit]. Updating from the model never invokes the action.
 /// Off the main thread or outside a running window this has no effect.
 pub fn update(controls: &[Control<'_>], focused: Option<u32>) {
-    with_specs(controls, |specs| {
+    update_clipped(controls, focused, |_| None);
+}
+
+/// Like [update], with each control's enclosing clip in window points.
+/// Keep [Control::bounds] at the full layout size. Return the same clip
+/// for each member of a segment group, or `None` for the window bounds.
+pub fn update_clipped(
+    controls: &[Control<'_>],
+    focused: Option<u32>,
+    clip: impl Fn(u32) -> Option<Rect>,
+) {
+    with_specs(controls, clip, |specs| {
         // SAFETY: the spec buffers live until AppKit copies them and returns.
         unsafe { lil_window_controls(specs.as_ptr(), specs.len(), focused.unwrap_or(0)) }
     });
@@ -144,18 +156,40 @@ pub fn paint_preview(
     controls: &[Control<'_>],
     document: Option<(Rect, &str)>,
 ) -> Result<(), String> {
+    paint_preview_clipped(
+        image,
+        scale,
+        dark,
+        controls,
+        document.map(|(rect, text)| (rect, text, rect)),
+        |_| None,
+    )
+}
+
+/// Like [paint_preview], using the same clips as [update_clipped]. The
+/// optional document supplies its full frame, text and visible rectangle.
+pub fn paint_preview_clipped(
+    image: &mut crate::Image,
+    scale: u32,
+    dark: bool,
+    controls: &[Control<'_>],
+    document: Option<(Rect, &str, Rect)>,
+    clip: impl Fn(u32) -> Option<Rect>,
+) -> Result<(), String> {
     let bytes = (image.width as usize)
         .checked_mul(image.height as usize)
         .and_then(|n| n.checked_mul(4));
     if !matches!(scale, 1 | 2) || bytes != Some(image.pixels.len()) || image.pixels.is_empty() {
         return Err("invalid AppKit preview size or scale".into());
     }
-    let mut frame = [0.; 4];
-    let text = document.map(|(r, text)| {
-        frame = [r.x, r.y, r.w, r.h];
+    let mut frame = [0.; 8];
+    let text = document.map(|(r, text, visible)| {
+        frame = [
+            r.x, r.y, r.w, r.h, visible.x, visible.y, visible.w, visible.h,
+        ];
         string(text)
     });
-    let ok = with_specs(controls, |specs| {
+    let ok = with_specs(controls, clip, |specs| {
         // SAFETY: the bitmap's length was checked above. All input buffers
         // remain valid until AppKit has finished drawing and released the context.
         unsafe {
@@ -180,7 +214,11 @@ fn string(value: &str) -> CString {
     CString::new(value).unwrap_or_else(|_| CString::new(value.replace('\0', "�")).unwrap())
 }
 
-fn with_specs<T>(controls: &[Control<'_>], f: impl FnOnce(&[Spec]) -> T) -> T {
+fn with_specs<T>(
+    controls: &[Control<'_>],
+    clip: impl Fn(u32) -> Option<Rect>,
+    f: impl FnOnce(&[Spec]) -> T,
+) -> T {
     let mut strings = Vec::with_capacity(controls.len());
     let mut store = |value: &str| {
         let s = string(value);
@@ -262,6 +300,15 @@ fn with_specs<T>(controls: &[Control<'_>], f: impl FnOnce(&[Spec]) -> T) -> T {
                 }
             };
             let Rect { x, y, w, h } = c.bounds;
+            // Menu rows already carry their visible trigger rectangle. Their
+            // target ID can refer to a button in a different scroll region.
+            let clip = match c.kind {
+                Kind::MenuItem { .. } | Kind::ContextItem { .. } => None,
+                _ => clip(c.id),
+            };
+            if clip.is_some() {
+                flags |= 64;
+            }
             Spec {
                 kind,
                 id: c.id,
@@ -276,6 +323,7 @@ fn with_specs<T>(controls: &[Control<'_>], f: impl FnOnce(&[Spec]) -> T) -> T {
                 label: store(c.label),
                 symbol,
                 value,
+                clip: clip.map_or([0.; 4], |r| [r.x, r.y, r.w, r.h]),
             }
         })
         .collect();
@@ -326,25 +374,29 @@ mod tests {
             selected: role == MenuRole::Check,
             enabled: matches!(role, MenuRole::Action | MenuRole::Submenu | MenuRole::Check),
         });
-        with_specs(&rows, |items| {
-            assert!(items.iter().all(|item| item.group == u32::MAX));
-            let fields: Vec<_> = items
-                .iter()
-                .map(|item| (item.kind, item.id, item.depth, item.flags))
-                .collect();
-            assert_eq!(
-                fields,
-                [
-                    (16, 0, 0, 0),
-                    (17, 0, 0, 1),
-                    (12, 1, 1, 3),
-                    (13, 2, 1, 0),
-                    (14, 3, 1, 0),
-                    (15, 0, 0, 0),
-                    (11, 4, 0, 33),
-                ]
-            );
-            assert!(items[2].symbol.is_null() && !items[6].symbol.is_null());
-        });
+        with_specs(
+            &rows,
+            |_| Some(Rect::new(10., 10., 5., 5.)),
+            |items| {
+                assert!(items.iter().all(|item| item.group == u32::MAX));
+                let fields: Vec<_> = items
+                    .iter()
+                    .map(|item| (item.kind, item.id, item.depth, item.flags))
+                    .collect();
+                assert_eq!(
+                    fields,
+                    [
+                        (16, 0, 0, 0),
+                        (17, 0, 0, 1),
+                        (12, 1, 1, 3),
+                        (13, 2, 1, 0),
+                        (14, 3, 1, 0),
+                        (15, 0, 0, 0),
+                        (11, 4, 0, 33),
+                    ]
+                );
+                assert!(items[2].symbol.is_null() && !items[6].symbol.is_null());
+            },
+        );
     }
 }

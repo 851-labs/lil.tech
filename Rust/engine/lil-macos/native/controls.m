@@ -1,5 +1,42 @@
 #import "controls.h"
 #import "field.h"
+#import <QuartzCore/CALayer.h>
+
+@implementation LilViewport
+- (BOOL)isFlipped { return YES; }
+- (BOOL)isAccessibilityElement { return NO; }
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.autoresizesSubviews = NO;
+        self.clipsToBounds = YES;
+        self.wantsLayer = YES;
+        self.layer.masksToBounds = YES;
+    }
+    return self;
+}
+
+- (void)applyClip:(NSRect)clip {
+    // Children keep their full frames in window coordinates. Moving a
+    // viewport edge never recenters or shrinks the child inside it.
+    if (!NSEqualRects(self.frame, clip)) self.frame = clip;
+    if (!NSEqualRects(self.bounds, clip)) self.bounds = clip;
+}
+
+- (NSView *)hitTest:(NSPoint)point {
+    if (!NSPointInRect(point, self.frame)) return nil;
+    NSView *hit = [super hitTest:point];
+    return hit == self ? nil : hit;
+}
+@end
+
+BOOL LilVisibleAtScreenPoint(NSView *view, NSPoint screen) {
+    if (!view.window || view.hiddenOrHasHiddenAncestor) return NO;
+    NSPoint p = [view.window convertPointFromScreen:screen];
+    // AppKit lets an unclipped child draw shadows beyond its own bounds.
+    NSRect visible = NSIntersectionRect(view.bounds, view.visibleRect);
+    return NSMouseInRect([view convertPoint:p fromView:nil], visible, view.flipped);
+}
 
 // A search field stays mounted while it is unfocused so the placeholder,
 // cancel button, selection and search menu all belong to the same field.
@@ -153,6 +190,7 @@ static NSRect bounds(LilControlSpec item) {
 // inputs AppKit cannot report back, such as an SF Symbol's original name.
 @interface LilMount : NSObject
 @property (nonatomic, strong) NSView *view;
+@property (nonatomic, strong) LilViewport *viewport;
 @property (nonatomic) uint32_t kind, flags;
 @property (nonatomic) float size;
 @property (nonatomic, copy) NSString *label, *symbol;
@@ -233,7 +271,8 @@ static NSRect fitted(NSControl *control, NSRect slot) {
 - (BOOL)composing { return self.composingField != nil; }
 
 - (void)remove:(NSNumber *)key {
-    NSView *view = _views[key].view;
+    LilMount *mount = _views[key];
+    NSView *view = mount.view;
     if ([view isKindOfClass:LilSearchField.class]) {
         LilSearchField *field = (LilSearchField *)view;
         field.delegate = nil;
@@ -246,6 +285,7 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     }
     if (_host.window.firstResponder == view) [_host.window makeFirstResponder:_host];
     [view removeFromSuperview];
+    [mount.viewport removeFromSuperview];
     [_views removeObjectForKey:key];
 }
 
@@ -550,18 +590,20 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     }
 }
 
-- (void)insert:(NSView *)view kind:(uint32_t)kind {
+- (void)insert:(LilMount *)mount {
     // A resize or appearance change can add glass after controls are mounted.
     // Keep it above the Metal canvas and behind our other views.
-    if (kind == LilGlass) {
+    if (mount.kind == LilGlass) {
         for (NSView *sibling in _host.subviews) {
-            if ([sibling isKindOfClass:NSControl.class] && _views[@(sibling.tag)].view == sibling) {
-                [_host addSubview:view positioned:NSWindowBelow relativeTo:sibling];
+            if (![sibling isKindOfClass:LilViewport.class]) continue;
+            NSView *content = sibling.subviews.firstObject;
+            if ([content isKindOfClass:NSControl.class] && _views[@(content.tag)].view == content) {
+                [_host addSubview:mount.viewport positioned:NSWindowBelow relativeTo:sibling];
                 return;
             }
         }
     }
-    [_host addSubview:view];
+    [_host addSubview:mount.viewport];
 }
 
 - (void)update:(const LilControlSpec *)items count:(size_t)count focused:(uint32_t)focused {
@@ -592,6 +634,14 @@ static NSRect fitted(NSControl *control, NSRect slot) {
         }
         parent = nil;
         if (!valid || !item.id) continue;
+        NSRect clip = _host.bounds;
+        if (item.flags & LilHasClip) {
+            NSRect region = NSMakeRect(item.clip[0], item.clip[1], item.clip[2], item.clip[3]);
+            if (!isfinite(NSMinX(region)) || !isfinite(NSMinY(region)) ||
+                !isfinite(NSMaxX(region)) || !isfinite(NSMaxY(region)) || NSIsEmptyRect(region)) continue;
+            clip = NSIntersectionRect(region, clip);
+            if (NSIsEmptyRect(clip)) continue;
+        }
         NSNumber *key = @(item.id);
         if ([keep containsObject:key]) continue;
         [keep addObject:key];
@@ -609,9 +659,12 @@ static NSRect fitted(NSControl *control, NSRect slot) {
             mount = [LilMount new];
             mount.kind = item.kind;
             mount.view = [self create:items+start count:length];
+            mount.viewport = [[LilViewport alloc] initWithFrame:NSZeroRect];
+            [mount.viewport addSubview:mount.view];
             _views[key] = mount;
-            [self insert:mount.view kind:item.kind];
+            [self insert:mount];
         }
+        [mount.viewport applyClip:clip];
         NSView *view = mount.view;
         if (item.kind == LilGlass) {
             if (!NSEqualRects(view.frame, bounds(item))) view.frame = bounds(item);
@@ -652,7 +705,10 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     // editor and focus until the input method commits or cancels the mark.
     if (composing) {
         [keep addObject:@(composing.tag)];
-        if (![children containsObject:composing]) [children addObject:composing];
+        if (![children containsObject:composing]) {
+            [_views[@(composing.tag)].viewport applyClip:NSZeroRect];
+            [children addObject:composing];
+        }
         focus = composing;
     }
     if (keep.count < _views.count) {
