@@ -121,6 +121,8 @@ enum Paint {
     Quad(Color, f32, f32, Color),
     Text(String, f32, Color, bool, Align, TextOverflow),
     Label(usize, f32, Color, bool, Align, TextOverflow),
+    Monospace(String, f32, Color, Align),
+    MonospaceLabel(usize, f32, Color, Align),
     Control(usize, ButtonStyle),
     Custom(usize, Box<PaintControl>),
     Icon(crate::Icon, Color),
@@ -249,6 +251,19 @@ impl<A> Ui<A> {
         );
     }
 
+    /// Draw one decorative line in the system monospaced font, clipping overflow.
+    /// Use [Self::monospace_label] for text a screen reader should announce.
+    pub fn monospace(
+        &mut self,
+        rect: Rect,
+        text: impl Into<String>,
+        size: f32,
+        color: Color,
+        align: Align,
+    ) {
+        self.push(rect, Paint::Monospace(text.into(), size, color, align));
+    }
+
     /// Let the host measure a string, adding an ellipsis if it is too wide.
     /// The scene keeps the full text so another backend can use its own fonts.
     pub fn ellipsized_text(
@@ -292,6 +307,23 @@ impl<A> Ui<A> {
                 rect,
                 Paint::Label(index, size, color, bold, align, TextOverflow::Clip),
             );
+        }
+    }
+
+    /// Draw one monospaced line and expose the full text to accessibility
+    /// and inspection, even when the line is clipped.
+    pub fn monospace_label(
+        &mut self,
+        id: u32,
+        rect: Rect,
+        text: impl Into<String>,
+        size: f32,
+        color: Color,
+        align: Align,
+    ) {
+        if let Some(index) = self.element(id, rect, text.into(), Role::Label, true, Binding::Label)
+        {
+            self.push(rect, Paint::MonospaceLabel(index, size, color, align));
         }
     }
 
@@ -641,6 +673,10 @@ impl<A> Ui<A> {
                     *align,
                     *overflow,
                 ),
+                Paint::Monospace(t, size, c, align) => s.monospace(r, t, *size, *c, *align),
+                Paint::MonospaceLabel(index, size, c, align) => {
+                    s.monospace(r, &self.elements[*index].label, *size, *c, *align)
+                }
                 Paint::Icon(icon, c) => s.icon(*icon, r, *c),
                 Paint::Symbol(symbol, c) => s.symbol(symbol.clone(), r, *c),
                 Paint::Custom(index, draw) => draw(s, state(*index, r)),

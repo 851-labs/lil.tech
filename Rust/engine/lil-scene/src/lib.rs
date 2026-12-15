@@ -134,6 +134,8 @@ pub struct Text {
     pub color: Color,
     /// Request a bold font face.
     pub bold: bool,
+    /// Use the host's monospaced system font for code.
+    pub monospace: bool,
     /// Horizontal placement within [`bounds`](Self::bounds).
     pub align: Align,
     /// How the renderer fits the line to its layout width.
@@ -241,6 +243,21 @@ impl Scene {
         self.text_with_overflow(bounds, text, size, color, bold, align, TextOverflow::Clip);
     }
 
+    /// Record one line of code in the system monospaced font, clipping overflow.
+    pub fn monospace(
+        &mut self,
+        bounds: Rect,
+        text: impl Into<String>,
+        size: f32,
+        color: Color,
+        align: Align,
+    ) {
+        if let Some(mut line) = self.line(bounds, text, size, color, align) {
+            line.monospace = true;
+            self.commands.push(Command::Text(line));
+        }
+    }
+
     /// Record a single line at the given font size in points. The renderer fits
     /// the full string to the width of `bounds` before applying the clip.
     ///
@@ -257,24 +274,36 @@ impl Scene {
         align: Align,
         overflow: TextOverflow,
     ) {
-        let Some(clip) = self.clip.intersection(bounds) else {
-            return;
-        };
+        if let Some(mut line) = self.line(bounds, text, size, color, align) {
+            line.bold = bold;
+            line.overflow = overflow;
+            self.commands.push(Command::Text(line));
+        }
+    }
+
+    fn line(
+        &self,
+        bounds: Rect,
+        text: impl Into<String>,
+        size: f32,
+        color: Color,
+        align: Align,
+    ) -> Option<Text> {
+        let clip = self.clip.intersection(bounds)?;
         if size <= 0.0 || !size.is_finite() || color.a <= 0.0 {
-            return;
+            return None;
         }
         let text = text.into();
-        if !text.is_empty() {
-            self.commands.push(Command::Text(Text {
-                bounds,
-                clip,
-                text,
-                size,
-                color,
-                bold,
-                align,
-                overflow,
-            }));
-        }
+        (!text.is_empty()).then_some(Text {
+            bounds,
+            clip,
+            text,
+            size,
+            color,
+            bold: false,
+            monospace: false,
+            align,
+            overflow: TextOverflow::Clip,
+        })
     }
 }

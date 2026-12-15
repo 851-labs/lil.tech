@@ -2,7 +2,7 @@
 
 use super::{
     CFStringGetLength, CTLineCreateWithAttributedString, CTLineGetImageBounds,
-    CTLineGetTypographicBounds, Owned, Range, Ref, attributed, own, shape,
+    CTLineGetTypographicBounds, Font, Owned, Range, Ref, attributed, own, shape,
 };
 use std::ptr::{null, null_mut};
 
@@ -20,6 +20,10 @@ use std::ptr::{null, null_mut};
 /// assert_eq!(truncate_line("Notes", 90., 16., false).as_deref(), Some("Notes"));
 /// ```
 pub fn truncate_line(text: &str, width: f32, size: f32, bold: bool) -> Option<String> {
+    fit(text, width, size, Font::System(bold))
+}
+
+pub(crate) fn fit(text: &str, width: f32, size: f32, font: Font) -> Option<String> {
     if !width.is_finite() || width < 0. || !(0. < size && size <= 16_384.) {
         return None;
     }
@@ -39,7 +43,7 @@ pub fn truncate_line(text: &str, width: f32, size: f32, bold: bool) -> Option<St
             ])
             .unwrap_or(sample.len());
         let source = &text[..end];
-        let input = attributed(source, size, bold)?;
+        let input = attributed(source, size, font)?;
         // SAFETY: The attributed string owns the borrowed CFString throughout
         // the operation. Both the string length and Core Text breaks use UTF-16.
         let (string, len, typesetter) = unsafe {
@@ -72,7 +76,7 @@ pub fn truncate_line(text: &str, width: f32, size: f32, bold: bool) -> Option<St
             }
         }
 
-        let room = width - extent(&shape("…", size, bold)?);
+        let room = width - extent(&shape("…", size, font)?);
         if room < 0. {
             return Some(String::new());
         }
@@ -92,7 +96,7 @@ pub fn truncate_line(text: &str, width: f32, size: f32, bold: bool) -> Option<St
         let mut best = String::from("…");
         while lower < upper {
             let result = with_ellipsis(source, trial);
-            if extent(&shape(&result, size, bold)?) <= width {
+            if extent(&shape(&result, size, font)?) <= width {
                 best = result;
                 lower = trial;
             } else {

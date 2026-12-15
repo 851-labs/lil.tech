@@ -9,6 +9,38 @@ const LEFT: Rect = Rect::new(0., 0., 90., 40.);
 const RIGHT: Rect = Rect::new(100., 0., 90., 40.);
 
 #[test]
+fn a_code_label_exposes_the_whole_line_and_omits_decorative_text() {
+    use lil_ui::{Align, Color, scene::TextOverflow};
+    const LINE: &str = "let value = 42;";
+    struct Code;
+    impl App for Code {
+        type Action = ();
+        fn update(&mut self, _: ()) -> Result<(), String> {
+            Ok(())
+        }
+        fn view(&self, ui: &mut Ui<()>) {
+            ui.monospace(LEFT, "// example", 14., Color::rgb(0), Align::Right);
+            ui.monospace_label(1, RIGHT, LINE, 14., Color::rgb(0), Align::Left);
+        }
+    }
+    let mut rt = Runtime::new(Code, 145., 40.);
+    let frame = rt.draw(NOW);
+    let [Command::Text(comment), Command::Text(code)] = frame.commands() else {
+        panic!("expected a comment and a code label");
+    };
+    assert!(comment.monospace && code.monospace && !code.bold);
+    assert_eq!((comment.align, code.align), (Align::Right, Align::Left));
+    assert_eq!(code.overflow, TextOverflow::Clip);
+    assert_eq!((code.bounds, code.clip.w), (RIGHT, 45.));
+    assert_eq!(code.text, LINE);
+    assert_eq!(rt.elements().len(), 1);
+    assert_eq!(rt.elements()[0].role, Role::Label);
+    assert_eq!(rt.elements()[0].bounds, code.clip);
+    assert!(rt.inspect().contains(LINE) && !rt.inspect().contains("// example"));
+    assert!(!rt.input(NOW, Event::Input(Input::Activate(1))).handled);
+}
+
+#[test]
 fn a_truncated_label_has_one_drawing_command_and_its_full_accessible_name() {
     use lil_ui::{Align, Color, scene::TextOverflow};
     const NAME: &str = "東京 photos and family albums";

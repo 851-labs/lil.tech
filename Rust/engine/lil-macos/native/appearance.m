@@ -1,5 +1,14 @@
 #import "appearance.h"
 
+// NSFont and CTFont are toll-free bridged. The caller owns the returned font.
+CTFontRef lil_create_monospace_font(double size, bool bold) {
+    @autoreleasepool {
+        NSFont *font = [NSFont monospacedSystemFontOfSize:size
+            weight:bold ? NSFontWeightBold : NSFontWeightRegular];
+        return (__bridge_retained CTFontRef)font;
+    }
+}
+
 bool lil_preview_appearance(LilAppearance *out, int32_t mode) {
     if (![NSThread isMainThread] || !out) return false;
     @autoreleasepool {

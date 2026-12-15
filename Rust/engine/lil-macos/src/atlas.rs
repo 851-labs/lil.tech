@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use lil_scene::{Align, Rect, Symbol, SymbolWeight, Text, TextOverflow};
 use std::borrow::Cow;
 
-use crate::text::{Mask, rasterize};
+use crate::text::{Font, Mask, rasterize, truncate};
 
 #[derive(Default)]
 pub(crate) struct Atlas {
@@ -21,7 +21,7 @@ pub(crate) struct Atlas {
 struct LabelKey {
     text: String,
     size_bits: u32,
-    bold: bool,
+    font: Font,
     // A clipped label can reuse its mask at every width.
     fit_width_bits: Option<u32>,
 }
@@ -81,7 +81,11 @@ impl Atlas {
         let key = LabelKey {
             text: line.text.clone(),
             size_bits: line.size.to_bits(),
-            bold: line.bold,
+            font: if line.monospace {
+                Font::Monospace(line.bold)
+            } else {
+                Font::System(line.bold)
+            },
             fit_width_bits: (line.overflow == TextOverflow::Ellipsis)
                 .then(|| line.bounds.w.to_bits()),
         };
@@ -92,13 +96,12 @@ impl Atlas {
                 let text = match line.overflow {
                     TextOverflow::Clip => &line.text,
                     TextOverflow::Ellipsis => {
-                        fitted =
-                            crate::truncate_line(&line.text, line.bounds.w, line.size, line.bold)
-                                .ok_or("could not fit text to the requested width")?;
+                        fitted = truncate::fit(&line.text, line.bounds.w, line.size, key.font)
+                            .ok_or("could not fit text to the requested width")?;
                         &fitted
                     }
                 };
-                let label = rasterize(text, line.size, line.bold, self.scale)
+                let label = rasterize(text, line.size, key.font, self.scale)
                     .map(|mask| self.insert(mask))
                     .transpose()?;
                 self.labels.insert(key, label);
@@ -228,6 +231,37 @@ mod tests {
     }
 
     #[test]
+    fn a_label_has_a_separate_cached_mask_for_each_font() {
+        use lil_scene::{Color, Command, Scene};
+
+        let view = Rect::new(0., 0., 160., 40.);
+        let mut scene = Scene::new(view);
+        let ink = Color::rgb(0);
+        scene.text(view, "impl", 14., ink, false, Align::Left);
+        scene.text(view, "impl", 14., ink, true, Align::Left);
+        scene.monospace(view, "impl", 14., ink, Align::Left);
+        let [
+            Command::Text(plain),
+            Command::Text(bold),
+            Command::Text(code),
+        ] = scene.commands()
+        else {
+            panic!("expected three labels");
+        };
+        let mut atlas = Atlas::default();
+        atlas.begin_frame(2.);
+        let tiles = |atlas: &mut Atlas| {
+            [plain, bold, code].map(|line| atlas.place(line, view).unwrap().unwrap().mask)
+        };
+        let [a, b, c] = tiles(&mut atlas);
+        assert!(a != b && b != c && a != c);
+        atlas.uploaded();
+        atlas.begin_frame(2.);
+        assert_eq!(tiles(&mut atlas), [a, b, c]);
+        assert!(atlas.coverage.upload().0.is_none());
+    }
+
+    #[test]
     fn only_color_runs_need_rgba_and_tinting_reuses_both_pages() {
         let mut atlas = Atlas::default();
         atlas.begin_frame(2.);
@@ -238,6 +272,7 @@ mod tests {
             text: "旅 ❤︎".into(),
             size: 16.,
             bold: false,
+            monospace: false,
             color: lil_scene::Color::rgb(0xffffff),
             align: Align::Left,
             overflow: TextOverflow::Clip,

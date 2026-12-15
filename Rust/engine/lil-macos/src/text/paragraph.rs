@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use lil_scene::Rect;
 
-use super::{Owned, Ref, attributed, own, shape};
+use super::{Font, Owned, Ref, attributed, own, shape};
 
 /// A wrapped line. Draw its slice of [`Paragraph::text`] with
 /// [`Scene::text`](lil_scene::Scene::text) and left alignment.
@@ -102,7 +102,7 @@ impl Paragraph {
             let typesetter = if start == end {
                 None
             } else {
-                let string = attributed(&text[start..end], size.into(), bold)?;
+                let string = attributed(&text[start..end], size.into(), Font::System(bold))?;
                 // SAFETY: The attributed string is live during creation. The
                 // returned immutable typesetter owns its layout input.
                 Some(unsafe { own(CTTypesetterCreateWithAttributedString(string.0))? })
@@ -159,7 +159,7 @@ impl Paragraph {
             return Some(line.bytes.start);
         }
         // Shape the same substring as the scene's single-line renderer.
-        let shaped = shape(text, self.size.into(), self.bold)?;
+        let shaped = shape(text, self.size.into(), Font::System(self.bold))?;
         let point = Point { x: x.into(), y: 0. };
         // SAFETY: The line is live and the position is relative to its baseline.
         let index = unsafe { CTLineGetStringIndexForPosition(shaped.0, point) };
@@ -185,7 +185,11 @@ impl Paragraph {
                 if start >= end {
                     return None;
                 }
-                let shaped = shape(&self.text[line.bytes.clone()], self.size.into(), self.bold)?;
+                let shaped = shape(
+                    &self.text[line.bytes.clone()],
+                    self.size.into(),
+                    Font::System(self.bold),
+                )?;
                 let offset = |byte| {
                     let index = self.text[line.bytes.start..byte].encode_utf16().count() as isize;
                     // SAFETY: index is a UTF-16 boundary in the line. The secondary caret is optional.

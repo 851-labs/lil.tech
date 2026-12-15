@@ -7,6 +7,12 @@ pub(super) mod truncate;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+pub(super) enum Font {
+    System(bool),
+    Monospace(bool),
+}
+
 /// A tightly packed, top-down R8 mask. All measurements are in backing pixels.
 pub(super) struct Mask {
     pub(super) pixels: Vec<u8>,
@@ -23,7 +29,7 @@ pub(super) struct Mask {
 }
 
 /// Returns None for an empty line, invalid dimensions or a failed native allocation.
-pub(super) fn rasterize(text: &str, size: f32, bold: bool, scale: f32) -> Option<Mask> {
+pub(super) fn rasterize(text: &str, size: f32, font: Font, scale: f32) -> Option<Mask> {
     const MAX_SIDE: f64 = 16_384.0;
     let size = f64::from(size);
     let scale = f64::from(scale);
@@ -31,7 +37,7 @@ pub(super) fn rasterize(text: &str, size: f32, bold: bool, scale: f32) -> Option
         return None;
     }
 
-    let line = shape(text, size, bold)?;
+    let line = shape(text, size, font)?;
     let (mut ascent, mut descent) = (0.0, 0.0);
     // SAFETY: The line stays alive through both calls. A null graphics context
     // asks for the ink bounds relative to the baseline origin.
@@ -114,14 +120,13 @@ pub(super) fn rasterize(text: &str, size: f32, bold: bool, scale: f32) -> Option
     })
 }
 
-fn shape(text: &str, size: f64, bold: bool) -> Option<Owned> {
-    let attributed = attributed(text, size, bold)?;
+fn shape(text: &str, size: f64, font: Font) -> Option<Owned> {
+    let attributed = attributed(text, size, font)?;
     // SAFETY: The attributed string stays alive through creation. The line retains its runs.
     unsafe { own(CTLineCreateWithAttributedString(attributed.0)) }
 }
 
-fn attributed(text: &str, size: f64, bold: bool) -> Option<Owned> {
-    let style = if bold { EMPHASIZED_SYSTEM } else { SYSTEM };
+fn attributed(text: &str, size: f64, font: Font) -> Option<Owned> {
     // SAFETY: Core Foundation copies the supplied UTF-8 bytes. The attribute
     // range uses the resulting string's UTF-16 length.
     unsafe {
@@ -132,7 +137,13 @@ fn attributed(text: &str, size: f64, bold: bool) -> Option<Owned> {
             UTF8,
             0,
         ))?;
-        let font = own(CTFontCreateUIFontForLanguage(style, size, null()))?;
+        let font = own(match font {
+            Font::System(bold) => {
+                let style = if bold { EMPHASIZED_SYSTEM } else { SYSTEM };
+                CTFontCreateUIFontForLanguage(style, size, null())
+            }
+            Font::Monospace(bold) => lil_create_monospace_font(size, bold),
+        })?;
         let attributed = own(CFAttributedStringCreateMutable(null(), 0))?;
         CFAttributedStringReplaceString(attributed.0, Range { start: 0, len: 0 }, string.0);
         let all = Range {
@@ -180,6 +191,10 @@ const EMPHASIZED_SYSTEM: u32 = 3; // kCTFontUIFontEmphasizedSystem
 const ALPHA_ONLY: u32 = 7; // kCGImageAlphaOnly
 const PREMULTIPLIED_LAST: u32 = 1; // kCGImageAlphaPremultipliedLast
 const COLOR_GLYPHS: u32 = 1 << 13; // kCTFontTraitColorGlyphs
+
+unsafe extern "C" {
+    fn lil_create_monospace_font(size: f64, bold: bool) -> Ref;
+}
 
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
@@ -242,22 +257,35 @@ unsafe extern "C" {
 mod tests {
     use super::*;
 
+    const REGULAR: Font = Font::System(false);
+    const MONOSPACE: Font = Font::Monospace(false);
+
+    #[test]
+    fn code_columns_align_at_each_backing_scale() {
+        for scale in [1., 2.] {
+            let width = |text, font| rasterize(text, 14., font, scale).unwrap().advance;
+            assert!(width("iiii", REGULAR) < width("WWWW", REGULAR));
+            assert_eq!(width("iiii", MONOSPACE), width("WWWW", MONOSPACE));
+            assert_eq!(width("fn()", MONOSPACE), width("   x", MONOSPACE));
+        }
+    }
+
     #[test]
     fn no_mask_for_blank_lines_or_invalid_sizes() {
         for text in ["", "   ", "\u{200b}"] {
-            assert!(rasterize(text, 13.0, false, 1.0).is_none());
+            assert!(rasterize(text, 13.0, REGULAR, 1.0).is_none());
         }
         for invalid in [0.0, -1.0, f32::NAN, f32::INFINITY] {
-            assert!(rasterize("X", invalid, false, 1.0).is_none());
-            assert!(rasterize("X", 13.0, false, invalid).is_none());
+            assert!(rasterize("X", invalid, REGULAR, 1.0).is_none());
+            assert!(rasterize("X", 13.0, REGULAR, invalid).is_none());
         }
     }
 
     #[test]
     fn backing_scale_preserves_point_metrics() {
-        let base = rasterize("Tab 12", 13.0, false, 1.0).unwrap();
+        let base = rasterize("Tab 12", 13.0, REGULAR, 1.0).unwrap();
         for scale in [1.5, 2.0] {
-            let scaled = rasterize("Tab 12", 13.0, false, scale).unwrap();
+            let scaled = rasterize("Tab 12", 13.0, REGULAR, scale).unwrap();
             assert!((base.advance - scaled.advance / scale).abs() < 0.01);
             assert!((base.left - scaled.left / scale).abs() < 2.0);
             assert!((base.top - scaled.top / scale).abs() < 2.0);
@@ -267,8 +295,8 @@ mod tests {
 
     #[test]
     fn mask_is_upright_and_descenders_extend_below_the_baseline() {
-        let cap = rasterize("L", 32.0, false, 2.0).unwrap();
-        let descender = rasterize("p", 32.0, false, 2.0).unwrap();
+        let cap = rasterize("L", 32.0, REGULAR, 2.0).unwrap();
+        let descender = rasterize("p", 32.0, REGULAR, 2.0).unwrap();
         let (upper, lower) = cap.pixels.split_at(cap.pixels.len() / 2);
         let sum = |pixels: &[u8]| pixels.iter().map(|&a| u64::from(a)).sum::<u64>();
         assert!(sum(lower) > sum(upper));
@@ -278,8 +306,8 @@ mod tests {
     #[test]
     fn overhangs_and_fallback_glyphs_have_a_clear_border() {
         for text in ["j", "A\u{0308}\u{0303}gy", "∫", "日本語", "مرحبا", "🎉"] {
-            for bold in [false, true] {
-                let mask = rasterize(text, 17.0, bold, 2.0).unwrap();
+            for font in [REGULAR, Font::System(true), MONOSPACE] {
+                let mask = rasterize(text, 17.0, font, 2.0).unwrap();
                 let (w, h) = (mask.width as usize, mask.height as usize);
                 assert_eq!(mask.pixels.len(), w * h);
                 let pixels = if let Some(color) = mask.color {
@@ -305,7 +333,11 @@ mod tests {
 
     #[test]
     fn rasterization_is_repeatable_and_uses_the_requested_weight() {
-        let render = |bold| rasterize("Pane 2", 14.0, bold, 2.0).unwrap().pixels;
+        let render = |bold| {
+            rasterize("Pane 2", 14.0, Font::System(bold), 2.0)
+                .unwrap()
+                .pixels
+        };
         let regular = render(false);
         assert_ne!(regular, render(true));
         assert_eq!(regular, render(false));

@@ -27,6 +27,7 @@ fn nested_clips_preserve_alignment_and_restore_each_parent() {
     assert_eq!(label.clip, Rect::new(10.0, 10.0, 70.0, 40.0));
     assert_eq!(label.align, Align::Center);
     assert_eq!(label.text, "pane 2");
+    assert!(label.bold && !label.monospace);
     assert_eq!(inside.clip, Rect::new(0.0, 10.0, 80.0, 70.0));
     assert_eq!(outside.clip, WINDOW);
 }
@@ -58,6 +59,9 @@ fn invisible_drawing_leaves_no_commands() {
     scene.text(outside, "offscreen", 12.0, INK, false, Align::Left);
     scene.text(WINDOW, "", 12.0, INK, false, Align::Right);
     scene.text(WINDOW, "zero", 0.0, INK, false, Align::Left);
+    scene.monospace(outside, "offscreen", 12., INK, Align::Left);
+    scene.monospace(WINDOW, "invalid", f32::NAN, INK, Align::Left);
+    scene.monospace(WINDOW, "hidden", 12., Color::TRANSPARENT, Align::Left);
     assert!(scene.commands().is_empty());
 }
 
