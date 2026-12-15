@@ -83,6 +83,78 @@ static void stableFrames(LilControls *controls, LilControlSpec *items, NSUIntege
     for (NSArray *pair in observed) [pair[0] removeObserver:writes forKeyPath:pair[1]];
 }
 
+static void disabledControls(Host *host) {
+    LilControls *controls = [[LilControls alloc] initWithHost:host];
+    __block uint32_t calls = 0, last = 0;
+    controls.activate = ^BOOL(uint32_t identifier) {
+        ++calls;
+        last = identifier;
+        return YES;
+    };
+    LilControlSpec items[] = {
+        {.id=1, .kind=LilSwitch, .label="Sync", .x=10, .y=10, .w=60, .h=32, .flags=LilSelected},
+        {.id=2, .kind=LilSegment, .group=2, .label="A", .x=90, .y=10, .w=60, .h=32},
+        {.id=3, .kind=LilSegment, .group=2, .label="B", .x=150, .y=10, .w=60, .h=32},
+        {.id=4, .kind=LilSegment, .group=2, .label="C", .x=210, .y=10, .w=60, .h=32, .flags=LilSelected},
+        {.id=5, .kind=LilSegment, .group=2, .label="D", .x=270, .y=10, .w=60, .h=32},
+    };
+    const NSUInteger count = sizeof(items) / sizeof(items[0]);
+    [controls update:items count:count focused:1];
+    NSSwitch *toggle = (NSSwitch *)controls.children[0];
+    NSSegmentedControl *group = (NSSegmentedControl *)controls.children[1];
+    assert(!toggle.enabled && !toggle.isAccessibilityEnabled && toggle.state == NSControlStateValueOn);
+    assert(!group.enabled && !group.isAccessibilityEnabled && group.selectedSegment == 2);
+    assert(!controls.focus && ![controls moveSegment:1]);
+    [toggle accessibilityPerformPress];
+    [group.cell.accessibilityChildren[1] accessibilityPerformPress];
+    assert(!calls && toggle.state == NSControlStateValueOn && group.selectedSegment == 2);
+    toggle.state = NSControlStateValueOff;
+    [toggle sendAction:toggle.action to:toggle.target];
+    group.selectedSegment = 1;
+    [group sendAction:group.action to:group.target];
+    assert(!calls && toggle.state == NSControlStateValueOn && group.selectedSegment == 2);
+
+    // The first segment is the group's stable ID. Its own enabled state
+    // doesn't determine whether the rest of the group can receive focus.
+    items[2].flags = LilEnabled;
+    items[4].flags = LilEnabled;
+    [controls update:items count:count focused:3];
+    assert(controls.focus == group && host.window.firstResponder == group && group.enabled);
+    assert(![group isEnabledForSegment:0] && [group isEnabledForSegment:1]);
+    assert(![group isEnabledForSegment:2] && [group isEnabledForSegment:3]);
+    assert(![group.cell.accessibilityChildren[2] isAccessibilityEnabled]);
+    assert([group.cell.accessibilityChildren[3] isAccessibilityEnabled]);
+    // Focusing B preserves the disabled selection C. Arrows start at B.
+    assert(group.selectedSegment == 2 && [controls moveSegment:-1] && !calls);
+    assert([controls moveSegment:1] && group.selectedSegment == 3 && calls == 1 && last == 5);
+    assert([controls moveSegment:1] && calls == 1);
+    assert([controls moveSegment:-1] && group.selectedSegment == 1 && calls == 2 && last == 3);
+    items[2].flags |= LilSelected;
+    items[3].flags = 0;
+    [controls update:items count:count focused:3];
+    [group.cell.accessibilityChildren[0] accessibilityPerformPress];
+    group.selectedSegment = 2;
+    [group sendAction:group.action to:group.target];
+    assert(calls == 2 && group.selectedSegment == 1);
+    assert([controls moveSegment:1] && group.selectedSegment == 3 && calls == 3 && last == 5);
+    items[2].flags = LilEnabled;
+    [controls update:items count:count focused:3];
+    assert(group.selectedSegment == -1 && [controls moveSegment:1] && calls == 4 && last == 5);
+
+    // A stale focus ID cannot keep a now-disabled control active.
+    items[2].flags = items[4].flags = 0;
+    [controls update:items count:count focused:3];
+    assert(!group.enabled && !controls.focus && host.window.firstResponder == host);
+    assert(![controls moveSegment:1] && calls == 4);
+    items[0].flags = LilEnabled;
+    [controls update:items count:count focused:1];
+    assert(controls.focus == toggle && toggle.enabled && toggle.state == NSControlStateValueOff);
+    items[0].flags = 0;
+    [controls update:items count:count focused:1];
+    assert(!controls.focus && !toggle.enabled && toggle.state == NSControlStateValueOff && calls == 4);
+    [controls close];
+}
+
 // Exercise AppKit's actual menu objects and action dispatch without showing
 // a menu, activating the app or sending events to the desktop.
 static void contextMenus(Host *host) {
@@ -361,6 +433,7 @@ int main(void) {
         [menu performActionForItemAtIndex:0];
         assert(calls == 5 && !NSApp.active && !NSApp.keyWindow);
         [controls close];
+        disabledControls(host);
         contextMenus(host);
         [w close];
 

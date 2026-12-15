@@ -50,7 +50,7 @@ pub struct SystemStyle {
     pub reduce_transparency: bool,
 }
 
-use crate::{ButtonStyle, Control, MenuEntry, Rect, Role, Ui, layout};
+use crate::{ButtonStyle, Control, Element, MenuEntry, Rect, Role, Ui, layout};
 use std::collections::HashMap;
 
 /// A system bezel tint. The OS resolves it when drawing the button.
@@ -181,14 +181,7 @@ impl<A> Ui<A> {
     /// labeled button with the same ID and action.
     pub fn system_button(&mut self, id: u32, rect: Rect, button: Control<A>, face: ButtonFace) {
         assert_eq!(button.role, Role::Button, "expected Control::button");
-        self.button_enabled(
-            id,
-            rect,
-            button.label,
-            button.action,
-            self.style(),
-            button.enabled,
-        );
+        self.stock_control(id, rect, button, self.style());
         if self.hosted(rect) {
             self.controls.widgets.insert(id, Widget::Button(face));
         }
@@ -204,7 +197,17 @@ impl<A> Ui<A> {
         checked: bool,
         action: A,
     ) {
-        self.toggle(id, rect, label, checked, action, self.style());
+        self.system_switch_control(id, rect, Control::toggle(label, checked, action));
+    }
+
+    /// A [Control::toggle] that can be disabled with [Control::enabled].
+    /// The label and switch share the same enabled state and action.
+    pub fn system_switch_control(&mut self, id: u32, rect: Rect, control: Control<A>) {
+        assert!(
+            matches!(control.role, Role::Toggle { .. }),
+            "expected Control::toggle"
+        );
+        self.stock_control(id, rect, control, self.style());
         if self.hosted(rect) {
             self.controls.widgets.insert(id, Widget::Switch);
         }
@@ -218,17 +221,56 @@ impl<A> Ui<A> {
         choices: [(u32, &str, A); N],
         selected: Option<u32>,
     ) {
-        let Some(&(group, _, _)) = choices.first() else {
+        self.segmented_controls(
+            rect,
+            choices.map(|(id, label, action)| {
+                (id, Control::choice(label, selected == Some(id), action))
+            }),
+        );
+    }
+
+    /// Lay out a group of [Control::choice] items with at most one selection.
+    /// Use [Control::enabled] on individual options. A disabled selection stays
+    /// visible. Tab focuses the selected enabled option or the first enabled one
+    /// in a hosted group. Canvas choices remain individual Tab stops.
+    pub fn segmented_controls<const N: usize>(
+        &mut self,
+        rect: Rect,
+        choices: [(u32, Control<A>); N],
+    ) {
+        let Some(&(group, _)) = choices.first() else {
             return;
         };
         let cells = layout::row(rect, 0., [layout::Track::Weight(1.); N]);
         let native = self.hosted(rect) && cells.iter().all(|r| r.w > 0.);
-        for ((id, label, action), cell) in choices.into_iter().zip(cells) {
-            self.choice(id, cell, label, selected == Some(id), action, self.style());
+        let mut has_selection = false;
+        for ((id, choice), cell) in choices.into_iter().zip(cells) {
+            let Role::Choice { selected } = choice.role else {
+                panic!("expected Control::choice");
+            };
+            assert!(
+                !selected || !has_selection,
+                "expected at most one selected segment"
+            );
+            has_selection |= selected;
+            self.stock_control(id, cell, choice, self.style());
             if native {
                 self.controls.widgets.insert(id, Widget::Segment(group));
             }
         }
+    }
+
+    pub(crate) fn enabled_segments(&self, group: u32) -> impl DoubleEndedIterator<Item = &Element> {
+        self.elements.iter().filter(move |el| {
+            el.enabled && self.controls.widget(el.id) == Some(Widget::Segment(group))
+        })
+    }
+
+    pub(crate) fn segment_focus(&self, group: u32) -> Option<u32> {
+        // Prefer a selected member, keeping the first enabled one as fallback.
+        self.enabled_segments(group)
+            .min_by_key(|el| !matches!(el.role, Role::Choice { selected: true }))
+            .map(|el| el.id)
     }
 
     /// Keep a system search field mounted even while it lacks keyboard focus.

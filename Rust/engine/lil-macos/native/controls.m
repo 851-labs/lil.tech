@@ -205,6 +205,7 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     NSMutableArray<LilMenuEntry *> *_menu;
     NSArray<NSControl *> *_children;
     __weak NSControl *_focus;
+    NSInteger _focusedSegment;
     BOOL _updating;
 }
 
@@ -276,12 +277,17 @@ static NSRect fitted(NSControl *control, NSRect slot) {
 }
 
 - (BOOL)moveSegment:(NSInteger)step {
-    if (![_focus isKindOfClass:NSSegmentedControl.class] || self.composing) return NO;
+    if (![_focus isKindOfClass:NSSegmentedControl.class] || !_focus.enabled || self.composing ||
+        (step != -1 && step != 1)) return NO;
     NSSegmentedControl *group = (NSSegmentedControl *)_focus;
-    NSInteger next = group.selectedSegment + step;
-    if (next >= 0 && next < group.segmentCount && [group isEnabledForSegment:next]) {
+    // Tab can focus an enabled option without changing a disabled selection.
+    NSInteger start = group.selectedSegment;
+    if (start < 0 || ![group isEnabledForSegment:start]) start = _focusedSegment;
+    for (NSInteger next = start + step; next >= 0 && next < group.segmentCount; next += step) {
+        if (![group isEnabledForSegment:next]) continue;
         group.selectedSegment = next;
         [self press:group];
+        break;
     }
     return YES;
 }
@@ -560,12 +566,16 @@ static NSRect fitted(NSControl *control, NSRect slot) {
 
 - (void)update:(const LilControlSpec *)items count:(size_t)count focused:(uint32_t)focused {
     _updating = YES;
+    // Disabling the first responder can make the window itself respond
+    // before we finish updating. Remember whether the host should take over.
+    BOOL hadFocus = _focus && (_host.window.firstResponder == _focus || _focus.currentEditor);
     LilSearchField *composing = self.composingField;
     NSMutableSet *keep = [NSMutableSet set];
     NSMutableArray<NSControl *> *children = [NSMutableArray array];
     NSUInteger menuCount = 0;
     LilMenuEntry *parent = nil;
     NSControl *focus = nil;
+    NSInteger focusedSegment = -1;
     for (size_t i = 0; i < count; ++i) {
         LilControlSpec item = items[i];
         BOOL valid = isfinite(item.x) && isfinite(item.y) && isfinite(item.w) && isfinite(item.h) &&
@@ -609,24 +619,30 @@ static NSRect fitted(NSControl *control, NSRect slot) {
         }
         NSControl *control = (NSControl *)view;
         if (item.kind != LilImage) [children addObject:control];
-        if (item.id == focused && item.kind != LilImage) focus = control;
         if (item.kind != LilSegment) {
             [self configure:mount item:item];
+            if (item.id == focused && item.kind != LilImage && control.enabled) focus = control;
             continue;
         }
         NSSegmentedControl *seg = (NSSegmentedControl *)view;
         NSRect slot = bounds(item);
         NSInteger selected = -1;
+        BOOL anyEnabled = NO;
         for (NSInteger j = 0; j < length; ++j) {
             LilControlSpec part = items[start+j];
-            if (part.id == focused) focus = control;
             NSString *label = string(part.label);
             BOOL enabled = (part.flags & LilEnabled) != 0;
+            anyEnabled |= enabled;
+            if (enabled && part.id == focused) {
+                focus = seg;
+                focusedSegment = j;
+            }
             if (![[seg labelForSegment:j] isEqual:label]) [seg setLabel:label forSegment:j];
             if ([seg isEnabledForSegment:j] != enabled) [seg setEnabled:enabled forSegment:j];
             if (part.flags & LilSelected) selected = j;
             slot = NSUnionRect(slot, bounds(part));
         }
+        if (seg.enabled != anyEnabled) seg.enabled = anyEnabled;
         mount.selection = selected;
         [mount applySelection];
         NSRect frame = fitted(seg, slot);
@@ -649,11 +665,12 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     if (_focus != focus || (focus && !focus.currentEditor && _host.window.firstResponder == _host)) {
         if (focus.enabled) {
             [_host.window makeFirstResponder:focus];
-        } else if (_focus && (_host.window.firstResponder == _focus || _focus.currentEditor)) {
+        } else if (hadFocus && _host.window.firstResponder != _host) {
             [_host.window makeFirstResponder:_host];
         }
     }
     _focus = focus;
+    _focusedSegment = focusedSegment;
     _updating = NO;
 }
 @end

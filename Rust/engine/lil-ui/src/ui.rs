@@ -388,11 +388,11 @@ impl<A> Ui<A> {
         style: ButtonStyle,
         enabled: bool,
     ) {
-        self.control(
+        self.stock_control(
             id,
             rect,
             Control::button(label, action).enabled(enabled),
-            |index| Paint::Control(index, style),
+            style,
         );
     }
 
@@ -407,9 +407,7 @@ impl<A> Ui<A> {
         action: A,
         style: ButtonStyle,
     ) {
-        self.control(id, rect, Control::toggle(label, checked, action), |index| {
-            Paint::Control(index, style)
-        });
+        self.stock_control(id, rect, Control::toggle(label, checked, action), style);
     }
 
     /// One option in a single-selection group. Use a shared model value to
@@ -423,19 +421,22 @@ impl<A> Ui<A> {
         label: impl Into<String>,
         selected: bool,
         action: A,
+        style: ButtonStyle,
+    ) {
+        self.stock_control(id, rect, Control::choice(label, selected, action), style);
+    }
+
+    pub(crate) fn stock_control(
+        &mut self,
+        id: u32,
+        rect: Rect,
+        control: Control<A>,
         mut style: ButtonStyle,
     ) {
-        self.control(
-            id,
-            rect,
-            Control::choice(label, selected, action),
-            |index| {
-                if selected {
-                    std::mem::swap(&mut style.fill, &mut style.text);
-                }
-                Paint::Control(index, style)
-            },
-        );
+        if matches!(control.role, Role::Choice { selected: true }) {
+            std::mem::swap(&mut style.fill, &mut style.text);
+        }
+        self.control(id, rect, control, |index| Paint::Control(index, style));
     }
 
     /// Draw your own button, switch or choice with built-in keyboard, pointer
@@ -708,6 +709,8 @@ impl<A> Ui<A> {
                 Paint::Control(index, style) => {
                     let control = state(*index, r);
                     let el = control.element;
+                    let alpha = if el.enabled { 1. } else { 0.44 };
+                    let text = style.text.opacity(alpha);
                     if hosted && let Some(widget) = self.controls.widget(el.id) {
                         if widget == crate::Widget::Switch {
                             // A regular AppKit switch can be 54 points wide.
@@ -716,7 +719,7 @@ impl<A> Ui<A> {
                                 label,
                                 &el.label,
                                 style.size,
-                                style.text,
+                                text,
                                 false,
                                 Align::Left,
                                 TextOverflow::Ellipsis,
@@ -725,8 +728,6 @@ impl<A> Ui<A> {
                         return;
                     }
                     let focused = control.input.focused;
-                    let alpha = if el.enabled { 1. } else { 0.44 };
-                    let text = style.text.opacity(alpha);
                     s.quad(
                         r,
                         control.background(style.fill),
@@ -758,7 +759,7 @@ impl<A> Ui<A> {
                             s.quad(
                                 track,
                                 if checked {
-                                    style.focus
+                                    style.focus.opacity(alpha)
                                 } else {
                                     text.opacity(0.31)
                                 },
@@ -773,7 +774,7 @@ impl<A> Ui<A> {
                             } else {
                                 Color::rgb(0xffffff)
                             };
-                            s.quad(thumb, ink, h / 2., 0., Color::TRANSPARENT);
+                            s.quad(thumb, ink.opacity(alpha), h / 2., 0., Color::TRANSPARENT);
                             let label = Rect::new(r.x + margin, r.y, r.w - 3. * margin - w, r.h);
                             s.text(label, &el.label, style.size, text, style.bold, Align::Left);
                         }

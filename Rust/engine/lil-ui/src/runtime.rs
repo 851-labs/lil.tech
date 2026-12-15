@@ -1,6 +1,6 @@
 use crate::{
-    App, Catalog, Context, DrawOptions, Element, Event, Input, Key, NativeEditors, Rect, Role,
-    Scene, Ui, Widget,
+    App, Catalog, Context, DrawOptions, Element, Event, Input, Key, NativeEditors, Rect, Scene, Ui,
+    Widget,
 };
 use lil_input::Buttons;
 use lil_motion::{Animations, SpringParams};
@@ -213,7 +213,14 @@ impl<A: App> Runtime<A> {
         next.system = self.ui.system;
         self.model.view(&mut next);
         self.stats.views += 1;
+        let group = self.focused_group();
         self.buttons.reconcile(&next.targets, bounds);
+        // Disabling one member needn't take focus away from the whole group.
+        if self.buttons.focused().is_none()
+            && let Some(id) = group.and_then(|group| next.segment_focus(group))
+        {
+            self.buttons.focus(id);
+        }
         // An editor gets focus when a new document is mounted. Recomputing
         // this same view must not steal focus back from a toolbar button.
         if let Some(id) = self.model.take_focus() {
@@ -245,17 +252,12 @@ impl<A: App> Runtime<A> {
     // A hosted group has one focus ring. Space and Return should target its
     // current selection, even after a script changes it between keystrokes.
     fn sync_segment_focus(&mut self) {
-        if let Some(first) = self.focused_group()
+        if let Some(group) = self.focused_group()
             && self.captured().is_none()
+            && let Some(id) = self.ui.segment_focus(group)
+            && self.focused() != Some(id)
         {
-            let selected = self.ui.elements.iter().find(|el| {
-                el.role == Role::Choice { selected: true }
-                    && self.ui.controls.widget(el.id) == Some(Widget::Segment(first))
-            });
-            let id = selected.map_or(first, |el| el.id);
-            if self.focused() != Some(id) {
-                self.buttons.focus(id);
-            }
+            self.buttons.focus(id);
         }
     }
 
@@ -300,18 +302,17 @@ impl<A: App> Runtime<A> {
         // Start traversal at the edge of the current group so the normal
         // Tab order skips its other members and still wraps at either end.
         if let Input::Tab { reverse } = event
-            && let Some(first) = self.focused_group()
+            && let Some(group) = self.focused_group()
         {
+            let mut members = self.ui.enabled_segments(group);
             let edge = if reverse {
-                first
+                members.next()
             } else {
-                self.ui
-                    .targets
-                    .iter()
-                    .rfind(|t| self.ui.controls.widget(t.id) == Some(Widget::Segment(first)))
-                    .map_or(first, |t| t.id)
+                members.next_back()
             };
-            self.buttons.focus(edge);
+            if let Some(el) = edge {
+                self.buttons.focus(el.id);
+            }
         }
         let reply = self.buttons.input(event);
         if let Some(id) = reply.activated
