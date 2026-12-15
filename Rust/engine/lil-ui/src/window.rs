@@ -1,7 +1,12 @@
 use crate::{App, Catalog, Event, Runtime};
 use std::time::Duration;
 
-#[cfg(any(test, all(feature = "native", target_os = "macos")))]
+// The window transport uses a worker thread. WASI builds exercise the same
+// protocols in the foreground through --headless and --mcp.
+#[cfg(any(
+    all(test, not(target_family = "wasm")),
+    all(feature = "native", target_os = "macos")
+))]
 mod live;
 #[cfg(all(feature = "native", target_os = "macos"))]
 mod macos;
