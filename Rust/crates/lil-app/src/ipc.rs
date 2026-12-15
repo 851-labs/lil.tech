@@ -12,7 +12,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-const COMMAND_LIMIT: u64 = 8 * 1024;
+use crate::COMMAND_LIMIT;
+
 const RESPONSE_LIMIT: u64 = 8 * 1024 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(1);
 const UI_TIMEOUT: Duration = Duration::from_secs(5);

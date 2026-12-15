@@ -17,6 +17,8 @@ mod workspace_palette;
 
 use std::process::ExitCode;
 
+const COMMAND_LIMIT: u64 = 8 * 1024;
+
 const USAGE: &str = "lil [--demo] [--palette] [--smoke MS] [--listen PATH]
 lil --socket PATH COMMAND
 lil --mcp PATH
@@ -24,8 +26,11 @@ lil --render [demo|tabs|hold|palette] [--scale 1|2]
 lil --headless";
 
 fn run() -> Result<ExitCode, String> {
-    let args: Vec<_> = std::env::args().skip(1).collect();
-    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let args = args
+        .iter()
+        .map(|arg| arg.to_str().ok_or("expected UTF-8 arguments"))
+        .collect::<Result<Vec<_>, _>>()?;
     match args.as_slice() {
         ["--help" | "-h"] => {
             use lil_session::catalog::{Argument, OPERATIONS};
@@ -56,13 +61,33 @@ fn run() -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn headless(input: impl std::io::BufRead, mut output: impl std::io::Write) -> std::io::Result<()> {
+fn headless(
+    mut input: impl std::io::BufRead,
+    mut output: impl std::io::Write,
+) -> std::io::Result<()> {
     use lil_session::{Session, control};
+    use std::io::{BufRead, Read};
     let mut session = Session::default();
     let (bar, content) = scene::bounds(1040., 680.);
     session.set_bounds(bar, content);
-    for line in input.lines() {
-        let reply = control::execute(&mut session, std::time::Duration::ZERO, &line?);
+    let mut bytes = Vec::new();
+    loop {
+        bytes.clear();
+        // Allow CRLF. Discard the entire remainder of an oversized command before
+        // reading again, so a suffix cannot be interpreted as the next command.
+        let mut line = input.by_ref().take(COMMAND_LIMIT + 2);
+        if line.read_until(b'\n', &mut bytes)? == 0 {
+            break;
+        }
+        if line.limit() == 0 && !bytes.ends_with(b"\n") {
+            input.skip_until(b'\n')?;
+            bytes.clear();
+        }
+        let command = std::str::from_utf8(&bytes)
+            .ok()
+            .filter(|s| s.trim_end_matches(['\r', '\n']).len() as u64 <= COMMAND_LIMIT)
+            .unwrap_or("");
+        let reply = control::execute(&mut session, std::time::Duration::ZERO, command);
         session.finish_animations();
         writeln!(output, "{reply}")?;
         output.flush()?;
@@ -139,4 +164,22 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+#[test]
+fn malformed_lines_are_rejected_without_losing_the_headless_session() {
+    let mut input = b"tab new\r\n\xff\n".to_vec();
+    input.extend(std::iter::repeat_n(b' ', COMMAND_LIMIT as usize + 2));
+    input.extend_from_slice(b"tab close\nstatus");
+    let mut output = Vec::new();
+    headless(&input[..], &mut output).unwrap();
+    let replies = std::str::from_utf8(&output)
+        .unwrap()
+        .lines()
+        .collect::<Vec<_>>();
+    assert_eq!(replies.len(), 4);
+    assert!(replies[0].contains(r#""tabs":[1,2]"#));
+    assert!(replies[1].contains("invalid_command"));
+    assert_eq!(replies[1], replies[2]);
+    assert_eq!(replies[0], replies[3]);
 }
