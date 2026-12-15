@@ -1,5 +1,5 @@
 name: Set up
-description: Install the pinned pnpm and Node for the TypeScript workspace and its dependencies.
+description: Set up the web workspace and the targets used to build the static docs.
 runs:
   using: composite
   steps:
@@ -13,3 +13,7 @@ runs:
         cache-dependency-path: pnpm-lock.yaml
     - run: pnpm install --frozen-lockfile
       shell: bash
+    - name: Add the macOS API and browser example targets
+      shell: bash
+      working-directory: Rust
+      run: rustup target add aarch64-apple-darwin wasm32-unknown-unknown

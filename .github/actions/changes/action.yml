@@ -18,9 +18,8 @@ runs:
       shell: bash
       env:
         BASE: ${{ inputs.base }}
-        # The TypeScript workspace (the site and its stack, with the root config) and the CI files
-        # that deploy it.
-        SITE: '^(Web/|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$|\.node-version$|vite\.config\.ts$|tsconfig\.json$|tsconfig\.base\.json$|\.github/workflows/(pr|main)\.yml$|\.github/actions/(setup|changes|comment|check-deploy)/)'
+        # Include the Rust sources and authored guides used by the docs build.
+        SITE: '^(Web/|docs/site/|Rust/(engine/[^/]+/(src/|Cargo\.toml$|build\.rs$)|Cargo\.toml$|rust-toolchain\.toml$)|package\.json$|pnpm-workspace\.yaml$|pnpm-lock\.yaml$|\.node-version$|vite\.config\.ts$|tsconfig\.json$|tsconfig\.base\.json$|\.github/workflows/(pr|main)\.yml$|\.github/actions/(setup|changes|comment|check-deploy)/)'
       run: |
         # The diff compares the two commits' trees, so the base alone will do, without its history.
         # The checkout is HEAD alone, so it's never there yet.

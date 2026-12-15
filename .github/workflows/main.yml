@@ -10,9 +10,23 @@ name: deploy site
 on:
   push:
     branches: [main]
-    # Skip the runner entirely for engine, hook and documentation checkpoints.
-    # The changes action still checks the full diff for mixed pushes.
-    paths-ignore: ['Rust/**', 'docs/**', '.githooks/**', '*.md']
+    # The docs use engine rustdoc, hand-written guides and a WebAssembly example.
+    # Keep changes to sample apps, tests and planning notes local.
+    paths:
+      - 'Web/**'
+      - 'docs/site/**'
+      - 'Rust/engine/*/src/**'
+      - 'Rust/engine/*/Cargo.toml'
+      - 'Rust/engine/*/build.rs'
+      - 'Rust/Cargo.toml'
+      - 'Rust/rust-toolchain.toml'
+      - '.github/actions/**'
+      - '.github/workflows/**'
+      - 'package.json'
+      - 'pnpm-*.yaml'
+      - '.node-version'
+      - 'vite.config.ts'
+      - 'tsconfig*.json'
   # Deploys main again, whatever changed.
   workflow_dispatch:
 

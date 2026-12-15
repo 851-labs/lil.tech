@@ -13,7 +13,7 @@ const stageDomains: Partial<Record<string, string>> = {
 };
 
 /**
- * lil.tech: the static pages in `public`, served by Cloudflare's asset layer with no Worker code.
+ * Cloudflare serves the generated docs and the original public pages as static assets.
  * Its state is in Cloudflare (the account's `alchemy-state-store` Worker), so every machine and CI
  * share it.
  */
@@ -25,7 +25,7 @@ export default Alchemy.Stack(
     const domain = stageDomains[stage];
     const site = yield* Cloudflare.Worker("Site", {
       assets: {
-        directory: fileURLToPath(new URL("./public", import.meta.url)),
+        directory: fileURLToPath(new URL("./dist", import.meta.url)),
         htmlHandling: "drop-trailing-slash",
         notFoundHandling: "404-page",
       },

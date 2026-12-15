@@ -4,11 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "node docs/build.ts",
     "check": "vp check",
+    "preview": "vp preview",
+    "test": "pnpm run build && node --test docs/tests.mjs spring/tests.mjs",
     "version": "git describe --always --dirty --exclude '*' > public/version.txt",
-    "deploy": "pnpm run version && alchemy deploy",
-    "deploy:staging": "pnpm run version && alchemy deploy --stage staging",
-    "deploy:prod": "pnpm run version && alchemy deploy --stage prod"
+    "deploy": "pnpm run version && pnpm run build && alchemy deploy",
+    "deploy:staging": "pnpm run version && pnpm run build && alchemy deploy --stage staging",
+    "deploy:prod": "pnpm run version && pnpm run build && alchemy deploy --stage prod"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
