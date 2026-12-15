@@ -36,7 +36,7 @@ Linux and Windows can implement their own window, text and graphics code later. 
 
 - [x] Open the command palette with ⌘K. Search, use the arrow keys or scroll, then press Return or click a result. Escape returns to the workspace.
 - [x] Give [the field editor](experiments/native-rendering.md#input-and-accessibility) a stable identity and keep selection, marked text and undo across redraws.
-- [ ] Expose the filtered results to accessibility clients.
+- [x] Expose the filtered results to accessibility clients. A stale press must never run a different command.
 - [ ] Reuse the controls in another app. Click a word after resizing enough to rewrap a line.
 
 ## 5. Give people and agents the same actions

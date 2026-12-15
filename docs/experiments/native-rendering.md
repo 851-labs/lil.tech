@@ -31,6 +31,8 @@ An idle window drew once. The demo drew 1,504 frames on this Mac and finished on
 
 ## Input and accessibility
 
+Open the command palette with ⌘K. While it’s open, AppKit exposes the search field and a button for each visible result. Filtering can move “split pane down” to the first row. Its button keeps its identity and a client holding the old first button can no longer press it. The same check applies to a mouse press that began before the results changed.
+
 Run [`crates/lil-macos/tests/check.sh`](../../Rust/crates/lil-macos/tests/check.sh) from `Rust/`. It sends events directly to its own hidden views. It checks keyboard modifiers, a drag outside the window, resizing, loss of focus and a late wake after close. It also checks that reordered tabs keep their accessibility elements and closed panes stop accepting presses.
 
 The [text field test](../../Rust/crates/lil-macos/tests/field.m) selects an emoji and starts composing Japanese text. While the character is still marked, it moves the field and checks the candidate window’s anchor. The native editor keeps its selection, undo stack and uncommitted text. Clipboard shortcuts go to a test editor so the test leaves your clipboard alone. A live input method and VoiceOver still need a manual pass.

@@ -159,13 +159,22 @@ impl App {
                 menu.press(*x, *y);
             }
             Input::Release { x, y } => submit = menu.release(*x, *y),
+            Input::ActivateOption(id) => {
+                if !menu.select_option(*id) {
+                    return Some(Response::default());
+                }
+                submit = true;
+            }
+            Input::ActivateTab(_) | Input::FocusPane(_) => return Some(Response::default()),
             Input::Cancel => dismiss = true,
             _ => return None,
         }
         if submit && let Some(entry) = menu.choices.selected() {
             let at = self.view.session.time();
-            control::execute(&mut self.view.session, at, &entry.id);
-            dismiss = true;
+            // The socket can close a tab while the palette is open.
+            let applied = control::handle(&mut self.view.session, at, &entry.id).redraw;
+            response.handled = applied;
+            dismiss = applied;
         }
         if dismiss {
             self.menu = None;
@@ -218,7 +227,7 @@ impl Window for App {
                 true
             }
             Input::MotionPreference => true,
-            Input::Edit { .. } | Input::Scroll { .. } => false,
+            Input::Edit { .. } | Input::Scroll { .. } | Input::ActivateOption(_) => false,
             Input::Wake => self.drain(),
             Input::ActivateTab(id) => {
                 let session = &mut view.session;
@@ -254,12 +263,16 @@ impl Window for App {
             menu.draw(&mut scene, true);
         }
         self.sync_field();
-        let selection = self.view.session.selection();
-        access::publish(
-            &items(&self.view),
-            selection.active_tab.0,
-            selection.focused_pane.0,
-        );
+        if let Some(menu) = &self.menu {
+            access::publish_options(menu.options());
+        } else {
+            let selection = self.view.session.selection();
+            access::publish(
+                &items(&self.view),
+                selection.active_tab.0,
+                selection.focused_pane.0,
+            );
+        }
         (scene, more)
     }
 }
@@ -377,6 +390,43 @@ mod tests {
             let (keys, _) = shortcut.frame(ms(at), 820., 560.);
             assert_eq!(pal.commands(), keys.commands());
         }
+    }
+
+    #[test]
+    fn an_accessibility_press_follows_the_command_when_filtering_moves_it() {
+        let mut app = App::new(View::new(820., 560., None));
+        app.input(ms(0), key('k'), false);
+        let find = |app: &App, label: &str| {
+            app.menu
+                .as_ref()
+                .unwrap()
+                .options()
+                .find(|&(_, l, _, _)| l == label)
+                .unwrap()
+                .0
+        };
+        let first = find(&app, "new tab");
+        let down = find(&app, "split pane down");
+        app.input(
+            ms(1),
+            Input::Edit {
+                action: Edit::Changed,
+                text: "down split".into(),
+            },
+            false,
+        );
+        assert_eq!(find(&app, "split pane down"), down);
+        assert!(!app.input(ms(2), Input::ActivateTab(1), false).handled);
+        assert!(
+            !app.input(ms(3), Input::ActivateOption(first), false)
+                .handled
+        );
+        assert!(app.input(ms(4), Input::ActivateOption(down), false).handled);
+        assert!(app.menu.is_none());
+        assert!(!app.input(ms(5), Input::ActivateOption(down), false).handled);
+        let panes = app.view.session.workspace().settled_panes();
+        assert_eq!(panes.len(), 2);
+        assert!(panes[1].1.y > panes[0].1.y);
     }
 
     #[test]

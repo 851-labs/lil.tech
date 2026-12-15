@@ -5,7 +5,7 @@
 enum {
     LilKeyDown = 1, LilMouseDown, LilMouseMoved, LilMouseDragged, LilMouseUp,
     LilCancel, LilResize, LilMotionPreference, LilCommandsReady,
-    LilActivateTab, LilFocusPane, LilScroll, LilEdit,
+    LilActivateTab, LilFocusPane, LilScroll, LilEdit, LilActivateOption,
 };
 enum { LilCommand = 1, LilShift = 2, LilOption = 4, LilControl = 8 };
 enum {

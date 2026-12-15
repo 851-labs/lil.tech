@@ -39,6 +39,7 @@ pub enum Input {
     Wake,
     ActivateTab(u32),
     FocusPane(u32),
+    ActivateOption(u32),
     Scroll {
         x: f32,
         y: f32,
@@ -264,6 +265,7 @@ impl Event {
                     .to_string_lossy()
                     .into_owned(),
             },
+            14 => Input::ActivateOption(self.key),
             _ => return None,
         })
     }

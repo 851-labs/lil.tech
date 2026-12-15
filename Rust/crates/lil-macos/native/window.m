@@ -92,7 +92,8 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 }
 
 - (BOOL)activateAccessibilityItem:(LilAXItem)item {
-    uint32_t kind = item.kind == LilAXTab ? LilActivateTab : LilFocusPane;
+    uint32_t kind = item.kind == LilAXTab ? LilActivateTab :
+                    item.kind == LilAXOption ? LilActivateOption : LilFocusPane;
     return ([self send:kind event:nil key:item.id text:NULL] & LilHandled) != 0;
 }
 
@@ -308,6 +309,14 @@ void lil_window_accessibility(const LilAXItem *items, size_t count,
     if (@available(macOS 14.0, *)) {
         if (NSThread.isMainThread)
             [activeView updateAccessibility:items count:count activeTab:active_tab focusedPane:focused_pane];
+    }
+}
+
+void lil_window_options(const LilAXItem *items, size_t count,
+                        const char *const *labels, uint32_t selected) {
+    if (@available(macOS 14.0, *)) {
+        if (NSThread.isMainThread)
+            [activeView updateAccessibility:items count:count labels:labels selected:selected focusedPane:0];
     }
 }
 

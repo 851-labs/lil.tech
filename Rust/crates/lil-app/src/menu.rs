@@ -14,7 +14,7 @@ pub const PLACEHOLDER: &str = "Search commands";
 pub struct Menu {
     pub choices: Palette<String>,
     bounds: Rect,
-    pressed: Option<usize>,
+    pressed: Option<u32>,
     scrolling: f32,
 }
 
@@ -67,6 +67,29 @@ impl Menu {
             .map(|(i, _, _)| i)
     }
 
+    pub fn options(&self) -> impl Iterator<Item = (u32, &str, Rect, bool)> {
+        self.choices.visible().map(|(i, entry, selected)| {
+            (
+                self.choices.option_id(i),
+                entry.label.as_str(),
+                self.row(i),
+                selected,
+            )
+        })
+    }
+
+    pub fn select_option(&mut self, id: u32) -> bool {
+        let row = self
+            .choices
+            .visible()
+            .find(|&(i, _, _)| self.choices.option_id(i) == id);
+        if let Some((index, _, _)) = row {
+            self.choices.select(index);
+            return true;
+        }
+        false
+    }
+
     pub fn hover(&mut self, x: f32, y: f32) -> bool {
         if let Some(i) = self.hit(x, y) {
             if self
@@ -83,17 +106,18 @@ impl Menu {
     }
 
     pub fn press(&mut self, x: f32, y: f32) {
-        self.pressed = self.hit(x, y);
-        if let Some(i) = self.pressed {
+        let hit = self.hit(x, y);
+        self.pressed = hit.map(|i| self.choices.option_id(i));
+        if let Some(i) = hit {
             self.choices.select(i);
         }
     }
 
     pub fn release(&mut self, x: f32, y: f32) -> bool {
-        let Some(index) = self.pressed.take() else {
+        let (Some(id), Some(index)) = (self.pressed.take(), self.hit(x, y)) else {
             return false;
         };
-        if self.hit(x, y) != Some(index) {
+        if self.choices.option_id(index) != id {
             return false;
         }
         self.choices.select(index);
@@ -202,6 +226,15 @@ impl Menu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn filtering_between_press_and_release_does_not_run_a_different_action() {
+        let mut menu = Menu::new(&Session::default(), 820., 560.);
+        let row = menu.row(0);
+        menu.press(row.x, row.y);
+        menu.choices.set_query("split");
+        assert!(!menu.release(row.x, row.y));
+    }
 
     #[test]
     fn mouse_wheel_and_resize_all_use_the_same_rows() {

@@ -96,6 +96,12 @@ impl<Id> Palette<Id> {
         self.matches.get(self.selected).map(|&i| &self.entries[i])
     }
 
+    /// One-based index in the original command list. Filtering can move an
+    /// entry to another row without changing this identity.
+    pub fn option_id(&self, index: usize) -> u32 {
+        (self.matches[index] + 1) as u32
+    }
+
     /// Each row carries its absolute match index for select(), even after scrolling.
     pub fn visible(&self) -> impl ExactSizeIterator<Item = (usize, &Entry<Id>, bool)> {
         self.matches[self.offset()..]
