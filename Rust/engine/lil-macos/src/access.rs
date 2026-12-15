@@ -48,12 +48,113 @@ unsafe extern "C" {
         labels: *const *const c_char,
         selected_row: u32,
     );
+    fn lil_window_view_accessibility(
+        items: *const Item,
+        count: usize,
+        labels: *const *const c_char,
+        focused: u32,
+    );
     fn lil_window_options(
         items: *const Item,
         count: usize,
         labels: *const *const c_char,
         selected: u32,
     );
+}
+
+/// A label, button or on/off switch in a standalone window. All three use
+/// the same ID space. Keep an ID when its label, position or value changes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewControl<'a> {
+    item: Item,
+    label: &'a str,
+}
+
+impl<'a> ViewControl<'a> {
+    // Native access.h keeps state separate from identity in the upper bits.
+    const CHECKED: u32 = 1 << 8;
+    const DISABLED: u32 = 1 << 9;
+
+    pub fn label(id: u32, text: &'a str, bounds: Rect) -> Self {
+        Self::new(6, id, text, bounds)
+    }
+
+    pub fn button(id: u32, label: &'a str, bounds: Rect, enabled: bool) -> Self {
+        Self::new(
+            5 | if enabled { 0 } else { Self::DISABLED },
+            id,
+            label,
+            bounds,
+        )
+    }
+
+    pub fn toggle(id: u32, label: &'a str, bounds: Rect, checked: bool, enabled: bool) -> Self {
+        let state = if checked { Self::CHECKED } else { 0 };
+        Self::new(
+            7 | state | if enabled { 0 } else { Self::DISABLED },
+            id,
+            label,
+            bounds,
+        )
+    }
+
+    fn new(kind: u32, id: u32, label: &'a str, bounds: Rect) -> Self {
+        Self {
+            item: Item {
+                kind,
+                id,
+                bounds: bounds.components(),
+            },
+            label,
+        }
+    }
+}
+
+/// Publish a standalone group of [Control::Text] and [Control::Button].
+/// Rows belong to workspace or palette views. For switches and disabled
+/// buttons use [publish_view_controls].
+pub fn publish_view(controls: &[Control<'_>], focused: Option<u32>) {
+    let controls = controls.iter().filter_map(|&control| match control {
+        Control::Text(id, text, bounds) => Some(ViewControl::label(id, text, bounds)),
+        Control::Button(id, label, bounds) => Some(ViewControl::button(id, label, bounds, true)),
+        Control::Row(..) => None,
+    });
+    send_view(controls, focused);
+}
+
+/// Publish the visible controls in reading order on the main thread. Publish
+/// an empty slice when the controls disappear. Zero and repeated IDs are
+/// omitted. A missing, disabled or noninteractive focus ID clears focus.
+///
+/// Enabled buttons and switches send [Input::ActivateControl](crate::window::Input::ActivateControl).
+/// Apply the action in the app and publish the updated value on the next draw.
+pub fn publish_view_controls(controls: &[ViewControl<'_>], focused: Option<u32>) {
+    send_view(controls.iter().copied(), focused);
+}
+
+fn send_view<'a>(controls: impl Iterator<Item = ViewControl<'a>>, focused: Option<u32>) {
+    let mut items = Vec::new();
+    let mut strings = Vec::new();
+    for control in controls {
+        items.push(control.item);
+        // Keep invalid entries until native ID validation, so a duplicate
+        // with an invalid string cannot leave its other occurrence active.
+        strings.push(CString::new(control.label).ok());
+    }
+    let labels: Vec<_> = strings
+        .iter()
+        .map(|s| s.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()))
+        .collect();
+    // SAFETY: Each pointer is null or borrows from strings. Both arrays
+    // contain items.len() entries and AppKit copies them before returning.
+    unsafe {
+        lil_window_view_accessibility(
+            items.as_ptr(),
+            items.len(),
+            labels.as_ptr(),
+            focused.unwrap_or(0),
+        );
+    }
 }
 
 /// Publish live controls in reading order, tabs first. Called on the main thread.

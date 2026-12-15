@@ -14,6 +14,80 @@
 }
 @end
 
+static void standalone(TestView *view) {
+    LilAXItem controls[] = {
+        {LilAXText, 1, 20, 12, 300, 24},
+        {LilAXToggle, 2, 20, 48, 300, 30},
+        {LilAXButton | LilAXDisabled, UINT32_MAX, 20, 84, 140, 30},
+        {LilAXButton, 4, 170, 84, 140, 30},
+    };
+    char heading[] = "Settings 1";
+    const char *labels[] = {heading, "Show previews", "Apply", "Cancel"};
+    [view updateViewAccessibility:controls count:4 labels:labels focused:2];
+    NSArray *children = view.accessibilityChildren;
+    assert([view.accessibilityRole isEqual:NSAccessibilityGroupRole] && !view.accessibilityTabs.count);
+    assert(children.count == 4 && [view.accessibilityChildrenInNavigationOrder isEqual:children]);
+    assert(!view.accessibilityValue && !view.accessibilitySelectedChildren.count);
+    NSAccessibilityElement *title = children[0], *toggle = children[1];
+    NSAccessibilityElement *apply = children[2], *cancel = children[3];
+    assert([title.accessibilityRole isEqual:NSAccessibilityStaticTextRole]);
+    assert([title.accessibilityValue isEqual:@"Settings 1"] && ![title accessibilityPerformPress]);
+    assert([toggle.accessibilityRole isEqual:NSAccessibilityCheckBoxRole]);
+    assert([toggle.accessibilitySubrole isEqual:NSAccessibilitySwitchSubrole]);
+    assert([toggle.accessibilityValue isEqual:@NO] && !toggle.isAccessibilitySelected);
+    assert(toggle.isAccessibilityFocused && view.accessibilityFocusedUIElement == toggle);
+    assert([toggle accessibilityPerformPress] && view.pressed.kind == LilAXButton && view.pressed.id == 2);
+    assert([toggle.accessibilityValue isEqual:@NO]); // The app owns the value.
+    assert([apply.accessibilityRole isEqual:NSAccessibilityButtonRole]);
+    assert(!apply.isAccessibilityEnabled && ![apply accessibilityPerformPress]);
+    assert(![apply isAccessibilitySelectorAllowed:@selector(accessibilityPerformPress)]);
+    assert([cancel accessibilityPerformPress] && view.pressed.id == 4);
+
+    // Change captions, values, enabled state and focus without rebuilding.
+    heading[9] = '2';
+    assert([title.accessibilityValue isEqual:@"Settings 1"]);
+    labels[2] = "Save";
+    controls[1].kind |= LilAXChecked | LilAXDisabled;
+    controls[2].kind = LilAXButton;
+    controls[2].x += 3;
+    [view updateViewAccessibility:controls count:4 labels:labels focused:UINT32_MAX];
+    assert([view.accessibilityChildren isEqual:children] && [title.accessibilityValue isEqual:@"Settings 2"]);
+    assert([toggle.accessibilityValue isEqual:@YES] && !toggle.isAccessibilityEnabled);
+    assert(![toggle accessibilityPerformPress] && !toggle.isAccessibilityFocused);
+    assert([apply.accessibilityLabel isEqual:@"Save"] && apply.isAccessibilityEnabled);
+    assert(apply.isAccessibilityFocused && !apply.isAccessibilitySelected);
+    assert([view accessibilityHitTest:apply.accessibilityFrame.origin] == apply);
+    assert([apply accessibilityPerformPress] && view.pressed.id == UINT32_MAX);
+
+    // Invalid, absent, text and disabled IDs never retarget keyboard focus.
+    uint32_t noFocus[] = {0, 99, 1, 2};
+    for (size_t i = 0; i < 4; i++) {
+        [view updateViewAccessibility:controls count:4 labels:labels focused:noFocus[i]];
+        assert(view.accessibilityFocusedUIElement == view && !apply.isAccessibilityFocused);
+    }
+    [view updateViewAccessibility:controls count:4 labels:labels focused:4];
+    LilAXItem moved[] = {controls[2], controls[1], controls[0]};
+    const char *movedLabels[] = {labels[2], labels[1], labels[0]};
+    [view updateViewAccessibility:moved count:3 labels:movedLabels focused:4];
+    assert(view.accessibilityChildren.firstObject == apply && view.accessibilityChildren.lastObject == title);
+    assert(!cancel.accessibilityParent && ![cancel accessibilityPerformPress]);
+    assert(view.accessibilityFocusedUIElement == view && !cancel.isAccessibilityFocused);
+
+    // An ambiguous ID loses both entries, even across two different roles.
+    LilAXItem invalid[] = {controls[2], {LilAXText, UINT32_MAX, 0, 0, 1, 1},
+                           {LilAXButton, 0, 0, 0, 1, 1}, controls[0]};
+    const char *invalidLabels[] = {"Save", "Count", "Zero", heading};
+    [view updateViewAccessibility:invalid count:4 labels:invalidLabels focused:UINT32_MAX];
+    assert(view.accessibilityChildren.count == 1 && view.accessibilityChildren[0] == title);
+    assert(![apply accessibilityPerformPress] && view.accessibilityFocusedUIElement == view);
+    [view updateViewAccessibility:controls count:4 labels:labels focused:UINT32_MAX];
+    assert(view.accessibilityChildren[2] != apply && ![apply accessibilityPerformPress]);
+    NSAccessibilityElement *save = view.accessibilityChildren[2];
+    [view updateViewAccessibility:NULL count:0 labels:NULL focused:0];
+    assert(!view.accessibilityChildren.count && ![save accessibilityPerformPress]);
+    assert([view.accessibilityRole isEqual:NSAccessibilityGroupRole]);
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyProhibited];
@@ -23,6 +97,7 @@ int main(void) {
         TestView *view = [[TestView alloc] initWithFrame:window.contentView.bounds];
         window.contentView = view;
         assert([window makeFirstResponder:view] && !window.visible);
+        standalone(view);
 
         LilAXItem items[] = {
             {LilAXTab, 7, 10, 4, 140, 24}, {LilAXTab, 9, 150, 4, 140, 24},

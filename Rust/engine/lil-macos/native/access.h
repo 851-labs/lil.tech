@@ -2,7 +2,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { LilAXTab = 1, LilAXPane, LilAXOption, LilAXRow, LilAXButton, LilAXText };
+enum { LilAXTab = 1, LilAXPane, LilAXOption, LilAXRow, LilAXButton, LilAXText, LilAXToggle };
+// Standalone snapshots may combine kind with these state bits.
+enum { LilAXChecked = 1 << 8, LilAXDisabled = 1 << 9 };
 
 typedef struct {
     uint32_t kind, id;
@@ -16,6 +18,10 @@ typedef struct {
 void lil_window_accessibility(const LilAXItem *items, size_t count,
                               uint32_t active_tab, uint32_t focused_pane,
                               const char *const *labels, uint32_t selected_row);
+// A standalone group contains labels, buttons and toggles in reading order.
+// IDs must be unique and nonzero. A focused ID of zero clears button focus.
+void lil_window_view_accessibility(const LilAXItem *items, size_t count,
+                                   const char *const *labels, uint32_t focused);
 // A modal list replaces the underlying workspace until the next workspace update.
 void lil_window_options(const LilAXItem *items, size_t count,
                         const char *const *labels, uint32_t selected);
@@ -29,6 +35,8 @@ void lil_window_options(const LilAXItem *items, size_t count,
 - (void)updateAccessibility:(const LilAXItem *)items count:(size_t)count
                      labels:(const char *const *)labels selected:(uint32_t)selected
                 focusedPane:(uint32_t)pane selectedRow:(uint32_t)row modal:(BOOL)modal;
+- (void)updateViewAccessibility:(const LilAXItem *)items count:(size_t)count
+                         labels:(const char *const *)labels focused:(uint32_t)focused;
 - (BOOL)activateAccessibilityItem:(LilAXItem)item;
 @end
 #endif

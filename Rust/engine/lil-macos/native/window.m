@@ -390,3 +390,11 @@ void lil_window_field(uint32_t identifier, float x, float y, float width, float 
                         value:value placeholder:placeholder];
     }
 }
+
+void lil_window_view_accessibility(const LilAXItem *items, size_t count,
+                                   const char *const *labels, uint32_t focused) {
+    if (@available(macOS 14.0, *)) {
+        if (NSThread.isMainThread)
+            [activeView updateViewAccessibility:items count:count labels:labels focused:focused];
+    }
+}
