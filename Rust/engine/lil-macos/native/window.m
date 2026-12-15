@@ -117,6 +117,10 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     }
 }
 
+- (void)styleField:(uint32_t)identifier color:(NSColor *)color size:(CGFloat)size bold:(BOOL)bold {
+    if (identifier == _fieldID) [_field applyTextColor:color size:size bold:bold];
+}
+
 - (BOOL)focusEditor:(BOOL)focused {
     if (!_editor) return NO;
     NSResponder *current = self.window.firstResponder;
@@ -676,6 +680,15 @@ void lil_window_field(uint32_t identifier, float x, float y, float width, float 
         if (NSThread.isMainThread)
             [activeView field:identifier frame:NSMakeRect(x, y, width, height)
                         value:value placeholder:placeholder];
+    }
+}
+
+void lil_window_set_field_style(uint32_t identifier, float r, float g, float b, float a,
+                                float size, bool bold) {
+    if (@available(macOS 14.0, *)) {
+        if (NSThread.isMainThread)
+            [activeView styleField:identifier color:[NSColor colorWithSRGBRed:r green:g blue:b alpha:a]
+                              size:size bold:bold];
     }
 }
 

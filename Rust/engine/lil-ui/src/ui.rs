@@ -99,6 +99,9 @@ pub struct Editor {
     pub text: String,
     /// Prompt for an empty editor and its accessible name.
     pub placeholder: String,
+    /// In a system window, the single-line editor uses the same foreground
+    /// and typography as the canvas. The canvas still draws the background.
+    pub field_style: Option<ButtonStyle>,
     pub(crate) multiline: bool,
     /// A document revision change signals an external edit. Ordinary
     /// keystrokes preserve this value. Single-line fields use zero.
@@ -489,7 +492,7 @@ impl<A> Ui<A> {
         }
     }
 
-    /// Draw a single-line field with the default style. Store the text from
+    /// Draw a single-line field using the window's appearance. Store the text from
     /// [crate::Event::Edit] in the model and pass it back as `value`.
     /// The placeholder is also the field's accessible name.
     pub fn field(
@@ -499,7 +502,23 @@ impl<A> Ui<A> {
         value: impl Into<String>,
         placeholder: impl Into<String>,
     ) {
-        self.field_styled(id, rect, value, placeholder, ButtonStyle::default());
+        let Some(s) = self.system else {
+            return self.field_styled(id, rect, value, placeholder, ButtonStyle::default());
+        };
+        let style = ButtonStyle {
+            fill: s.content,
+            text: s.text,
+            focus: s.focus,
+            size: s.body,
+            ..ButtonStyle::default()
+        };
+        self.field_styled(id, rect, value, placeholder, style);
+        let edge = if s.increase_contrast {
+            s.secondary
+        } else {
+            s.separator
+        };
+        self.quad(rect, Color::TRANSPARENT, style.radius, 1., edge);
     }
 
     /// Draw a [field](Self::field) with a custom style. The native editor
@@ -518,6 +537,7 @@ impl<A> Ui<A> {
                 bounds: rect,
                 text: value.into(),
                 placeholder: placeholder.into(),
+                field_style: self.system.map(|_| style),
                 multiline: false,
                 revision: 0,
             },
@@ -569,6 +589,7 @@ impl<A> Ui<A> {
                 bounds: rect,
                 text: value.into(),
                 placeholder: placeholder.into(),
+                field_style: None,
                 multiline: true,
                 revision,
             },

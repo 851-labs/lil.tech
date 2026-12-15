@@ -274,13 +274,12 @@ impl<A> Ui<A> {
     }
 
     /// Keep a system search field mounted even while it lacks keyboard focus.
+    /// A partially clipped field uses [Ui::field] until it fits again.
     pub fn search(&mut self, id: u32, rect: Rect, value: &str, placeholder: &str) {
         if self.hosted(rect) {
             self.field_styled(id, rect, value, placeholder, self.style());
             self.controls.widgets.insert(id, Widget::Search);
         } else {
-            // A clipped search uses the regular transparent field editor,
-            // whose light text needs the standard field background.
             self.field(id, rect, value, placeholder);
         }
     }

@@ -65,6 +65,8 @@ bool lil_window_watch(const char *path);
 // managed_focus is enabled, synchronizes the model value. Zero closes it.
 void lil_window_field(uint32_t identifier, float x, float y, float width, float height,
                       const char *value, const char *placeholder);
+void lil_window_set_field_style(uint32_t identifier, float r, float g, float b, float a,
+                                float size, bool bold);
 
 // One multiline editor. Reusing id and revision only updates its frame.
 // UTF-8 is borrowed during this call. A zero identifier closes the editor.

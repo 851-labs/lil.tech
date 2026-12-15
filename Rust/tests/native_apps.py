@@ -72,7 +72,9 @@ def gallery_previews(app, minimum):
     # Inspection gives the specimen and code bounds after the requested jump.
     for page, title, appearance, ids, snippet in (
         ("menus", "Different menus per trigger", "light", (2100, 2105), "ui.context_menu"),
+        ("fields", "Single-line text", "light", (320,), "ui.field(FIELD"),
         ("search", "Compact component filter", "dark", (3001,), "ui.search(COMPACT"),
+        ("search", "Clipped search field", "light", (3002,), "ui.search(CLIPPED"),
         ("search", "Clipped search field", "dark", (3002,), "ui.search(CLIPPED"),
         ("switches", "Clipped switch", "light", (127,), "ui.system_switch(127"),
         ("editor", "Undoable replacement", "light", (350,), "ui.editor_versioned"),

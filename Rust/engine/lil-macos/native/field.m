@@ -51,6 +51,21 @@
     [self.currentEditor.inputContext invalidateCharacterCoordinates];
 }
 
+- (void)applyTextColor:(NSColor *)color size:(CGFloat)size bold:(BOOL)bold {
+    NSTextView *editor = (NSTextView *)self.currentEditor;
+    if (editor.hasMarkedText) return;
+    NSFont *font = [NSFont systemFontOfSize:size weight:bold ? NSFontWeightBold : NSFontWeightRegular];
+    if (!self.appearance && [self.textColor isEqual:color] && [self.font isEqual:font]) return;
+
+    self.appearance = nil;
+    self.font = font;
+    self.textColor = color;
+    NSColor *hint = [color colorWithAlphaComponent:color.alphaComponent * 0.55];
+    self.placeholderAttributedString = [[NSAttributedString alloc] initWithString:self.accessibilityLabel ?: @""
+        attributes:@{NSForegroundColorAttributeName:hint, NSFontAttributeName:font}];
+    [editor.inputContext invalidateCharacterCoordinates];
+}
+
 - (void)syncText:(NSString *)text {
     if ([_reported isEqualToString:text]) return;
     NSTextView *editor = (NSTextView *)self.currentEditor;

@@ -1,6 +1,6 @@
 use lil_ui::{
-    Action, App, ButtonFace, Control, Decoration, DrawOptions, Event, Input, Key, KeyPress, Rect,
-    Role, Runtime, SystemStyle, Ui, Widget, scene::Command,
+    Action, App, ButtonFace, ButtonStyle, Color, Control, Decoration, DrawOptions, Event, Input,
+    Key, KeyPress, Rect, Role, Runtime, SystemStyle, Ui, Widget, scene::Command,
 };
 use std::time::Duration;
 
@@ -77,11 +77,68 @@ fn controls_keep_their_semantics_on_and_off_the_canvas() {
 }
 
 #[test]
+fn fields_keep_their_canvas_appearance_while_editing() {
+    struct Fields(ButtonStyle);
+    impl App for Fields {
+        type Action = ();
+        fn view(&self, ui: &mut Ui<()>) {
+            ui.field(1, Rect::new(0., 0., 200., 40.), "", "Placeholder");
+            ui.field_styled(2, Rect::new(0., 50., 200., 40.), "Value", "Title", self.0);
+        }
+        fn update(&mut self, _: ()) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    let custom = ButtonStyle {
+        fill: Color::rgb(0x493660),
+        text: Color::rgb(0xffdf95),
+        size: 18.,
+        bold: true,
+        ..ButtonStyle::default()
+    };
+    let now = Duration::ZERO;
+    let mut rt = Runtime::new(Fields(custom), 200., 90.);
+    rt.input(now, Event::Input(Input::Activate(1)));
+    let portable = rt.draw(now);
+    assert!(rt.native_editors().field.unwrap().field_style.is_none());
+    for dark in [false, true] {
+        let (white, black) = (Color::rgb(0xffffff), Color::rgb(0));
+        let (content, ink) = if dark { (black, white) } else { (white, black) };
+        rt.set_system_style(Some(SystemStyle {
+            content,
+            text: ink,
+            body: 13.,
+            dark,
+            ..Default::default()
+        }));
+        for (id, label, fill, color, size) in [
+            (1, "Placeholder", content, ink, 13.),
+            (2, "Value", custom.fill, custom.text, custom.size),
+        ] {
+            rt.input(now, Event::Input(Input::Activate(id)));
+            let field = rt.native_editors().field.unwrap();
+            let style = field.field_style.unwrap();
+            assert_eq!(
+                (style.fill, style.text, style.size, style.bold),
+                (fill, color, size, id == 2)
+            );
+            let tint = if id == 1 { color.opacity(0.55) } else { color };
+            assert!(rt.draw(now).commands().iter().any(|cmd| matches!(cmd,
+                Command::Text(t) if t.text == label && t.color == tint && t.size == size && t.bold == style.bold)));
+        }
+    }
+    rt.input(now, Event::Input(Input::Activate(1)));
+    rt.set_system_style(None);
+    assert_eq!(rt.draw(now), portable);
+}
+
+#[test]
 fn clipped_search_uses_the_regular_field_background_until_fully_visible() {
     let now = Duration::ZERO;
     let mut rt = Runtime::new(Form(0), 180., 220.);
+    let content = Color::rgb(0xffffff);
     rt.set_system_style(Some(SystemStyle {
-        control: lil_ui::Color::rgb(0xffffff),
+        content,
         text: lil_ui::Color::rgb(0),
         body: 13.,
         ..Default::default()
@@ -102,7 +159,7 @@ fn clipped_search_uses_the_regular_field_background_until_fully_visible() {
         Command::Quad(q) if q.clip == bounds => Some(q.fill),
         _ => None,
     });
-    assert_eq!(background, Some(lil_ui::ButtonStyle::default().fill));
+    assert_eq!(background, Some(content));
     assert!(!text(&frame, "unpublished"));
     rt.input(
         now,

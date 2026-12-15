@@ -38,6 +38,49 @@ static BOOL equivalent(NSWindow *window, NSString *key, unsigned short code, BOO
         location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand|(shift ? NSEventModifierFlagShift:0)
         timestamp:4 windowNumber:window.windowNumber context:nil characters:key charactersIgnoringModifiers:key isARepeat:NO keyCode:code]];
 }
+
+static void appearance(Host *host) {
+    LilField *field = [[LilField alloc] initWithContext:NULL callback:onField];
+    [field showIn:host frame:NSMakeRect(30, 70, 240, 24) text:@"" placeholder:@"Find"];
+    NSTextView *editor = (NSTextView *)field.currentEditor;
+    assert([field.appearance.name isEqual:NSAppearanceNameDarkAqua] && editor.font.pointSize == 15);
+    unsigned prior = count;
+    for (NSAppearanceName name in @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]) {
+        host.window.appearance = [NSAppearance appearanceNamed:name];
+        CGFloat ink = [name isEqual:NSAppearanceNameAqua] ? 0. : 1.;
+        NSColor *color = [NSColor colorWithSRGBRed:ink green:ink blue:ink alpha:0.8];
+        [field applyTextColor:color size:13 bold:NO];
+        assert([editor.effectiveAppearance.name isEqual:name] && !field.drawsBackground);
+        assert([editor.textColor isEqual:color] && editor.font.pointSize == 13);
+        NSAttributedString *hint = field.placeholderAttributedString;
+        assert([hint.string isEqual:@"Find"] && [field.accessibilityLabel isEqual:hint.string]);
+        NSColor *tint = [hint attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:NULL];
+        assert(fabs(tint.alphaComponent - 0.8 * 0.55) < 1e-6);
+        assert([[hint attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL] isEqual:editor.font]);
+        assert(!editor.undoManager.canUndo && count == prior);
+    }
+    [editor insertText:@"Title" replacementRange:NSMakeRange(0, 0)];
+    editor.selectedRange = NSMakeRange(1, 2);
+    NSColor *custom = [NSColor colorWithSRGBRed:1 green:0.8 blue:0.5 alpha:1];
+    [field applyTextColor:custom size:18 bold:YES];
+    assert([editor.font isEqual:[NSFont systemFontOfSize:18 weight:NSFontWeightBold]]);
+    assert([editor.textColor isEqual:custom] && NSEqualRanges(editor.selectedRange, NSMakeRange(1, 2)));
+    assert(editor.undoManager.canUndo && count == prior + 1);
+    assert(equivalent(host.window, @"z", 6, NO) && editor.string.length == 0);
+
+    [editor setMarkedText:@"し" selectedRange:NSMakeRange(1, 0) replacementRange:NSMakeRange(0, 0)];
+    NSRange marked = editor.markedRange;
+    prior = count;
+    [field applyTextColor:NSColor.blackColor size:13 bold:NO];
+    assert(editor.hasMarkedText && NSEqualRanges(marked, editor.markedRange) && count == prior);
+    assert([field.textColor isEqual:custom] && field.font.pointSize == 18);
+    [editor insertText:@"試" replacementRange:marked];
+    [field applyTextColor:NSColor.blackColor size:13 bold:NO];
+    assert([editor.string isEqual:@"試"] && [field.textColor isEqual:NSColor.blackColor]);
+    assert(editor == field.currentEditor && count == prior + 1 && field.font.pointSize == 13);
+    [field close];
+}
+
 int main(){@autoreleasepool {
     NSApplication *app=NSApplication.sharedApplication;
     [app setActivationPolicy:NSApplicationActivationPolicyProhibited];
@@ -135,6 +178,7 @@ int main(){@autoreleasepool {
     assert(equivalent(w, @"Z", 6, YES));
     assert([editor.string isEqual:@"compact"] && [last isEqual:editor.string] && count == prior + 2);
     [field close];
+    appearance(host);
 
     MockField *mock = [[MockField alloc] initWithContext:NULL callback:onField];
     mock.mockEditor = [[MockEditor alloc] initWithFrame:NSMakeRect(0,0,100,20)];

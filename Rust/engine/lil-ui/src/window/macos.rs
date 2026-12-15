@@ -258,21 +258,23 @@ fn publish_accessibility<A: App>(rt: &Runtime<A>) {
 
 // A partially scrolled field may have less than twelve points left on screen.
 // Keep the native field inside that strip without collapsing it to zero.
-fn field_bounds(rect: crate::Rect) -> crate::Rect {
-    rect.inset(6_f32.min(rect.w.min(rect.h) * 0.25))
+fn field_bounds(rect: crate::Rect, style: Option<crate::ButtonStyle>) -> crate::Rect {
+    let mut inner = rect.inset(6_f32.min(rect.w.min(rect.h) * 0.25));
+    if let Some(style) = style {
+        // AppKit places the text at the top of an unbezeled field. Center
+        // its line box so text and placeholder stay put when focus changes.
+        let h = (style.size * 1.25).round().max(1.).min(inner.h);
+        inner.y += ((inner.h - h) / 2.).round();
+        inner.h = h;
+    }
+    inner
 }
 
 fn editors<A: App>(rt: &Runtime<A>) {
     let mounted = rt.native_editors();
     let field = mounted
         .field
-        .filter(|e| rt.system_controls().widget(e.id).is_none())
-        .map(|e| TextField {
-            id: e.id.try_into().unwrap(),
-            bounds: field_bounds(e.bounds),
-            initial: &e.text,
-            placeholder: &e.placeholder,
-        });
+        .filter(|e| rt.system_controls().widget(e.id).is_none());
     let document = mounted.document;
     let editor = document.map(|e| TextEditor {
         id: e.id.try_into().unwrap(),
@@ -290,8 +292,17 @@ fn editors<A: App>(rt: &Runtime<A>) {
         window::set_editor_label(&doc.placeholder);
         window::focus_editor(rt.focused() == Some(doc.id));
     }
-    if field.is_some() {
-        window::set_field(field);
+    if let Some(field) = field {
+        let id = field.id.try_into().unwrap();
+        window::set_field(Some(TextField {
+            id,
+            bounds: field_bounds(field.bounds, field.field_style),
+            initial: &field.text,
+            placeholder: &field.placeholder,
+        }));
+        if let Some(style) = field.field_style {
+            window::set_field_style(id, style.text, style.size, style.bold);
+        }
     }
 }
 
@@ -464,10 +475,13 @@ mod tests {
     fn field_padding_leaves_space_inside_a_partial_clip() {
         use crate::Rect;
         let full = Rect::new(10., 8., 160., 36.);
-        assert_eq!(field_bounds(full), full.inset(6.));
+        assert_eq!(field_bounds(full, None), full.inset(6.));
+        let style = Some(crate::ButtonStyle::default());
+        let inner = field_bounds(full, style);
+        assert_eq!(inner.y + inner.h / 2., full.y + full.h / 2.);
         for (w, h) in [(160., 2.), (0.5, 36.), (12., 12.)] {
             let strip = Rect::new(16., 16., w, h);
-            let native = field_bounds(strip);
+            let native = field_bounds(strip, style);
             assert_eq!(strip.intersection(native), Some(native));
         }
     }

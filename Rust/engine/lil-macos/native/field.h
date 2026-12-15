@@ -20,6 +20,8 @@ BOOL LilReplaceFieldText(NSTextView *editor, NSString *text);
 // Text and placeholder are initial values. Use setFrame: for subsequent layout.
 - (void)showIn:(NSView *)host frame:(NSRect)frame text:(NSString *)text
    placeholder:(NSString *)placeholder;
+// Keep the canvas style while the transparent field editor has focus.
+- (void)applyTextColor:(NSColor *)color size:(CGFloat)size bold:(BOOL)bold;
 // Apply a model change without echoing it. Never interrupt marked text.
 - (void)syncText:(NSString *)text;
 - (void)close;

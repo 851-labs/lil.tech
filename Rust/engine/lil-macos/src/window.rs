@@ -13,7 +13,7 @@ use std::ptr::NonNull;
 use std::time::Duration;
 
 use crate::Renderer;
-use lil_scene::{Rect, Scene};
+use lil_scene::{Color, Rect, Scene};
 
 /// An event delivered to [`Window::input`]. Pointer coordinates can fall
 /// outside the window during a drag.
@@ -161,6 +161,19 @@ pub fn set_field(field: Option<TextField<'_>>) {
     let Rect { x, y, w, h } = field.bounds;
     // SAFETY: Both NUL-terminated strings are valid until AppKit copies them.
     unsafe { lil_window_field(field.id.get(), x, y, w, h, value.as_ptr(), hint.as_ptr()) }
+}
+
+/// Match the focused single-line field's text and placeholder to the canvas.
+/// Call after [`set_field`]. The transparent field inherits the window appearance.
+/// A stale ID, invalid style, or marked text leaves the current style unchanged.
+pub fn set_field_style(id: std::num::NonZeroU32, color: Color, size: f32, bold: bool) {
+    let Color { r, g, b, a } = color;
+    let valid_color = [r, g, b, a].into_iter().all(|v| (0.0..=1.0).contains(&v));
+    if !valid_color || !size.is_finite() || size <= 0. {
+        return;
+    }
+    // SAFETY: The bridge checks the active window, field ID and main thread.
+    unsafe { lil_window_set_field_style(id.get(), r, g, b, a, size, bold) }
 }
 
 /// A scrollable, plain-text document. [`set_editor`] borrows the text only
@@ -678,6 +691,7 @@ unsafe extern "C" {
         value: *const c_char,
         hint: *const c_char,
     );
+    fn lil_window_set_field_style(id: u32, r: f32, g: f32, b: f32, a: f32, size: f32, bold: bool);
     fn lil_window_editor(
         id: u32,
         x: f32,
