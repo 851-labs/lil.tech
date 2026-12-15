@@ -27,4 +27,4 @@ mod text;
 pub mod window;
 
 pub use metal::{Image, Renderer};
-pub use text::paragraph::{Paragraph, ParagraphLine};
+pub use text::paragraph::{Paragraph, ParagraphLine, PreparedParagraph};

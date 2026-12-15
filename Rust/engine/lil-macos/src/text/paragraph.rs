@@ -2,10 +2,11 @@
 
 use std::ops::Range;
 use std::ptr::null_mut;
+use std::sync::Arc;
 
 use lil_scene::Rect;
 
-use super::{Ref, attributed, own, shape};
+use super::{Owned, Ref, attributed, own, shape};
 
 /// Draw the indicated byte range with `Scene::text` and left alignment.
 #[derive(Clone, Debug, PartialEq)]
@@ -20,31 +21,65 @@ pub struct ParagraphLine {
 /// even when the number of lines stays the same.
 #[derive(Clone, Debug)]
 pub struct Paragraph {
-    text: String,
-    lines: Vec<ParagraphLine>,
+    text: Arc<str>,
+    lines: Arc<[ParagraphLine]>,
     size: f32,
     bold: bool,
 }
 
+// Preserve explicit empty lines, including a final break. Separating them
+// prevents Core Text from consuming multiple breaks at very narrow widths.
+struct SourceLine {
+    bytes: Range<usize>,
+    typesetter: Option<Owned>,
+}
+
+/// Text and font prepared once for a series of widths. Keep this object
+/// on the layout thread. Its snapshots can outlive it and move across threads.
+pub struct PreparedParagraph {
+    text: Arc<str>,
+    source: Vec<SourceLine>,
+    size: f32,
+    bold: bool,
+    line_height: f32,
+    latest: Option<(f32, Paragraph)>,
+}
+
 impl Paragraph {
+    /// Wrap once at the supplied width. For a resizable view use [Self::prepare].
     pub fn new(text: &str, width: f32, size: f32, bold: bool, line_height: f32) -> Option<Self> {
-        if [width, size, line_height]
+        if !width.is_finite() || width <= 0. {
+            return None;
+        }
+        Self::prepare(text, size, bold, line_height)?.wrap(width)
+    }
+
+    /// Prepare a typesetter for each nonempty hard line, preserving kerning
+    /// and contextual shaping. Prepare again when the text or style changes.
+    ///
+    /// ```
+    /// use lil_macos::Paragraph;
+    /// let mut note = Paragraph::prepare("Read this sentence again.", 16., false, 22.).unwrap();
+    /// let height = note.measure(100.).unwrap();
+    /// let narrow = note.layout(100.).unwrap();
+    /// let wide = note.layout(400.).unwrap();
+    /// assert_eq!(height, narrow.height());
+    /// assert!(height > wide.height());
+    /// assert_eq!(narrow.text(), wide.text());
+    /// ```
+    pub fn prepare(
+        text: &str,
+        size: f32,
+        bold: bool,
+        line_height: f32,
+    ) -> Option<PreparedParagraph> {
+        if [size, line_height]
             .iter()
-            .any(|v| !v.is_finite() || *v <= 0.0)
+            .any(|v| !v.is_finite() || *v <= 0.)
         {
             return None;
         }
-        let mut lines = Vec::new();
-        let mut push = |bytes| {
-            let y = lines.len() as f32 * line_height;
-            lines.push(ParagraphLine {
-                bounds: Rect::new(0., y, width, line_height),
-                bytes,
-            });
-        };
-
-        // At tiny widths the typesetter can consume several newlines with
-        // one glyph. Keep explicit empty lines and treat CRLF as one break.
+        let mut source = Vec::new();
         let mut start = 0;
         loop {
             let rest = &text[start..];
@@ -52,39 +87,34 @@ impl Paragraph {
                 .find(['\r', '\n', '\u{2028}', '\u{2029}'])
                 .unwrap_or(rest.len());
             let end = start + count;
-            if start == end {
-                push(start..start);
+            let typesetter = if start == end {
+                None
             } else {
                 let string = attributed(&text[start..end], size.into(), bold)?;
-                // SAFETY: The attributed string is live throughout typesetting.
-                let typesetter = unsafe { own(CTTypesetterCreateWithAttributedString(string.0))? };
-                let mut index = 0;
-                while start < end {
-                    // SAFETY: index follows the previous break in this UTF-16 string.
-                    let units =
-                        unsafe { CTTypesetterSuggestLineBreak(typesetter.0, index, width.into()) };
-                    let len = byte_offset(&text[start..end], units)?;
-                    if len == 0 {
-                        return None;
-                    }
-                    push(start..start + len);
-                    start += len;
-                    index += units;
-                }
-            }
+                // SAFETY: The attributed string is live during creation. The
+                // returned immutable typesetter owns its layout input.
+                Some(unsafe { own(CTTypesetterCreateWithAttributedString(string.0))? })
+            };
+            source.push(SourceLine {
+                bytes: start..end,
+                typesetter,
+            });
             let tail = &text[end..];
             let Some(ch) = tail.chars().next() else { break };
-            start += if tail.starts_with("\r\n") {
-                2
-            } else {
-                ch.len_utf8()
-            };
+            start = end
+                + if tail.starts_with("\r\n") {
+                    2
+                } else {
+                    ch.len_utf8()
+                };
         }
-        Some(Self {
-            text: text.to_owned(),
-            lines,
+        Some(PreparedParagraph {
+            text: text.into(),
+            source,
             size,
             bold,
+            line_height,
+            latest: None,
         })
     }
 
@@ -142,6 +172,67 @@ impl Paragraph {
     }
 }
 
+impl PreparedParagraph {
+    /// Height in points. A subsequent layout at the same width reuses all lines.
+    pub fn measure(&mut self, width: f32) -> Option<f32> {
+        Some(self.at_width(width)?.height())
+    }
+
+    /// Return an immutable snapshot sharing its text and line storage. Only
+    /// the latest width is cached here, regardless of the number of resizes.
+    pub fn layout(&mut self, width: f32) -> Option<Paragraph> {
+        self.at_width(width).cloned()
+    }
+
+    fn at_width(&mut self, width: f32) -> Option<&Paragraph> {
+        if !width.is_finite() || width <= 0. {
+            return None;
+        }
+        if self.latest.as_ref().is_none_or(|(w, _)| *w != width) {
+            self.latest = Some((width, self.wrap(width)?));
+        }
+        self.latest.as_ref().map(|(_, paragraph)| paragraph)
+    }
+
+    fn wrap(&self, width: f32) -> Option<Paragraph> {
+        let mut lines = Vec::with_capacity(self.source.len());
+        let mut push = |bytes| {
+            let y = lines.len() as f32 * self.line_height;
+            lines.push(ParagraphLine {
+                bounds: Rect::new(0., y, width, self.line_height),
+                bytes,
+            });
+        };
+        for line in &self.source {
+            let Some(typesetter) = &line.typesetter else {
+                push(line.bytes.clone());
+                continue;
+            };
+            let mut start = line.bytes.start;
+            let mut index = 0;
+            while start < line.bytes.end {
+                // SAFETY: index is the previous break in this live typesetter's
+                // UTF-16 input. Each new width starts at index zero.
+                let units =
+                    unsafe { CTTypesetterSuggestLineBreak(typesetter.0, index, width.into()) };
+                let len = byte_offset(&self.text[start..line.bytes.end], units)?;
+                if len == 0 {
+                    return None;
+                }
+                push(start..start + len);
+                start += len;
+                index += units;
+            }
+        }
+        Some(Paragraph {
+            text: Arc::clone(&self.text),
+            lines: lines.into(),
+            size: self.size,
+            bold: self.bold,
+        })
+    }
+}
+
 /// Core Text counts UTF-16 code units. Rust slices are indexed in UTF-8 bytes.
 fn byte_offset(text: &str, units: isize) -> Option<usize> {
     let mut left = usize::try_from(units).ok()?;
@@ -166,4 +257,24 @@ unsafe extern "C" {
     fn CTTypesetterSuggestLineBreak(typesetter: Ref, start: isize, width: f64) -> isize;
     fn CTLineGetStringIndexForPosition(line: Ref, position: Point) -> isize;
     fn CTLineGetOffsetForStringIndex(line: Ref, index: isize, secondary_offset: *mut f64) -> f64;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_width_is_retained_until_the_next_successful_reflow() {
+        let mut prepared = Paragraph::prepare("read\n\nnext", 16., false, 22.).unwrap();
+        assert_eq!(prepared.measure(120.), Some(66.));
+        let snapshot = prepared.layout(120.).unwrap();
+        let old = Arc::downgrade(&snapshot.lines);
+        drop(snapshot);
+        assert!(old.upgrade().is_some());
+        let same = prepared.layout(120.).unwrap();
+        assert!(Arc::ptr_eq(&same.lines, &old.upgrade().unwrap()));
+        drop(same);
+        prepared.measure(120.25).unwrap();
+        assert!(old.upgrade().is_none());
+    }
 }
