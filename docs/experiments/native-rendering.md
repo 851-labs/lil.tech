@@ -29,6 +29,12 @@ The [wake example](../../Rust/crates/lil-macos/examples/wake.rs) requests three 
 
 An idle window drew once. The demo drew 1,504 frames on this Mac and finished on tab 1 with pane 4 focused. The number of frames depends on the display. In smoke mode the timer starts immediately and the window closes after the requested number of milliseconds.
 
+## Input and accessibility
+
+Run [`crates/lil-macos/tests/check.sh`](../../Rust/crates/lil-macos/tests/check.sh) from `Rust/`. It sends events directly to its own hidden views. It checks keyboard modifiers, a drag outside the window, resizing, loss of focus and a late wake after close. It also checks that reordered tabs keep their accessibility elements and closed panes stop accepting presses.
+
+The [text field test](../../Rust/crates/lil-macos/tests/field.m) selects an emoji and starts composing Japanese text. While the character is still marked, it moves the field and checks the candidate window’s anchor. The native editor keeps its selection, undo stack and uncommitted text. Clipboard shortcuts go to a test editor so the test leaves your clipboard alone. A live input method and VoiceOver still need a manual pass.
+
 ## What should match?
 
 Split the window to the right. At rest the left pane has a one-point border, the right pane has a two-point focus ring and the gap between them is eight points wide. The [pixel test](../../Rust/crates/lil-app/src/view.rs) reads back both scales. It also checks that the pane label has visible ink.

@@ -131,6 +131,7 @@ impl Window for App {
                 true
             }
             Input::MotionPreference => true,
+            Input::Edit { .. } | Input::Scroll { .. } => false,
             Input::Wake => self.drain(),
             Input::ActivateTab(id) => {
                 let session = &mut view.session;

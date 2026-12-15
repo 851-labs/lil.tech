@@ -5,7 +5,7 @@
 enum {
     LilKeyDown = 1, LilMouseDown, LilMouseMoved, LilMouseDragged, LilMouseUp,
     LilCancel, LilResize, LilMotionPreference, LilCommandsReady,
-    LilActivateTab, LilFocusPane,
+    LilActivateTab, LilFocusPane, LilScroll, LilEdit,
 };
 enum { LilCommand = 1, LilShift = 2, LilOption = 4, LilControl = 8 };
 enum {
@@ -20,6 +20,8 @@ typedef struct {
     uint32_t kind, key, modifiers, repeat;
     float x, y, width, height, scale;
     uint32_t reduce_motion;
+    float scroll;
+    const char *text; // Borrowed UTF-8 for LilEdit. key is a LilField action.
 } LilEvent;
 
 // For key down, key is the unmodified UTF-16 unit, including function keys.
@@ -38,3 +40,7 @@ int lil_window_run(void *context, void *device, float width, float height,
 
 // Any thread may notify the main loop after enqueueing commands.
 void lil_window_wake(void);
+
+// A new ID mounts the editor. The same ID only updates geometry. Zero closes it.
+void lil_window_field(uint32_t identifier, float x, float y, float width, float height,
+                      const char *value, const char *placeholder);

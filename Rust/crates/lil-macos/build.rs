@@ -16,7 +16,7 @@ fn main() {
         .args(["--sdk", "macosx", "libtool", "-static", "-o"])
         .arg(out.join("liblil_macos.a"));
 
-    for name in ["access", "metal", "window"] {
+    for name in ["access", "field", "metal", "window"] {
         let object = out.join(format!("{name}.o"));
         let status = Command::new("xcrun")
             .args(["--sdk", "macosx", "clang", "-target", &target])

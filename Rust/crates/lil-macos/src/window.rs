@@ -2,15 +2,15 @@
 //! run synchronously on the main thread. Workers may only call [wake].
 
 use std::cell::RefCell;
-use std::ffi::{c_int, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::NonNull;
 use std::time::Duration;
 
 use crate::Renderer;
-use lil_scene::Scene;
+use lil_scene::{Rect, Scene};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Input {
     Key {
         key: u32,
@@ -39,6 +39,46 @@ pub enum Input {
     Wake,
     ActivateTab(u32),
     FocusPane(u32),
+    Scroll {
+        x: f32,
+        y: f32,
+        delta: f32,
+    },
+    Edit {
+        action: Edit,
+        text: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edit {
+    Changed,
+    Submit,
+    Cancel,
+    Up,
+    Down,
+}
+
+/// AppKit owns editing, selection, marked text and undo while this ID is active.
+pub struct TextField<'a> {
+    pub id: std::num::NonZeroU32,
+    pub bounds: Rect,
+    pub initial: &'a str,
+    pub placeholder: &'a str,
+}
+
+/// A new ID initializes the text. Subsequent calls only move the editor.
+pub fn set_field(field: Option<TextField<'_>>) {
+    let Some(field) = field else {
+        // SAFETY: Closing the editor ignores both strings.
+        unsafe { lil_window_field(0, 0., 0., 0., 0., std::ptr::null(), std::ptr::null()) }
+        return;
+    };
+    let value = CString::new(field.initial).unwrap_or_default();
+    let hint = CString::new(field.placeholder).unwrap_or_default();
+    let Rect { x, y, w, h } = field.bounds;
+    // SAFETY: Both NUL-terminated strings are valid until AppKit copies them.
+    unsafe { lil_window_field(field.id.get(), x, y, w, h, value.as_ptr(), hint.as_ptr()) }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -174,11 +214,14 @@ struct Event {
     height: f32,
     scale: f32,
     reduce_motion: u32,
+    scroll: f32,
+    text: *const c_char,
 }
-const _: () = assert!(size_of::<Event>() == 48);
+const _: () = assert!(size_of::<Event>() == 64);
 
 impl Event {
-    fn input(&self) -> Option<Input> {
+    // The text of an edit must be a valid C string until this function returns.
+    unsafe fn input(&self) -> Option<Input> {
         let (x, y) = (self.x, self.y);
         Some(match self.kind {
             1 => Input::Key {
@@ -202,6 +245,25 @@ impl Event {
             9 => Input::Wake,
             10 => Input::ActivateTab(self.key),
             11 => Input::FocusPane(self.key),
+            12 => Input::Scroll {
+                x,
+                y,
+                delta: self.scroll,
+            },
+            13 if !self.text.is_null() => Input::Edit {
+                action: match self.key {
+                    1 => Edit::Changed,
+                    2 => Edit::Submit,
+                    3 => Edit::Cancel,
+                    4 => Edit::Up,
+                    5 => Edit::Down,
+                    _ => return None,
+                },
+                // SAFETY: An edit borrows the field's NUL-terminated string for this call.
+                text: unsafe { CStr::from_ptr(self.text) }
+                    .to_string_lossy()
+                    .into_owned(),
+            },
             _ => return None,
         })
     }
@@ -246,6 +308,15 @@ unsafe extern "C" fn frame(
 }
 
 unsafe extern "C" {
+    fn lil_window_field(
+        id: u32,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        value: *const c_char,
+        hint: *const c_char,
+    );
     fn lil_window_wake();
     fn lil_window_run(
         context: *mut c_void,

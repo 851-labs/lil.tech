@@ -1,5 +1,6 @@
 #import "window.h"
 #import "access.h"
+#import "field.h"
 #import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalDisplayLink.h>
@@ -12,16 +13,55 @@ API_AVAILABLE(macos(14.0))
     CAMetalLayer *_surface;
     CAMetalDisplayLink *_link;
     BOOL _smoke, _pending, _drewFrame, _reduceMotion;
+    LilField *_field;
+    uint32_t _fieldID;
 }
+- (uint32_t)send:(uint32_t)kind event:(NSEvent *)event key:(uint32_t)key text:(const char *)text;
 @end
 
 // Only the main thread reads this. A late wake cannot call a dropped context.
 static LilView *activeView API_AVAILABLE(macos(14.0));
 
+static void fieldEvent(void *context, uint32_t kind, const char *value) {
+    if (@available(macOS 14.0, *)) {
+        if (context == (__bridge void *)activeView)
+            [activeView send:LilEdit event:nil key:kind text:value];
+    }
+}
+
 @implementation LilView
 
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)mouseDownCanMoveWindow { return NO; }
+
+- (void)field:(uint32_t)identifier frame:(NSRect)frame
+        value:(const char *)value placeholder:(const char *)placeholder {
+    if (_fieldID != identifier) {
+        [_field close];
+        _fieldID = identifier;
+        _field = nil;
+        if (identifier) {
+            _field = [[LilField alloc] initWithContext:(__bridge void *)self callback:fieldEvent];
+            [_field showIn:self frame:frame text:@(value) placeholder:@(placeholder)];
+        }
+    } else if (identifier) {
+        _field.frame = frame;
+    }
+}
+
+- (NSArray *)accessibilityChildren {
+    NSArray *items = super.accessibilityChildren;
+    return _field ? [items arrayByAddingObject:_field] : items;
+}
+
+- (id)accessibilityFocusedUIElement {
+    return _field.currentEditor ? _field : super.accessibilityFocusedUIElement;
+}
+
+- (id)accessibilityHitTest:(NSPoint)point {
+    if (_field && NSPointInRect(point, _field.accessibilityFrame)) return _field;
+    return [super accessibilityHitTest:point];
+}
 
 - (void)requestFrame {
     _pending = YES;
@@ -48,21 +88,21 @@ static LilView *activeView API_AVAILABLE(macos(14.0));
 }
 
 - (uint32_t)send:(uint32_t)kind event:(NSEvent *)event {
-    return [self send:kind event:event key:0];
+    return [self send:kind event:event key:0 text:NULL];
 }
 
 - (BOOL)activateAccessibilityItem:(LilAXItem)item {
     uint32_t kind = item.kind == LilAXTab ? LilActivateTab : LilFocusPane;
-    return ([self send:kind event:nil key:item.id] & LilHandled) != 0;
+    return ([self send:kind event:nil key:item.id text:NULL] & LilHandled) != 0;
 }
 
-- (uint32_t)send:(uint32_t)kind event:(NSEvent *)event key:(uint32_t)key {
+- (uint32_t)send:(uint32_t)kind event:(NSEvent *)event key:(uint32_t)key text:(const char *)text {
     if (self != activeView) return 0;
     NSSize size = self.bounds.size;
     LilEvent e = {
         .time = CACurrentMediaTime(), .kind = kind, .key = key,
         .width = size.width, .height = size.height, .scale = _surface.contentsScale,
-        .reduce_motion = _reduceMotion,
+        .reduce_motion = _reduceMotion, .text = text,
     };
     NSEventModifierFlags flags = event.modifierFlags;
     if (flags & NSEventModifierFlagCommand) e.modifiers |= LilCommand;
@@ -81,6 +121,8 @@ static LilView *activeView API_AVAILABLE(macos(14.0));
         NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
         e.x = p.x;
         e.y = p.y;
+        if (kind == LilScroll)
+            e.scroll = -event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 32);
         if (event.type == NSEventTypeMouseExited) e.x = e.y = -1;
     }
     uint32_t response = _input(_context, &e);
@@ -100,10 +142,15 @@ static LilView *activeView API_AVAILABLE(macos(14.0));
 
 - (void)mouseDragged:(NSEvent *)event { [self send:LilMouseDragged event:event]; }
 - (void)mouseUp:(NSEvent *)event { [self send:LilMouseUp event:event]; }
+- (void)scrollWheel:(NSEvent *)event { [self send:LilScroll event:event]; }
 - (void)mouseEntered:(NSEvent *)event { [self mouseMoved:event]; }
 - (void)mouseExited:(NSEvent *)event { [self mouseMoved:event]; }
 
 - (void)mouseMoved:(NSEvent *)event {
+    if (_field && NSPointInRect([self convertPoint:event.locationInWindow fromView:nil], _field.frame)) {
+        [NSCursor.IBeamCursor set];
+        return;
+    }
     uint32_t response = [self send:LilMouseMoved event:event];
     if (response & LilColumnCursor) [NSCursor.resizeLeftRightCursor set];
     else if (response & LilRowCursor) [NSCursor.resizeUpDownCursor set];
@@ -132,6 +179,8 @@ static LilView *activeView API_AVAILABLE(macos(14.0));
 
 - (void)windowWillClose:(NSNotification *)note {
     activeView = nil;
+    [_field close];
+    _field = nil;
     [self updateAccessibility:NULL count:0 activeTab:0 focusedPane:0];
     [_link invalidate];
     _link = nil;
@@ -166,6 +215,8 @@ static LilView *activeView API_AVAILABLE(macos(14.0));
     // native window actions. Unbound keys still reach the app menu.
     id keys = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
         handler:^NSEvent *(NSEvent *event) {
+            // Text composition and editing shortcuts belong to the field editor.
+            if (self->_field.currentEditor && !(event.modifierFlags & NSEventModifierFlagCommand)) return event;
             if (window.keyWindow && ([self send:LilKeyDown event:event] & LilHandled)) return nil;
             return event;
         }];
@@ -197,6 +248,7 @@ static LilView *activeView API_AVAILABLE(macos(14.0));
     [NSApp run];
     // Also tear down on an external stop. No callback can outlive context.
     activeView = nil;
+    [_field close];
     [_link invalidate];
     [timeout invalidate];
     [center removeObserver:self];
@@ -256,5 +308,14 @@ void lil_window_accessibility(const LilAXItem *items, size_t count,
     if (@available(macOS 14.0, *)) {
         if (NSThread.isMainThread)
             [activeView updateAccessibility:items count:count activeTab:active_tab focusedPane:focused_pane];
+    }
+}
+
+void lil_window_field(uint32_t identifier, float x, float y, float width, float height,
+                      const char *value, const char *placeholder) {
+    if (@available(macOS 14.0, *)) {
+        if (NSThread.isMainThread)
+            [activeView field:identifier frame:NSMakeRect(x, y, width, height)
+                        value:value placeholder:placeholder];
     }
 }

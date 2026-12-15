@@ -1,0 +1,106 @@
+// Inject events directly into this process's hidden view. No global event taps.
+#import "../native/window.m"
+#include <assert.h>
+
+_Static_assert(sizeof(LilEvent) == 64, "Event must match Rust");
+
+static int frames, resizes, wakeups;
+static LilEvent last;
+static NSString *query;
+
+static uint32_t input(void *context, const LilEvent *event) {
+    assert(NSThread.isMainThread && !NSApp.active && !NSApp.keyWindow);
+    assert(event->time >= last.time);
+    last = *event;
+    if (event->kind == LilEdit) query = @(event->text);
+    if (event->kind == LilResize) resizes++;
+    if (event->kind == LilCommandsReady) {
+        wakeups++;
+        return LilCloseWindow;
+    }
+    return LilHandled;
+}
+
+static void key(unsigned short code, NSString *value, NSEventModifierFlags flags,
+                uint32_t expected, unsigned modifiers) {
+    NSEvent *event = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:flags timestamp:0 windowNumber:activeView.window.windowNumber context:nil
+        characters:value charactersIgnoringModifiers:value isARepeat:YES keyCode:code];
+    [activeView send:LilKeyDown event:event];
+    assert(last.repeat && last.key == expected && last.modifiers == modifiers);
+}
+
+static void pointer(NSEventType type, float x, float y) {
+    NSWindow *window = activeView.window;
+    NSPoint p = NSMakePoint(x, activeView.bounds.size.height - y);
+    NSEvent *event = [NSEvent mouseEventWithType:type location:p modifierFlags:NSEventModifierFlagShift
+        timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:0.5];
+    if (type == NSEventTypeLeftMouseDown) [activeView mouseDown:event];
+    else if (type == NSEventTypeLeftMouseDragged) [activeView mouseDragged:event];
+    else [activeView mouseUp:event];
+    assert(last.x == x && last.y == y && last.modifiers == LilShift);
+}
+
+static void events(void) {
+    NSEventModifierFlags cmd = NSEventModifierFlagCommand, shift = NSEventModifierFlagShift;
+    NSEventModifierFlags alt = NSEventModifierFlagOption, ctrl = NSEventModifierFlagControl;
+    key(2, @"D", cmd | shift | alt, 'd', LilCommand | LilShift | LilOption);
+    key(13, @"w", cmd, 'w', LilCommand);
+    key(30, @"}", cmd | shift, ']', LilCommand | LilShift);
+    key(33, @"{", cmd | shift, '[', LilCommand | LilShift);
+    key(48, @"\x19", ctrl | shift, 9, LilControl | LilShift);
+    key(36, @"\r", cmd | shift, 13, LilCommand | LilShift);
+    key(123, @"\uf702", cmd | shift | ctrl, NSLeftArrowFunctionKey, LilCommand | LilShift | LilControl);
+    key(124, @"\uf703", cmd | shift | alt, NSRightArrowFunctionKey, LilCommand | LilShift | LilOption);
+    key(125, @"\uf701", cmd | alt, NSDownArrowFunctionKey, LilCommand | LilOption);
+    key(126, @"\uf700", cmd | ctrl, NSUpArrowFunctionKey, LilCommand | LilControl);
+
+    pointer(NSEventTypeLeftMouseDown, 140, 12);
+    assert(last.kind == LilMouseDown);
+    pointer(NSEventTypeLeftMouseDragged, -200, 701);
+    assert(last.kind == LilMouseDragged);
+    pointer(NSEventTypeLeftMouseUp, -200, 701);
+    assert(last.kind == LilMouseUp);
+    [activeView windowDidResignKey:[NSNotification notificationWithName:NSWindowDidResignKeyNotification object:activeView.window]];
+    assert(last.kind == LilCancel);
+    [activeView motionChanged:nil];
+    assert(last.kind == LilMotionPreference);
+
+    lil_window_field(1, 50, 40, 200, 22, "split", "Search");
+    NSTextView *editor = (NSTextView *)activeView.window.firstResponder;
+    assert([editor isKindOfClass:NSTextView.class]);
+    [editor insertText:@" down" replacementRange:NSMakeRange(NSNotFound, 0)];
+    assert(last.kind == LilEdit && last.key == LilFieldChanged && [query isEqual:@"split down"]);
+    lil_window_field(1, 50, 40, 260, 22, "stale", "Search");
+    assert(editor == activeView.window.firstResponder && [editor.string isEqual:query]);
+    lil_window_field(0, 0, 0, 0, 0, NULL, NULL);
+    assert(activeView.window.firstResponder == activeView);
+    [activeView.window setContentSize:NSMakeSize(1050, 700)];
+}
+
+static bool frame(void *context, double now, float width, float height, float scale, void *p) {
+    id<CAMetalDrawable> drawable = (__bridge id<CAMetalDrawable>)p;
+    assert(!NSApp.active && !NSApp.keyWindow && activeView.window.alphaValue == 0);
+    assert(drawable.texture.width == width * scale && drawable.texture.height == height * scale);
+    [drawable present];
+    frames++;
+    if (frames == 1) {
+        assert(width == 820 && height == 560);
+        dispatch_async(dispatch_get_main_queue(), ^{ events(); });
+    } else {
+        assert(width == 1050 && height == 700);
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ lil_window_wake(); });
+    }
+    return false;
+}
+
+int main(void) {
+    @autoreleasepool {
+        int status = lil_window_run(NULL, NULL, 820, 560, 1800, input, frame);
+        assert(!NSApp.active && !NSApp.keyWindow && !activeView && !status);
+        assert(frames == 2 && resizes >= 2 && wakeups == 1);
+        lil_window_wake();
+        [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+        assert(wakeups == 1);
+    }
+}
