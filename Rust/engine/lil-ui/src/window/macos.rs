@@ -48,6 +48,7 @@ pub(super) fn run<A: App>(
                 unified: options.unified,
                 origin: None,
                 live,
+                clipboard: matches!(mode, Mode::Interactive).then_some(window::copy_text),
             },
             mode,
         )
@@ -59,6 +60,7 @@ struct Host<A: App> {
     unified: bool,
     origin: Option<Duration>,
     live: Option<Live>,
+    clipboard: Option<fn(&str) -> bool>,
 }
 
 impl<A: App> Host<A> {
@@ -67,10 +69,8 @@ impl<A: App> Host<A> {
     fn elapsed(&mut self, at: Duration) -> Duration {
         at.saturating_sub(*self.origin.get_or_insert(at))
     }
-}
 
-impl<A: App> window::Window for Host<A> {
-    fn input(&mut self, at: Duration, input: Native, reduce_motion: bool) -> Response {
+    fn dispatch(&mut self, at: Duration, input: Native, reduce_motion: bool) -> Response {
         let at = self.elapsed(at);
         let rt = &mut self.app;
         rt.set_reduced_motion(reduce_motion);
@@ -152,6 +152,22 @@ impl<A: App> window::Window for Host<A> {
             ..Response::default()
         }
     }
+}
+
+impl<A: App> window::Window for Host<A> {
+    fn input(&mut self, at: Duration, input: Native, reduce_motion: bool) -> Response {
+        // Handle requests from controls and live commands before another
+        // action can replace them, even when no display frame is needed.
+        let response = self.dispatch(at, input, reduce_motion);
+        if let Some(write) = self.clipboard
+            && let Some(text) = self.app.take_clipboard_text()
+            && !write(&text)
+        {
+            eprintln!("Could not copy text to the clipboard.");
+        }
+        response
+    }
+
     fn frame(&mut self, at: Duration, width: f32, height: f32) -> (Scene, bool) {
         let at = self.elapsed(at);
         let rt = &mut self.app;
@@ -399,6 +415,52 @@ mod tests {
     use window::Window as _;
 
     #[test]
+    fn copy_requests_are_serviced_once_on_input_only_with_a_writer() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static WRITES: AtomicUsize = AtomicUsize::new(0);
+        const CODE: &str = "fn main() {\n    // 東京\n}\n";
+
+        struct Example(Option<String>);
+        impl App for Example {
+            type Action = ();
+            fn view(&self, ui: &mut Ui<()>) {
+                ui.button(1, ui.bounds(), "Copy", (), Default::default());
+            }
+            fn update(&mut self, (): ()) -> Result<(), String> {
+                self.0 = Some(CODE.into());
+                Ok(())
+            }
+            fn take_clipboard_text(&mut self) -> Option<String> {
+                self.0.take()
+            }
+        }
+        let mut host = Host {
+            app: Runtime::new(Example(None), 100., 40.),
+            system_style: false,
+            unified: false,
+            origin: None,
+            live: None,
+            clipboard: None,
+        };
+        let now = Duration::ZERO;
+        assert!(host.input(now, Native::ActivateControl(1), false).handled);
+        host.frame(now, 100., 40.);
+        assert_eq!(host.app.take_clipboard_text().as_deref(), Some(CODE));
+        host.clipboard = Some(|text| {
+            assert_eq!(text, CODE);
+            WRITES.fetch_add(1, Ordering::Relaxed);
+            true
+        });
+        for count in 1..=2 {
+            assert!(host.input(now, Native::ActivateControl(1), false).handled);
+            assert_eq!(WRITES.load(Ordering::Relaxed), count);
+        }
+        host.input(now, Native::Wake, false);
+        host.frame(now, 100., 40.);
+        assert_eq!(WRITES.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
     fn field_padding_leaves_space_inside_a_partial_clip() {
         use crate::Rect;
         let full = Rect::new(10., 8., 160., 36.);
@@ -432,6 +494,7 @@ mod tests {
             unified: true,
             origin: None,
             live: None,
+            clipboard: None,
         };
         let press = |host: &mut Host<Timer>, y| {
             host.input(Duration::ZERO, Native::Press { x: 120., y }, false)
@@ -454,6 +517,7 @@ mod tests {
             unified: false,
             origin: None,
             live: None,
+            clipboard: None,
         };
         let uptime = Duration::from_secs(48_000);
         host.input(uptime, Native::Cancel, false);

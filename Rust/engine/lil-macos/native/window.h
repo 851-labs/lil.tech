@@ -55,6 +55,9 @@ int lil_window_run(void *context, void *device, LilWindowOptions options,
 // Any thread may notify the main loop after enqueueing commands.
 void lil_window_wake(void);
 
+// Borrow UTF-8 only for this call. Interactive windows on the main thread only.
+bool lil_window_copy_text(const uint8_t *text, size_t length);
+
 // Install once on the main thread. Copies the path. NULL stops the current watch.
 bool lil_window_watch(const char *path);
 

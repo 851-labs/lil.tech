@@ -158,6 +158,21 @@ static void menuActions(NSMenu *edit, uint32_t field) {
     assert(edits == before + 5 && last.field_id == field && [query isEqual:@"日本"]);
 }
 
+static void clipboardWrites(void) {
+    NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+    assert(board);
+    const uint8_t code[] = "fn main() {\n    // 日本 🚲\0end\n}\n";
+    assert(writeClipboard(board, code, sizeof(code) - 1));
+    NSString *copied = [board stringForType:NSPasteboardTypeString];
+    assert([copied isEqual:@"fn main() {\n    // 日本 🚲\0end\n}\n"]);
+    NSInteger change = board.changeCount;
+    const uint8_t invalid[] = {0xff};
+    assert(!writeClipboard(board, invalid, sizeof(invalid)) && board.changeCount == change);
+    assert(writeClipboard(board, (const uint8_t *)"", 0));
+    assert([[board stringForType:NSPasteboardTypeString] isEqual:@""]);
+    [board releaseGlobally];
+}
+
 static void editMenu(void) {
     NSWindow *window = activeView.window;
     MenuTestApp *app = (MenuTestApp *)NSApp;
@@ -484,6 +499,7 @@ static bool frame(void *context, double now, float width, float height, float sc
 int main(void) {
     @autoreleasepool {
         [MenuTestApp sharedApplication];
+        clipboardWrites();
         LilWindowOptions options = {
             .title = "手紙 ✉️", .width = 820, .height = 560,
             .min_width = 380, .min_height = 260, .smoke_ms = 1800, .managed_focus = true,

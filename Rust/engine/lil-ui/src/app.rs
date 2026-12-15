@@ -60,6 +60,44 @@ pub trait App {
         None
     }
 
+    /// Return a pending request to copy plain text to the clipboard, once.
+    /// Set an `Option<String>` in the model when handling a Copy action and
+    /// return `self.pending_copy.take()` here. Leave it empty for other actions.
+    ///
+    /// Only an interactive window writes the system clipboard. A headless
+    /// host can inspect the request with [crate::Runtime::take_clipboard_text].
+    ///
+    /// ```
+    /// use lil_ui::{Action, App, Runtime, Ui};
+    /// use std::time::Duration;
+    ///
+    /// struct Example { pending_copy: Option<String> }
+    /// impl App for Example {
+    ///     type Action = ();
+    ///     const ACTIONS: &'static [Action<()>] = &[Action::new("copy", "Copy code", ())];
+    ///     fn view(&self, ui: &mut Ui<()>) {
+    ///         ui.button(1, ui.bounds(), "Copy", (), Default::default());
+    ///     }
+    ///     fn update(&mut self, (): ()) -> Result<(), String> {
+    ///         self.pending_copy = Some("fn main() {}\n".into());
+    ///         Ok(())
+    ///     }
+    ///     fn take_clipboard_text(&mut self) -> Option<String> {
+    ///         self.pending_copy.take()
+    ///     }
+    /// }
+    ///
+    /// let mut rt = Runtime::new(Example { pending_copy: None }, 100., 32.);
+    /// rt.command(Duration::ZERO, "copy").unwrap();
+    /// rt.draw(Duration::ZERO);
+    /// assert!(!rt.inspect().contains("fn main"));
+    /// assert_eq!(rt.take_clipboard_text().as_deref(), Some("fn main() {}\n"));
+    /// assert_eq!(rt.take_clipboard_text(), None);
+    /// ```
+    fn take_clipboard_text(&mut self) -> Option<String> {
+        None
+    }
+
     /// Sample motion at the current runtime timestamp. The same timestamp
     /// can occur before and after an action. Use the reduced motion flag to
     /// simplify or skip animation. Return `true` while more frames are needed.

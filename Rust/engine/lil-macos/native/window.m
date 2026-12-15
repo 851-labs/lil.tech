@@ -48,6 +48,14 @@ API_AVAILABLE(macos(14.0))
 // Only the main thread reads this. A late wake cannot call a dropped context.
 static LilView *activeView API_AVAILABLE(macos(14.0));
 
+static bool writeClipboard(NSPasteboard *board, const uint8_t *text, size_t length) {
+    if (!board || !text) return false;
+    NSString *string = [[NSString alloc] initWithBytes:text length:length encoding:NSUTF8StringEncoding];
+    if (!string) return false;
+    [board clearContents];
+    return [board setString:string forType:NSPasteboardTypeString];
+}
+
 static void fieldEvent(void *context, uint32_t kind, const char *value) {
     if (@available(macOS 14.0, *)) {
         if (context == (__bridge void *)activeView)
@@ -59,6 +67,10 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)mouseDownCanMoveWindow { return NO; }
+
+- (BOOL)writeText:(const uint8_t *)text length:(size_t)length {
+    return !_smoke && writeClipboard(NSPasteboard.generalPasteboard, text, length);
+}
 
 - (BOOL)watch:(const char *)path {
     if (!path) {
@@ -623,6 +635,13 @@ void lil_window_wake(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (@available(macOS 14.0, *)) [activeView send:LilCommandsReady event:nil];
     });
+}
+
+bool lil_window_copy_text(const uint8_t *text, size_t length) {
+    if (@available(macOS 14.0, *)) {
+        return NSThread.isMainThread && [activeView writeText:text length:length];
+    }
+    return false;
 }
 
 bool lil_window_watch(const char *path) {

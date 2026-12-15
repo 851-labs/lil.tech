@@ -163,6 +163,13 @@ impl<A: App> Runtime<A> {
         self.error.take()
     }
 
+    /// Take the app's pending copy request without accessing the clipboard.
+    /// A host can call this after input or commands. The text may be private
+    /// and is excluded from [Self::inspect].
+    pub fn take_clipboard_text(&mut self) -> Option<String> {
+        self.model.take_clipboard_text()
+    }
+
     /// Install the host appearance or return to the portable layout with
     /// `None`. A changed appearance rebuilds the UI and wakes an idle frame.
     pub fn set_system_style(&mut self, style: Option<crate::SystemStyle>) {

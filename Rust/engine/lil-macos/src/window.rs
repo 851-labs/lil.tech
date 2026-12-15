@@ -479,6 +479,15 @@ pub fn wake() {
     unsafe { lil_window_wake() }
 }
 
+/// Replace the system clipboard with plain text, including embedded NULs.
+/// Call this from an interactive window's main-thread input callback.
+/// Returns `false` without an interactive window, off the main thread, or
+/// if the pasteboard rejects the write.
+pub fn copy_text(text: &str) -> bool {
+    // SAFETY: AppKit copies the borrowed UTF-8 bytes before returning.
+    unsafe { lil_window_copy_text(text.as_ptr(), text.len()) }
+}
+
 /// Watch one regular file for writes, replacement, deletion and recreation.
 /// The file may be absent if its parent directory already exists. Changes
 /// close together produce one [`Input::FileChanged`] after about 100 ms of quiet.
@@ -683,6 +692,7 @@ unsafe extern "C" {
     fn lil_window_editor_is_composing() -> bool;
     fn lil_window_focus_editor(focused: bool) -> bool;
     fn lil_window_wake();
+    fn lil_window_copy_text(text: *const u8, length: usize) -> bool;
     fn lil_window_watch(path: *const c_char) -> bool;
     fn lil_window_run(
         context: *mut c_void,
