@@ -16,6 +16,7 @@ struct Probe {
     moving: bool,
     landed: bool,
     clicks: usize,
+    handles_escape: bool,
 }
 impl App for Probe {
     type Action = Intent;
@@ -33,6 +34,7 @@ impl App for Probe {
     }
     fn event(&mut self, e: &Event, _: Context) -> bool {
         matches!(e, Event::Input(Input::Move { pressed: false, .. }))
+            || (self.handles_escape && *e == Event::Key(KeyPress::new(Key::Escape)))
     }
     fn animate(&mut self, at: Duration, reduce: bool) -> bool {
         if self.moving && (reduce || at >= Duration::from_millis(150)) {
@@ -94,6 +96,29 @@ fn a_custom_unpressed_move_ends_capture() {
     let capture = rt.captured();
     rt.input(ZERO, RELEASE);
     assert_eq!((capture, rt.model().clicks), (None, 0));
+}
+
+#[test]
+fn escape_cancels_a_pending_click_even_when_the_app_handles_it() {
+    for handles_escape in [false, true] {
+        let mut rt = Runtime::new(
+            Probe {
+                handles_escape,
+                ..Probe::default()
+            },
+            100.,
+            100.,
+        );
+        let escape = Event::Key(KeyPress::new(Key::Escape));
+        assert_eq!(rt.input(ZERO, escape.clone()).handled, handles_escape);
+        rt.input(ZERO, PRESS);
+        assert_eq!(rt.captured(), Some(1));
+        assert!(rt.input(ZERO, escape).handled);
+        assert_eq!(rt.captured(), None);
+        assert_eq!(rt.focused(), Some(1));
+        rt.input(ZERO, RELEASE);
+        assert_eq!(rt.model().clicks, 0);
+    }
 }
 
 #[test]

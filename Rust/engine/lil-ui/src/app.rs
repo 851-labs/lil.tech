@@ -122,7 +122,7 @@ pub enum Event {
 /// A key independent of the platform's key codes.
 ///
 /// When the app leaves a key unhandled, the runtime handles Tab, Shift-Tab,
-/// Enter and Space. Other key combinations have no default control behavior.
+/// Enter and Space. Escape cancels a pending click even when the app handles it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     /// A character for shortcut matching, unshifted where available.

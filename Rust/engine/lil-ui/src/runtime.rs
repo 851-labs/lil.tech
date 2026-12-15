@@ -1,4 +1,4 @@
-use crate::{App, Catalog, Context, Element, Event, Input, Rect, Scene, Ui};
+use crate::{App, Catalog, Context, Element, Event, Input, Key, Rect, Scene, Ui};
 use lil_input::Buttons;
 use lil_motion::{Animations, SpringParams};
 use std::time::Duration;
@@ -297,6 +297,13 @@ impl<A: App> Runtime<A> {
         }
 
         let custom = self.model.event(&event, cx);
+        // The app may dismiss a popover without removing the pressed control.
+        // A later mouse-up must not click through that dismissal.
+        let cancel_press =
+            self.captured().is_some() && matches!(&event, Event::Key(k) if k.key == Key::Escape);
+        if cancel_press {
+            self.control(Input::Cancel);
+        }
         if custom || resize.is_some() {
             if matches!(
                 event,
@@ -320,7 +327,7 @@ impl<A: App> Runtime<A> {
                     self.apply(action);
                     true
                 } else {
-                    key.control_event().is_some_and(|e| self.control(e))
+                    cancel_press || key.control_event().is_some_and(|e| self.control(e))
                 }
             }
             _ => false,
