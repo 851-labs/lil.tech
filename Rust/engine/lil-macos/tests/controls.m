@@ -83,6 +83,128 @@ static void stableFrames(LilControls *controls, LilControlSpec *items, NSUIntege
     for (NSArray *pair in observed) [pair[0] removeObserver:writes forKeyPath:pair[1]];
 }
 
+// Exercise AppKit's actual menu objects and action dispatch without showing
+// a menu, activating the app or sending events to the desktop.
+static void contextMenus(Host *host) {
+    LilControls *controls = [[LilControls alloc] initWithHost:host];
+    __block uint32_t calls = 0, last = 0;
+    controls.activate = ^BOOL(uint32_t identifier) {
+        ++calls;
+        last = identifier;
+        return YES;
+    };
+    LilControlSpec items[] = {
+        {.kind=LilMenuHeader, .label="Document"},
+        {.kind=LilMenuAction, .id=1, .label="Open", .flags=LilEnabled, .symbol="folder"},
+        {.kind=LilMenuSeparator},
+        {.kind=LilMenuSubmenu, .label="View", .flags=LilEnabled, .symbol="eye"},
+        {.kind=LilMenuCheck, .depth=1, .id=2, .label="Grid", .flags=LilEnabled | LilSelected},
+        {.kind=LilMenuCheck, .depth=1, .id=3, .label="Rulers", .flags=LilEnabled},
+        {.kind=LilMenuMixed, .depth=1, .id=4, .label="Guides", .flags=LilEnabled},
+        {.kind=LilMenuSubmenu, .depth=1, .label="Sort", .flags=LilEnabled},
+        {.kind=LilMenuRadio, .depth=2, .id=5, .label="Name", .flags=LilEnabled | LilSelected},
+        {.kind=LilMenuRadio, .depth=2, .id=6, .label="Date", .flags=LilEnabled},
+        {.kind=LilMenuSubmenu, .label="Export"},
+        {.kind=LilMenuAction, .depth=1, .id=7, .label="PDF", .flags=LilEnabled},
+        {.kind=LilMenuAction, .id=8, .label="Share"},
+        {.kind=LilMenuAction, .id=9, .label="Delete", .flags=LilEnabled | LilDestructive},
+        {.kind=LilContextItem, .id=10, .label="Other", .flags=LilEnabled},
+    };
+    const NSUInteger count = sizeof(items) / sizeof(items[0]);
+    for (NSUInteger i = 0; i < count; ++i) {
+        items[i].group = 42;
+        items[i].x = 20;
+        items[i].y = 80;
+        items[i].w = 100;
+        items[i].h = 30;
+    }
+    items[count - 1].x = 80;
+    items[count - 1].group = 43;
+    [controls update:items count:count focused:1];
+    assert(!controls.children.count && !controls.focus);
+    assert(![controls menuAtPoint:NSMakePoint(30, 110)] && ![controls menuAtPoint:NSMakePoint(180, 85)]);
+    NSMenu *overlap = [controls menuAtPoint:NSMakePoint(95, 85)];
+    assert(overlap.numberOfItems == 8 && overlap.itemArray.lastObject.tag == 10);
+    [overlap cancelTracking];
+    NSMenu *other = [controls menuAtPoint:NSMakePoint(120, 85)];
+    [overlap performActionForItemAtIndex:7];
+    assert(!calls && other.numberOfItems == 1 && [other itemWithTag:10]);
+    [other performActionForItemAtIndex:0];
+    assert(calls == 1 && last == 10);
+
+    NSPoint point = NSMakePoint(20, 80);
+    NSMenu *menu = [controls menuAtPoint:point];
+    NSMenu *view = [menu itemWithTitle:@"View"].submenu;
+    NSMenu *sort = [view itemWithTitle:@"Sort"].submenu;
+    assert(menu.numberOfItems == 7 && view.numberOfItems == 4 && sort.numberOfItems == 2);
+    assert(!menu.autoenablesItems && !view.autoenablesItems && !sort.autoenablesItems);
+    assert([menu itemAtIndex:0].isSectionHeader && ![menu itemAtIndex:0].action);
+    assert([menu itemAtIndex:2].isSeparatorItem && ![menu itemAtIndex:2].action);
+    assert([menu itemWithTag:1].image && [menu itemWithTitle:@"View"].image);
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
+    if (@available(macOS 27.0, *))
+        assert([menu itemWithTag:1].preferredImageVisibility == NSMenuItemImageVisibilityVisible);
+#endif
+    assert([view itemWithTag:2].state == NSControlStateValueOn);
+    assert([view itemWithTag:3].state == NSControlStateValueOff);
+    assert([view itemWithTag:4].state == NSControlStateValueMixed);
+    assert([sort itemWithTag:5].state == NSControlStateValueOn);
+    assert([sort itemWithTag:6].state == NSControlStateValueOff);
+    NSImage *dot = [sort itemWithTag:5].onStateImage;
+    assert(dot && dot != [view itemWithTag:2].onStateImage);
+    NSAttributedString *title = [menu itemWithTag:9].attributedTitle;
+    assert([[title attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:NULL]
+        isEqual:NSColor.systemRedColor]);
+    NSMenuItem *export = [menu itemWithTitle:@"Export"];
+    NSMenuItem *pdf = [export.submenu itemWithTag:7];
+    assert(![menu itemWithTag:8].enabled && !export.enabled && pdf && !pdf.enabled);
+    [NSApp sendAction:pdf.action to:pdf.target from:pdf];
+    assert(calls == 1);
+    [controls update:items count:count focused:0];
+    [sort performActionForItemAtIndex:1];
+    assert(calls == 2 && last == 6);
+
+    // Replacing any ancestor must retire an otherwise identical leaf.
+    items[3].label = "Preview";
+    [controls update:items count:count focused:0];
+    [sort performActionForItemAtIndex:1];
+    assert(calls == 2);
+    menu = [controls menuAtPoint:point];
+    sort = [[menu itemWithTitle:@"Preview"].submenu itemWithTitle:@"Sort"].submenu;
+    items[7].flags = 0;
+    [controls update:items count:count focused:0];
+    items[7].flags = LilEnabled;
+    [controls update:items count:count focused:0];
+    [sort performActionForItemAtIndex:1];
+    assert(calls == 2);
+    menu = [controls menuAtPoint:point];
+    view = [menu itemWithTitle:@"Preview"].submenu;
+    items[4].flags = LilEnabled;
+    items[13].flags = LilEnabled;
+    [controls update:items count:count focused:0];
+    [view performActionForItemAtIndex:0];
+    [menu performActionForItemAtIndex:[menu indexOfItemWithTag:9]];
+    assert(calls == 2);
+    // A changed owner or invalid depth must never promote a child into a
+    // different branch or into the top-level menu.
+    items[9].depth = UINT32_MAX;
+    items[11].group++;
+    [controls update:items count:count focused:0];
+    menu = [controls menuAtPoint:point];
+    view = [menu itemWithTitle:@"Preview"].submenu;
+    assert([view itemWithTitle:@"Sort"].submenu.numberOfItems == 1 && ![menu itemWithTag:9].attributedTitle);
+    assert(![menu itemWithTitle:@"Export"].submenu.numberOfItems && menu.numberOfItems == 7);
+    assert([view itemWithTag:2].state == NSControlStateValueOff);
+    for (NSUInteger i = 0; i < count; ++i) items[i].w = 30;
+    [controls update:items count:count focused:0];
+    [view performActionForItemAtIndex:0];
+    assert(calls == 2 && ![controls menuAtPoint:NSMakePoint(51, 85)]);
+    menu = [controls menuAtPoint:point];
+    [controls close];
+    [menu performActionForItemAtIndex:1];
+    assert(calls == 2 && !NSApp.active && !NSApp.keyWindow);
+}
+
 int main(void) {
     @autoreleasepool {
         NSApplication *app = NSApplication.sharedApplication;
@@ -239,6 +361,7 @@ int main(void) {
         [menu performActionForItemAtIndex:0];
         assert(calls == 5 && !NSApp.active && !NSApp.keyWindow);
         [controls close];
+        contextMenus(host);
         [w close];
 
         // A flipped control at the top of the content must stay there at both

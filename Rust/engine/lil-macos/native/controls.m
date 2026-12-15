@@ -137,14 +137,16 @@ static NSRect bounds(LilControlSpec item) {
     return NSMakeRect(item.x, item.y, item.w, item.h);
 }
 
-// Several regions can offer the same action. Keep each live item distinct
-// so an old menu cannot dispatch a removed or reassigned command.
-@interface LilMenuItem : NSMenuItem
+// Hold only the model until a context click. Replacing a parent retires
+// its children's actions even when their own labels and IDs are unchanged.
+@interface LilMenuEntry : NSObject
 @property (nonatomic) NSRect region;
-@property (nonatomic) uint32_t ownerID;
-@property (nonatomic, copy) NSString *symbol;
+@property (nonatomic) uint32_t ownerID, identifier, kind, flags, depth;
+@property (nonatomic, copy) NSString *label, *symbol;
+@property (nonatomic, strong) LilMenuEntry *parent;
+@property (nonatomic, weak) NSMenuItem *item;
 @end
-@implementation LilMenuItem
+@implementation LilMenuEntry
 @end
 
 // The Rust strings are borrowed only during update. Retain the presentation
@@ -200,7 +202,7 @@ static NSRect fitted(NSControl *control, NSRect slot) {
 @implementation LilControls {
     __weak NSView *_host;
     NSMutableDictionary<NSNumber *, LilMount *> *_views;
-    NSMutableArray<LilMenuItem *> *_menu;
+    NSMutableArray<LilMenuEntry *> *_menu;
     NSArray<NSControl *> *_children;
     __weak NSControl *_focus;
     BOOL _updating;
@@ -284,40 +286,90 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     return YES;
 }
 
-- (void)choose:(LilMenuItem *)item {
-    if (!_updating && item.enabled && self.activate &&
-        [_menu indexOfObjectIdenticalTo:item] != NSNotFound && !self.composing)
-        self.activate((uint32_t)item.tag);
+- (void)choose:(NSMenuItem *)item {
+    LilMenuEntry *entry = item.representedObject;
+    if (!_updating && item.enabled && self.activate && !self.composing &&
+        [_menu indexOfObjectIdenticalTo:entry] != NSNotFound && entry.item == item &&
+        (entry.flags & LilEnabled))
+        self.activate(entry.identifier);
 }
 
-- (void)updateMenuItem:(LilControlSpec)item atIndex:(NSUInteger)index {
-    LilMenuItem *entry = index < _menu.count ? _menu[index] : nil;
+- (LilMenuEntry *)updateMenuItem:(LilControlSpec)item atIndex:(NSUInteger)index
+                         parent:(LilMenuEntry *)parent {
+    NSRect region = NSIntersectionRect(bounds(item), _host.bounds);
+    BOOL command = item.kind == LilContextItem || (item.kind >= LilMenuAction && item.kind <= LilMenuRadio);
+    if (NSIsEmptyRect(region) || (command && !item.id)) return nil;
+    if (parent) {
+        if (parent.ownerID != item.group || !NSEqualRects(parent.region, region)) return nil;
+        if (!(parent.flags & LilEnabled)) item.flags &= ~LilEnabled;
+    }
+    LilMenuEntry *entry = index < _menu.count ? _menu[index] : nil;
     NSString *label = string(item.label);
     NSString *symbol = string(item.symbol);
-    BOOL enabled = (item.flags & LilEnabled) != 0;
-    if (entry.tag == item.id && entry.ownerID == item.group &&
-        entry.enabled == enabled && [entry.title isEqual:label] &&
-        [entry.symbol isEqual:symbol] && NSEqualRects(entry.region, bounds(item))) return;
-    entry = [[LilMenuItem alloc] initWithTitle:label action:@selector(choose:) keyEquivalent:@""];
-    entry.target = self;
-    entry.tag = item.id;
+    if (entry.kind == item.kind && entry.identifier == item.id && entry.ownerID == item.group &&
+        entry.parent == parent && entry.depth == item.depth && entry.flags == item.flags &&
+        [entry.label isEqual:label] && [entry.symbol isEqual:symbol] && NSEqualRects(entry.region, region))
+        return entry;
+    entry = [LilMenuEntry new];
+    entry.kind = item.kind;
+    entry.identifier = item.id;
     entry.ownerID = item.group;
-    entry.enabled = enabled;
-    entry.region = bounds(item);
+    entry.parent = parent;
+    entry.depth = item.depth;
+    entry.flags = item.flags;
+    entry.region = region;
+    entry.label = label;
     entry.symbol = symbol;
-    if (symbol.length)
-        entry.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil];
     _menu[index] = entry;
+    return entry;
+}
+
+- (NSMenuItem *)menuItemForEntry:(LilMenuEntry *)entry {
+    if (entry.kind == LilMenuSeparator) return NSMenuItem.separatorItem;
+    if (entry.kind == LilMenuHeader) {
+        if (@available(macOS 14.0, *)) return [NSMenuItem sectionHeaderWithTitle:entry.label];
+    }
+    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:entry.label action:NULL keyEquivalent:@""];
+    item.enabled = entry.kind != LilMenuHeader && (entry.flags & LilEnabled);
+    if (entry.symbol.length) {
+        item.image = [NSImage imageWithSystemSymbolName:entry.symbol accessibilityDescription:nil];
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
+        if (@available(macOS 27.0, *)) item.preferredImageVisibility = NSMenuItemImageVisibilityVisible;
+#endif
+    }
+    if (entry.kind == LilMenuSubmenu) {
+        item.submenu = [[NSMenu alloc] initWithTitle:entry.label];
+        item.submenu.autoenablesItems = NO;
+        return item;
+    }
+    if (entry.kind == LilMenuHeader) return item;
+    item.tag = entry.identifier;
+    item.target = self;
+    item.action = @selector(choose:);
+    item.representedObject = entry;
+    if (entry.kind == LilMenuMixed) item.state = NSControlStateValueMixed;
+    if (entry.kind == LilMenuCheck || entry.kind == LilMenuRadio)
+        item.state = entry.flags & LilSelected ? NSControlStateValueOn : NSControlStateValueOff;
+    if (entry.kind == LilMenuRadio) {
+        NSImage *dot = [NSImage imageWithSystemSymbolName:@"circle.fill" accessibilityDescription:nil];
+        item.onStateImage = [dot imageWithSymbolConfiguration:
+            [NSImageSymbolConfiguration configurationWithPointSize:7 weight:NSFontWeightRegular]];
+    }
+    if (item.enabled && (entry.flags & LilDestructive))
+        item.attributedTitle = [[NSAttributedString alloc] initWithString:entry.label
+            attributes:@{NSForegroundColorAttributeName: NSColor.systemRedColor}];
+    return item;
 }
 
 - (NSMenu *)menuAtPoint:(NSPoint)point {
     NSMenu *menu = [NSMenu new];
     menu.autoenablesItems = NO;
-    for (LilMenuItem *item in _menu) {
-        if (NSPointInRect(point, item.region)) {
-            [item.menu removeItem:item];
-            [menu addItem:item];
-        }
+    for (LilMenuEntry *entry in _menu) {
+        if (!NSMouseInRect(point, entry.region, _host.flipped)) continue;
+        NSMenu *level = entry.parent ? entry.parent.item.submenu : menu;
+        NSMenuItem *item = [self menuItemForEntry:entry];
+        entry.item = item;
+        [level addItem:item];
     }
     return menu.numberOfItems ? menu : nil;
 }
@@ -512,15 +564,24 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     NSMutableSet *keep = [NSMutableSet set];
     NSMutableArray<NSControl *> *children = [NSMutableArray array];
     NSUInteger menuCount = 0;
+    LilMenuEntry *parent = nil;
     NSControl *focus = nil;
     for (size_t i = 0; i < count; ++i) {
         LilControlSpec item = items[i];
-        if (!item.id || !isfinite(item.x) || !isfinite(item.y) ||
-            !isfinite(item.w) || !isfinite(item.h) || item.w <= 0 || item.h <= 0) continue;
-        if (item.kind == LilContextItem) {
-            [self updateMenuItem:item atIndex:menuCount++];
+        BOOL valid = isfinite(item.x) && isfinite(item.y) && isfinite(item.w) && isfinite(item.h) &&
+                     item.w > 0 && item.h > 0;
+        if (item.kind == LilContextItem || (item.kind >= LilMenuAction && item.kind <= LilMenuSubmenu)) {
+            while (parent && parent.depth >= item.depth) parent = parent.parent;
+            if (!valid || (item.depth && (!parent || parent.depth + 1 != item.depth))) continue;
+            LilMenuEntry *entry = [self updateMenuItem:item atIndex:menuCount parent:parent];
+            if (entry) {
+                ++menuCount;
+                if (item.kind == LilMenuSubmenu) parent = entry;
+            }
             continue;
         }
+        parent = nil;
+        if (!valid || !item.id) continue;
         NSNumber *key = @(item.id);
         if ([keep containsObject:key]) continue;
         [keep addObject:key];

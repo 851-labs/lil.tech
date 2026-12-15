@@ -5,14 +5,22 @@
 
 // Keep in sync with controls.rs. All inputs are borrowed until return.
 // Segments of a single group must be contiguous and share the group ID.
+// Menu rows use group for their owner. Children follow a LilMenuSubmenu
+// at depth + 1 with the same owner and bounds. The root depth is zero.
 enum {
     LilPush = 1, LilProminent, LilSymbol, LilSwitch, LilSegment, LilSearch,
-    LilFlexible, LilContextItem, LilGlass, LilImage
+    LilFlexible, LilContextItem, LilGlass, LilImage,
+    LilMenuAction, LilMenuCheck, LilMenuMixed, LilMenuRadio,
+    LilMenuSeparator, LilMenuHeader, LilMenuSubmenu
 };
-enum { LilEnabled = 1, LilSelected = 2, LilGray = 4, LilOrange = 8, LilAccent = 16 };
+enum {
+    LilEnabled = 1, LilSelected = 2, LilGray = 4, LilOrange = 8, LilAccent = 16,
+    LilDestructive = 32
+};
 typedef struct {
     uint32_t kind, id, group, flags;
     float x, y, w, h, size;
+    uint32_t depth;
     const char *label, *symbol, *value;
 } LilControlSpec;
 

@@ -18,6 +18,25 @@ pub enum Tint {
     Accent,
 }
 
+/// Presentation and behavior of a [Kind::MenuItem].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuRole {
+    /// A command with no state indicator.
+    Action,
+    /// A checkmark when [Control::selected] is true.
+    Check,
+    /// A horizontal line indicating a partial selection.
+    Mixed,
+    /// A dot when [Control::selected] is true.
+    Radio,
+    /// A noninteractive divider.
+    Separator,
+    /// A noninteractive section title.
+    Header,
+    /// A parent of the following deeper items.
+    Submenu,
+}
+
 /// One native presentation. Consecutive segments with a common group
 /// share one AppKit control but still send individual action IDs.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,6 +67,21 @@ pub enum Kind<'a> {
         /// Optional system image.
         symbol: Option<&'a str>,
     },
+    /// A row in a context menu. List each submenu immediately before its
+    /// children, using the same bounds and owner throughout the subtree.
+    /// Use ID zero for separators, headers and submenus.
+    MenuItem {
+        /// Stable owner ID. Replacing it retires old menu actions.
+        owner: u32,
+        /// Zero at the top level. Each submenu adds one level.
+        depth: u32,
+        /// How AppKit presents the row.
+        role: MenuRole,
+        /// Optional system image.
+        symbol: Option<&'a str>,
+        /// Highlight a destructive command in the system red.
+        destructive: bool,
+    },
     /// Decorative glass surface. Put it before the controls it backs.
     Glass,
     /// Decorative symbol that uses the accent tint when selected.
@@ -67,7 +101,7 @@ pub struct Control<'a> {
     pub label: &'a str,
     /// Whether AppKit accepts activation.
     pub enabled: bool,
-    /// Switch value, selection or tint.
+    /// Switch value, menu checkmark, selection or tint.
     pub selected: bool,
 }
 
@@ -82,6 +116,7 @@ struct Spec {
     w: f32,
     h: f32,
     size: f32,
+    depth: u32,
     label: *const c_char,
     symbol: *const c_char,
     value: *const c_char,
@@ -158,6 +193,7 @@ fn with_specs<T>(controls: &[Control<'_>], f: impl FnOnce(&[Spec]) -> T) -> T {
         .map(|c| {
             let mut flags = u32::from(c.enabled) | (u32::from(c.selected) << 1);
             let (mut group, mut size, mut symbol, mut value) = (0, 0., null(), null());
+            let mut depth = 0;
             let kind = match c.kind {
                 Kind::Button => 1,
                 Kind::Prominent => 2,
@@ -201,6 +237,29 @@ fn with_specs<T>(controls: &[Control<'_>], f: impl FnOnce(&[Spec]) -> T) -> T {
                     symbol = store(s);
                     10
                 }
+                Kind::MenuItem {
+                    owner,
+                    depth: level,
+                    role,
+                    symbol: icon,
+                    destructive,
+                } => {
+                    group = owner;
+                    depth = level;
+                    symbol = icon.map_or(null(), &mut store);
+                    if destructive {
+                        flags |= 32;
+                    }
+                    match role {
+                        MenuRole::Action => 11,
+                        MenuRole::Check => 12,
+                        MenuRole::Mixed => 13,
+                        MenuRole::Radio => 14,
+                        MenuRole::Separator => 15,
+                        MenuRole::Header => 16,
+                        MenuRole::Submenu => 17,
+                    }
+                }
             };
             let Rect { x, y, w, h } = c.bounds;
             Spec {
@@ -213,6 +272,7 @@ fn with_specs<T>(controls: &[Control<'_>], f: impl FnOnce(&[Spec]) -> T) -> T {
                 w,
                 h,
                 size,
+                depth,
                 label: store(c.label),
                 symbol,
                 value,
@@ -235,4 +295,56 @@ unsafe extern "C" {
         frame: *const f32,
         document: *const c_char,
     ) -> bool;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_specs_keep_owner_depth_and_state_separate_from_command_ids() {
+        let rows = [
+            (MenuRole::Header, 0, 0),
+            (MenuRole::Submenu, 0, 0),
+            (MenuRole::Check, 1, 1),
+            (MenuRole::Mixed, 2, 1),
+            (MenuRole::Radio, 3, 1),
+            (MenuRole::Separator, 0, 0),
+            (MenuRole::Action, 4, 0),
+        ]
+        .map(|(role, id, depth)| Control {
+            id,
+            kind: Kind::MenuItem {
+                owner: u32::MAX,
+                depth,
+                role,
+                symbol: (role == MenuRole::Action).then_some("trash"),
+                destructive: role == MenuRole::Action,
+            },
+            bounds: Rect::new(0., 0., 100., 30.),
+            label: "Item",
+            selected: role == MenuRole::Check,
+            enabled: matches!(role, MenuRole::Action | MenuRole::Submenu | MenuRole::Check),
+        });
+        with_specs(&rows, |items| {
+            assert!(items.iter().all(|item| item.group == u32::MAX));
+            let fields: Vec<_> = items
+                .iter()
+                .map(|item| (item.kind, item.id, item.depth, item.flags))
+                .collect();
+            assert_eq!(
+                fields,
+                [
+                    (16, 0, 0, 0),
+                    (17, 0, 0, 1),
+                    (12, 1, 1, 3),
+                    (13, 2, 1, 0),
+                    (14, 3, 1, 0),
+                    (15, 0, 0, 0),
+                    (11, 4, 0, 33),
+                ]
+            );
+            assert!(items[2].symbol.is_null() && !items[6].symbol.is_null());
+        });
+    }
 }
