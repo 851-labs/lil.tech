@@ -1,4 +1,4 @@
-[Engine notes](README.md)
+[Engine notes](README.md) / [Engine plan](engine-plan.md)
 
 # Apps and agents
 

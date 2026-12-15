@@ -43,6 +43,10 @@ A Rust UI framework that keeps track of an element’s position and velocity bet
 
 Cheng Lou’s notes and demos on springs, drag gestures, scrolling and when to draw the next frame.
 
+### [Handwired](handwired.md)
+
+Cheng Lou’s window manager demo. We tried its approach to timing when a pane closes halfway through opening.
+
 ### [SwiftUI](swiftui.md)
 
 How SwiftUI tracks state, decides which views to update and animates changes to their properties.
