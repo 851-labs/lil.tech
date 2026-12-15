@@ -9,6 +9,7 @@ enum {
 typedef void (*LilFieldCallback)(void *context, uint32_t kind, const char *utf8);
 
 @interface LilField : NSTextField <NSTextFieldDelegate>
+@property (nonatomic) BOOL managedFocus;
 // Optional host navigation after the input method has handled the key.
 @property (nonatomic, copy) BOOL (^onTab)(BOOL reverse);
 - (instancetype)initWithContext:(void *)context callback:(LilFieldCallback)callback;

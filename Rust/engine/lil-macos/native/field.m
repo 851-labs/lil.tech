@@ -87,6 +87,11 @@
 
 - (void)controlTextDidChange:(NSNotification *)note { [self reportChange]; }
 
+// A mouse or accessibility request can change focus without a host command.
+- (BOOL)control:(NSControl *)control textShouldEndEditing:(NSText *)editor {
+    return !_managedFocus || ![(NSTextView *)editor hasMarkedText];
+}
+
 // The input method gets first chance to consume Return, Escape and arrows.
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)editor
     doCommandBySelector:(SEL)command {

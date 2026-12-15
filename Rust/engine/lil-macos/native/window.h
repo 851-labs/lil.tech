@@ -64,5 +64,7 @@ void lil_window_field(uint32_t identifier, float x, float y, float width, float 
 // UTF-8 is borrowed during this call. A zero identifier closes the editor.
 bool lil_window_editor(uint32_t identifier, float x, float y, float width, float height,
                        const uint8_t *text, size_t length, uint64_t revision);
+bool lil_window_set_editor_label(const char *label);
+// Both the field editor and the multiline text view can hold marked text.
 bool lil_window_editor_is_composing(void);
 bool lil_window_focus_editor(bool focused);

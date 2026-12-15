@@ -98,7 +98,9 @@ static void navigation(NSTextView *field) {
     assert(![activeView handleKey:keyEvent(6, @"Z", cmd | NSEventModifierFlagShift)]);
     assert([activeView handleKey:keyEvent(45, @"n", cmd)] && last.key == 'n');
     [field setMarkedText:@"に" selectedRange:NSMakeRange(1, 0) replacementRange:NSMakeRange(0, 0)];
-    assert(field.hasMarkedText);
+    assert(field.hasMarkedText && lil_window_editor_is_composing());
+    LilAXItem button = {.kind = LilAXButton, .id = 1};
+    assert(![activeView activateAccessibilityItem:button]);
     assert(![activeView handleKey:keyEvent(45, @"n", cmd)]);
     LilField *owner = (LilField *)field.delegate;
     assert(![owner control:owner textView:field doCommandBySelector:@selector(insertTab:)]);
@@ -107,20 +109,55 @@ static void navigation(NSTextView *field) {
     lil_window_field(1, 50, 40, 240, 22, "", "Search");
     assert(last.key == 'n' && field.hasMarkedText && [field.string isEqual:@"にsplit"]);
     [field insertText:@"" replacementRange:field.markedRange];
-    assert(!field.hasMarkedText);
+    assert(!field.hasMarkedText && !lil_window_editor_is_composing());
     field.selectedRange = NSMakeRange(field.string.length, 0);
+}
+
+// Keep the document mounted while a separate search field owns the keyboard.
+static void searchWhileEditing(NSTextView *body) {
+    NSWindow *window = activeView.window;
+    [body insertText:@"!" replacementRange:NSMakeRange(body.string.length, 0)];
+    body.selectedRange = NSMakeRange(4, 2);
+    assert(lil_window_focus_editor(false));
+    lil_window_field(22, 40, 36, 260, 22, "find", "Search");
+    NSTextView *field = (NSTextView *)window.firstResponder;
+    assert(field != body && [field.string isEqual:@"find"]);
+    assert(body.undoManager != field.undoManager && body.undoManager.canUndo);
+    assert(activeView.accessibilityFocusedUIElement == field.delegate);
+    assert(lil_window_focus_editor(false) && window.firstResponder == field);
+
+    [field setMarkedText:@"に" selectedRange:NSMakeRange(1, 0) replacementRange:NSMakeRange(0, 0)];
+    assert(lil_window_editor_is_composing() && field.hasMarkedText);
+    assert(![window makeFirstResponder:body] && !lil_window_focus_editor(true));
+    assert(lil_window_editor(13, 90, 80, 380, 200, NULL, 0, 1));
+    assert(!lil_window_editor(13, 90, 80, 380, 200, (const uint8_t *)"new", 3, 2));
+    lil_window_field(0, 0, 0, 0, 0, NULL, NULL);
+    lil_window_field(23, 40, 36, 260, 22, "other", "Other field");
+    assert(field.hasMarkedText && window.firstResponder == field && [field.string isEqual:@"にfind"]);
+    assert(body.undoManager.canUndo && NSEqualRanges(body.selectedRange, NSMakeRange(4, 2)));
+
+    [field insertText:@"二" replacementRange:field.markedRange];
+    assert(!lil_window_editor_is_composing() && last.field_id == 22 && [query isEqual:@"二find"]);
+    assert(lil_window_editor(13, 90, 80, 380, 200, (const uint8_t *)"new", 3, 2));
+    assert([body.string isEqual:@"new"] && window.firstResponder == field);
+    assert(last.field_id == 22 && [query isEqual:@"二find"]);
+    lil_window_field(0, 0, 0, 0, 0, NULL, NULL);
+    assert(lil_window_focus_editor(true) && window.firstResponder == body);
 }
 
 static void multiline(void) {
     const uint8_t initial[] = "one\n🌊\0two";
     const uint8_t model[] = "updated";
-    assert(!lil_window_focus_editor(true));
+    assert(!lil_window_focus_editor(true) && !lil_window_set_editor_label("Body"));
     assert(lil_window_editor(12, 90, 80, 300, 180, initial, sizeof(initial) - 1, 1));
     assert(activeView.window.firstResponder == activeView);
     assert(lil_window_focus_editor(true));
     NSTextView *body = (NSTextView *)activeView.window.firstResponder;
     assert([body isKindOfClass:NSTextView.class] && body.string.length == 10);
     assert(activeView.accessibilityFocusedUIElement == body);
+    assert(lil_window_set_editor_label("Body") && lil_window_set_editor_label("本文 📝"));
+    assert([body.accessibilityLabel isEqual:@"本文 📝"]);
+    assert([body.accessibilityIdentifier isEqual:@"lil.editor.12"]);
     [body insertText:@"!" replacementRange:NSMakeRange(body.string.length, 0)];
     assert(last.kind == LilEdit && last.key == LilFieldChanged && last.field_id == 12);
     assert(last.text_len == sizeof(initial) && [query isEqual:body.string]);
@@ -150,6 +187,10 @@ static void multiline(void) {
     [body setMarkedText:@"じ" selectedRange:NSMakeRange(1, 0) replacementRange:body.selectedRange];
     assert(lil_window_editor_is_composing());
     assert(!lil_window_focus_editor(false) && activeView.window.firstResponder == body);
+    assert(![activeView.window makeFirstResponder:activeView]);
+    lil_window_field(22, 40, 36, 260, 22, "find", "Search");
+    assert(body.hasMarkedText && activeView.window.firstResponder == body);
+    assert(lil_window_set_editor_label("Body") && [body.accessibilityLabel isEqual:@"Body"]);
     assert(!lil_window_editor(12, 90, 80, 420, 200, model, sizeof(model) - 1, 2));
     assert(!lil_window_editor(13, 90, 80, 420, 200, model, sizeof(model) - 1, 1));
     assert(!lil_window_editor(0, 0, 0, 0, 0, NULL, 0, 0));
@@ -164,6 +205,8 @@ static void multiline(void) {
     assert(activeView.window.firstResponder == activeView && lil_window_focus_editor(true));
     NSTextView *next = (NSTextView *)activeView.window.firstResponder;
     assert(next != body && !next.undoManager.canUndo && next.string.length == 10);
+    assert([next.accessibilityIdentifier isEqual:@"lil.editor.13"]);
+    searchWhileEditing(next);
     assert(lil_window_editor(0, 0, 0, 0, 0, NULL, 0, 0));
     assert(activeView.window.firstResponder == activeView);
 }

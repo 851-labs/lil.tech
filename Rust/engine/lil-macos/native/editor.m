@@ -59,6 +59,10 @@
 
 - (void)textDidChange:(NSNotification *)notification { [self reportChange]; }
 
+- (BOOL)textShouldEndEditing:(NSText *)text {
+    return !_managedFocus || !_textView.hasMarkedText;
+}
+
 - (BOOL)replaceText:(NSString *)text {
     if (_textView.hasMarkedText) return NO;
     if ([_textView.string isEqualToString:text]) return YES;

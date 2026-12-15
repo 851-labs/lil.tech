@@ -61,12 +61,14 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 - (void)field:(uint32_t)identifier frame:(NSRect)frame
         value:(const char *)value placeholder:(const char *)placeholder {
     if (_fieldID != identifier) {
+        if (_managedFocus && self.editorIsComposing) return;
         [_field close];
         _fieldID = identifier;
         _field = nil;
         if (identifier) {
             _field = [[LilField alloc] initWithContext:(__bridge void *)self callback:fieldEvent];
             if (_managedFocus) {
+                _field.managedFocus = YES;
                 __weak LilView *view = self;
                 _field.onTab = ^BOOL(BOOL reverse) {
                     NSEvent *key = NSApp.currentEvent;
@@ -95,7 +97,16 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     return [self.window makeFirstResponder:target] && self.window.firstResponder == target;
 }
 
-- (BOOL)editorIsComposing { return _editor.textView.hasMarkedText; }
+- (BOOL)editorIsComposing {
+    return _editor.textView.hasMarkedText || [(NSTextView *)_field.currentEditor hasMarkedText];
+}
+
+- (BOOL)labelEditor:(NSString *)label {
+    if (!_editor || !label) return NO;
+    if (![_editor.textView.accessibilityLabel isEqualToString:label])
+        _editor.textView.accessibilityLabel = label;
+    return YES;
+}
 
 - (BOOL)editor:(uint32_t)identifier frame:(NSRect)frame
           text:(const uint8_t *)bytes length:(size_t)length revision:(uint64_t)revision {
@@ -122,6 +133,8 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
             [view send:LilEdit event:nil key:LilFieldChanged field:identifier text:value];
         }];
         _editorID = identifier;
+        _editor.managedFocus = _managedFocus;
+        _editor.textView.accessibilityIdentifier = [NSString stringWithFormat:@"lil.editor.%u", identifier];
         [self addSubview:_editor];
         if (!_managedFocus) [self.window makeFirstResponder:_editor.textView];
     }
@@ -175,6 +188,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 }
 
 - (BOOL)activateAccessibilityItem:(LilAXItem)item {
+    if (_managedFocus && self.editorIsComposing) return NO;
     uint32_t kind;
     switch (item.kind) {
         case LilAXTab: kind = LilActivateTab; break;
@@ -235,7 +249,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 // AppKit owns text selection. Let the app focus the matching control
 // without treating the click as a second press in the surrounding view.
 - (void)editorPressed:(NSEvent *)event {
-    if (!_editor || event.window != self.window) return;
+    if (!_editor || event.window != self.window || self.editorIsComposing) return;
     NSPoint p = [self.superview convertPoint:event.locationInWindow fromView:nil];
     NSView *hit = [self hitTest:p];
     if ([hit isDescendantOf:_editor.textView])
@@ -500,6 +514,13 @@ bool lil_window_editor(uint32_t identifier, float x, float y, float width, float
     if (@available(macOS 14.0, *)) {
         return NSThread.isMainThread && [activeView editor:identifier frame:NSMakeRect(x, y, width, height)
                                                       text:text length:length revision:revision];
+    }
+    return false;
+}
+
+bool lil_window_set_editor_label(const char *label) {
+    if (@available(macOS 14.0, *)) {
+        return NSThread.isMainThread && label && [activeView labelEditor:@(label)];
     }
     return false;
 }

@@ -75,7 +75,8 @@ pub struct TextField<'a> {
 /// A new ID initializes the text. By default, subsequent calls only move
 /// the field. With [WindowOptions::managed_focus], pass the current model
 /// in `initial` each frame. Changes apply without echoing [Input::Edit] or
-/// interrupting marked text.
+/// interrupting marked text. If [editor_is_composing] is true in managed
+/// mode, retry switching or dismissing the field after composition ends.
 pub fn set_field(field: Option<TextField<'_>>) {
     let Some(field) = field else {
         // SAFETY: Closing the editor ignores both strings.
@@ -136,7 +137,19 @@ pub fn focus_editor(focused: bool) -> bool {
     unsafe { lil_window_focus_editor(focused) }
 }
 
-/// On the main thread, reports whether the multiline editor has marked text.
+/// Name the mounted multiline editor for accessibility. Call after [set_editor].
+/// Returns false outside a window, off the main thread, without a mounted
+/// editor, or if the label contains a NUL character.
+pub fn set_editor_label(label: &str) -> bool {
+    let Ok(label) = CString::new(label) else {
+        return false;
+    };
+    // SAFETY: The native text view copies the borrowed UTF-8 label during this call.
+    unsafe { lil_window_set_editor_label(label.as_ptr()) }
+}
+
+/// On the main thread, reports whether either native editor has marked text.
+/// Check before changing focus, switching documents, or applying model edits.
 pub fn editor_is_composing() -> bool {
     // SAFETY: The bridge checks thread affinity and the active window.
     unsafe { lil_window_editor_is_composing() }
@@ -501,6 +514,7 @@ unsafe extern "C" {
         length: usize,
         revision: u64,
     ) -> bool;
+    fn lil_window_set_editor_label(label: *const c_char) -> bool;
     fn lil_window_editor_is_composing() -> bool;
     fn lil_window_focus_editor(focused: bool) -> bool;
     fn lil_window_wake();
