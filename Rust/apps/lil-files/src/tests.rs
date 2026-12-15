@@ -1,10 +1,88 @@
 use super::*;
-use lil_ui::{Rect, Runtime};
+use lil_ui::{Rect, Role, Runtime, scene};
 
 const NOW: Duration = Duration::ZERO;
 
 fn runtime() -> Runtime<Browser> {
     Runtime::new(Browser::new(None).unwrap(), 960., 628.)
+}
+
+#[test]
+fn filters_sort_and_rows_expose_independent_single_selections() {
+    let mut rt = runtime();
+    let selected = |rt: &Runtime<Browser>| {
+        rt.elements()
+            .iter()
+            .filter(|e| matches!(e.role, Role::Choice { selected: true }))
+            .map(|e| e.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(selected(&rt), [7, 11, FIRST_ID]);
+    for id in [8, 12, FIRST_ID + 1] {
+        rt.input(NOW, Event::Input(Input::Activate(id)));
+    }
+    rt.command(NOW, "pin").unwrap();
+    assert_eq!(selected(&rt), [8, 12, FIRST_ID + 1]);
+    let element = |id| rt.elements().iter().find(|e| e.id == id).unwrap();
+    assert_eq!(element(FIRST_ID).role, Role::Choice { selected: false });
+    assert_eq!(element((FIRST_ID + 1) | (1 << 31)).role, Role::Button);
+    assert!(!element(2).enabled);
+}
+
+fn background(rt: &mut Runtime<Browser>, at: Duration, id: u32) -> scene::Quad {
+    let bounds = rt.bounds(id).unwrap();
+    rt.draw(at)
+        .commands()
+        .iter()
+        .find_map(|cmd| match cmd {
+            scene::Command::Quad(q) if q.clip == bounds && q.icon.is_none() => Some(*q),
+            _ => None,
+        })
+        .expect("control background matches its visible target")
+}
+
+#[test]
+fn focus_hover_and_press_repaint_without_rebuilding_the_browser() {
+    let mut rt = runtime();
+    let views = rt.statistics().views;
+    let idle = background(&mut rt, NOW, 7);
+    let (x, y) = (idle.bounds.x + 10., idle.bounds.y + 10.);
+    rt.input(NOW, Event::Input(Input::Tab { reverse: false }));
+    let focused = background(&mut rt, NOW, 7);
+    assert!(focused.border > idle.border && focused.stroke != focused.fill);
+    rt.input(
+        NOW,
+        Event::Input(Input::Move {
+            x,
+            y,
+            pressed: false,
+        }),
+    );
+    let later = Duration::from_millis(500);
+    assert!(background(&mut rt, later, 7).fill.r > idle.fill.r);
+    rt.input(later, Event::Input(Input::Press { x, y }));
+    assert!(background(&mut rt, later * 2, 7).fill.r < idle.fill.r);
+    assert_eq!(rt.statistics().views, views);
+}
+
+#[test]
+fn scrolling_clips_the_row_and_its_focus_ring_together() {
+    let mut rt = runtime();
+    rt.command(NOW, "first").unwrap();
+    let r = rt.bounds(FIRST_ID).unwrap();
+    rt.input(
+        NOW,
+        Event::Scroll {
+            x: r.x + 10.,
+            y: r.y + 10.,
+            delta: 13.,
+        },
+    );
+    let row = background(&mut rt, NOW, FIRST_ID);
+    assert!(row.border > 0.);
+    assert_eq!(row.bounds.h, ROW);
+    assert_eq!(row.clip.y, r.y);
+    assert_eq!(row.clip.h, ROW - 13.);
 }
 
 #[test]

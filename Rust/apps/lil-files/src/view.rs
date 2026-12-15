@@ -7,7 +7,7 @@ use lil_ui::layout::{
 };
 use lil_ui::{
     Align::{Center, Left, Right},
-    ButtonStyle, Color, Icon, Rect, Ui,
+    ButtonStyle, Color, Control, Icon, Rect, Ui,
 };
 
 pub const SEARCH: u32 = 3;
@@ -19,7 +19,6 @@ const SURFACE: Color = Color::rgb(0x171c24);
 const PANEL: Color = Color::rgb(0x202631);
 const LINE: Color = Color::rgb(0x303845);
 const ACTIVE: Color = Color::rgb(0x274976);
-const CLEAR: Color = Color::TRANSPARENT;
 const PIN_SIZE: f32 = 12.;
 
 pub struct Layout {
@@ -87,6 +86,15 @@ fn style(fill: Color, text: Color) -> ButtonStyle {
         radius: 7.,
         bold: true,
     }
+}
+
+// Keep the interactive background live between layout passes. Each caller
+// draws its own icons and text over it using the same layout as the list.
+fn control(ui: &mut Ui<Command>, id: u32, r: Rect, control: Control<Command>, fill: Color) {
+    ui.custom(id, r, control, move |scene, state| {
+        let border = if state.input.focused { 2. } else { 0. };
+        scene.quad(state.rect, state.background(fill), 7., border, ACCENT);
+    });
 }
 
 fn columns(r: Rect) -> [Rect; 3] {
@@ -193,12 +201,12 @@ fn sidebar(ui: &mut Ui<Command>, b: &Browser, p: &Layout) {
         (7, all, "All items", Command::ShowAll, !f.folders_only),
         (8, folders, "Folders", Command::Folders, f.folders_only),
     ] {
-        ui.button(
+        control(
+            ui,
             id,
             r,
-            label,
-            action,
-            style(if on { ACTIVE } else { PANEL }, CLEAR),
+            Control::choice(label, on, action),
+            if on { ACTIVE } else { PANEL },
         );
         ui.text(
             pad(r, 13.),
@@ -243,12 +251,12 @@ fn sidebar(ui: &mut Ui<Command>, b: &Browser, p: &Layout) {
         .zip(column(slots, 0., [Weight(1.); PIN_LIMIT]))
     {
         let file = f.entry(id).unwrap();
-        ui.button(
+        control(
+            ui,
             id | (1 << 31),
             r,
-            &file.name,
-            Command::Jump(id),
-            style(SURFACE, CLEAR),
+            Control::button(&file.name, Command::Jump(id)),
+            SURFACE,
         );
         let name = item_icon(ui, pad(r, 6.), file);
         ui.ellipsized_text(
@@ -283,13 +291,12 @@ fn toolbar(ui: &mut Ui<Command>, b: &Browser, p: &Layout) {
         10.,
         [Fixed(32.), Weight(1.), Fixed((p.title.w * 0.36).min(240.))],
     );
-    ui.button_enabled(
+    control(
+        ui,
         2,
         back,
-        "Back",
-        Command::Back,
-        style(LINE, CLEAR),
-        b.can_go_back(),
+        Control::button("Back", Command::Back).enabled(b.can_go_back()),
+        LINE,
     );
     ui.icon(
         Icon::ChevronLeft,
@@ -319,15 +326,25 @@ fn toolbar(ui: &mut Ui<Command>, b: &Browser, p: &Layout) {
         } else {
             (" ↑", ", ascending")
         };
-        ui.button(
+        // Leave space around each heading for its focus ring. The final
+        // column uses the right margin to keep the size values aligned.
+        let mut hit = r.translated(-6., 0.);
+        if align == Right {
+            hit.w += 12.;
+        }
+        control(
+            ui,
             id,
-            r,
-            format!("Sort by {text}{direction}"),
-            Command::Sort(key),
-            style(SURFACE, CLEAR),
+            hit,
+            Control::choice(
+                format!("Sort by {text}{direction}"),
+                selected,
+                Command::Sort(key),
+            ),
+            SURFACE,
         );
         ui.text(
-            r,
+            pad(hit, 6.),
             format!("{text}{arrow}"),
             12.,
             if selected { ACCENT } else { MUTED },
@@ -414,14 +431,14 @@ pub fn draw(ui: &mut Ui<Command>, b: &Browser) {
         for (id, r) in b.rows() {
             let entry = f.entry(id).unwrap();
             let chosen = f.selected == Some(id);
-            let color = if chosen { ACTIVE } else { SURFACE };
-            let description = format!(
-                "{}, {}{}",
-                entry.name,
-                entry.kind,
-                if chosen { ", selected" } else { "" }
+            let description = format!("{}, {}", entry.name, entry.kind);
+            control(
+                ui,
+                id,
+                r,
+                Control::choice(description, chosen, Command::Select(id)),
+                if chosen { ACTIVE } else { SURFACE },
             );
-            ui.button(id, r, description, Command::Select(id), style(color, CLEAR));
             let [mut name, kind, bytes] = columns(r);
             if f.pins.contains(&id) {
                 name.w -= 24.;
