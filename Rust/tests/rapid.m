@@ -303,6 +303,61 @@ static void findExample(NSWindow *w, NSSearchField *sidebar, NSString *name) {
     assert(!sidebar.stringValue.length);
 }
 
+static void galleryChoiceControls(NSWindow *w, NSSearchField *sidebar) {
+    // Switching pages keeps each example's state.
+    showComponent(w, 11);
+    NSSwitch *sender = child(w, @"lil.toggle.120");
+    assert([sender isKindOfClass:NSSwitch.class] && sender.state == NSControlStateValueOff);
+    activate(sender);
+    assert(w.firstResponder == sender && sender.state == NSControlStateValueOn);
+    findExample(w, sidebar, @"Clipped switch");
+    assert(!sender.window);
+    // The clipped fallback is still exposed and operable through accessibility.
+    id clipped = child(w, @"lil.toggle.127");
+    assert(![clipped isKindOfClass:NSSwitch.class] && ![[clipped accessibilityValue] boolValue]);
+    assert([clipped accessibilityPerformPress]);
+    assert([[child(w, @"lil.toggle.127") accessibilityValue] boolValue]);
+    findExample(w, sidebar, @"Disabled off");
+    NSSwitch *off = child(w, @"lil.toggle.128");
+    assert(!off.enabled && off.state == NSControlStateValueOff);
+    press(w, 24);
+    NSSwitch *on = child(w, @"lil.toggle.129");
+    assert(!on.enabled && on.state == NSControlStateValueOn);
+
+    showComponent(w, 12);
+    NSSegmentedControl *first = child(w, @"lil.group.140");
+    assert([first isKindOfClass:NSSegmentedControl.class] && first.segmentCount == 3);
+    first.selectedSegment = 2;
+    activate(first);
+    assert(w.firstResponder == first && first.selectedSegment == 2);
+    NSSegmentedControl *optional = child(w, @"lil.group.143");
+    assert(optional.selectedSegment == -1 && !button(w, 146).enabled);
+    optional.selectedSegment = 1;
+    activate(optional);
+    assert(optional.selectedSegment == 1 && first.selectedSegment == 2);
+    press(w, 146);
+    assert(optional.selectedSegment == -1 && first.selectedSegment == 2);
+
+    // Arrow keys skip unavailable choices in both directions.
+    findExample(w, sidebar, @"Disabled first segment");
+    NSSegmentedControl *leading = child(w, @"lil.group.1070");
+    assert(leading.enabled && ![leading isEnabledForSegment:0] && leading.selectedSegment == 1);
+    press(w, 24);
+    NSSegmentedControl *middle = child(w, @"lil.group.1073");
+    assert(middle.enabled && ![middle isEnabledForSegment:1] && middle.selectedSegment == 0);
+    activate(middle);
+    assert(w.firstResponder == middle);
+    assert([w.contentView handleKey:key(w, 124, @"\uf703", 0)] && middle.selectedSegment == 2);
+    assert([w.contentView handleKey:key(w, 123, @"\uf702", 0)] && middle.selectedSegment == 0);
+    press(w, 24);
+    NSSegmentedControl *selected = child(w, @"lil.group.1076");
+    assert(selected.enabled && ![selected isEnabledForSegment:1] && selected.selectedSegment == 1);
+    press(w, 24);
+    NSSegmentedControl *disabled = child(w, @"lil.group.1079");
+    assert(!disabled.enabled && disabled.selectedSegment == 1);
+    for (NSInteger i = 0; i < 3; ++i) assert(![disabled isEnabledForSegment:i]);
+}
+
 static void uiPlayground(NSWindow *w) {
     NSSearchField *sidebar = child(w, @"lil.field.1");
     assert([sidebar isKindOfClass:NSSearchField.class] && [child(w, @"lil.choice.10") isAccessibilitySelected]);
@@ -322,32 +377,7 @@ static void uiPlayground(NSWindow *w) {
     assert([w.contentView handleKey:key(w, 126, @"\uf700", jump)]);
     assert(button(w, 102).image);
 
-    // Switching pages keeps each example's state.
-    showComponent(w, 11);
-    NSSwitch *sender = child(w, @"lil.toggle.120");
-    assert([sender isKindOfClass:NSSwitch.class] && sender.state == NSControlStateValueOff);
-    activate(sender);
-    assert(w.firstResponder == sender && sender.state == NSControlStateValueOn);
-    findExample(w, sidebar, @"Clipped switch");
-    assert(!sender.window);
-    // The clipped fallback is still exposed and operable through accessibility.
-    id clipped = child(w, @"lil.toggle.127");
-    assert(![clipped isKindOfClass:NSSwitch.class] && ![[clipped accessibilityValue] boolValue]);
-    assert([clipped accessibilityPerformPress]);
-    assert([[child(w, @"lil.toggle.127") accessibilityValue] boolValue]);
-    showComponent(w, 12);
-    NSSegmentedControl *first = child(w, @"lil.group.140");
-    assert([first isKindOfClass:NSSegmentedControl.class] && first.segmentCount == 3);
-    first.selectedSegment = 2;
-    activate(first);
-    assert(w.firstResponder == first && first.selectedSegment == 2);
-    NSSegmentedControl *optional = child(w, @"lil.group.143");
-    assert(optional.selectedSegment == -1 && !button(w, 146).enabled);
-    optional.selectedSegment = 1;
-    activate(optional);
-    assert(optional.selectedSegment == 1 && first.selectedSegment == 2);
-    press(w, 146);
-    assert(optional.selectedSegment == -1 && first.selectedSegment == 2);
+    galleryChoiceControls(w, sidebar);
     showComponent(w, 13);
     NSMenu *menu = menuForRow(w, child(w, @"lil.text.163"));
     assert([menu itemWithTag:160].enabled && ![menu itemWithTag:2002]);

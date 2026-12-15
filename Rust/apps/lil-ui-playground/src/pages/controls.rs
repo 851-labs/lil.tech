@@ -159,6 +159,20 @@ ui.with_clip(clip, |ui| {
     ui.system_switch(127, r, "Switch", on, flip);
 });"#,
     ),
+    Case::new(
+        "Disabled off",
+        56.,
+        r#"let off = Control::toggle("Switch", false, flip)
+    .enabled(false);
+ui.system_switch_control(128, r, off);"#,
+    ),
+    Case::new(
+        "Disabled on",
+        56.,
+        r#"let on = Control::toggle("Switch", true, flip)
+    .enabled(false);
+ui.system_switch_control(129, r, on);"#,
+    ),
 ];
 
 const SEGMENTS: &[Case] = &[
@@ -225,6 +239,50 @@ ui.segmented(r, [(157, "Short", pick(0)),
 ui.with_clip(clip, |ui| {
     ui.segmented(r, choices, Some(selected));
 });"#,
+    ),
+    Case::new(
+        "Disabled first segment",
+        56.,
+        r#"let n = app.get(1070).checked_sub(1).unwrap_or(1);
+let labels = ["One", "Two", "Three"];
+ui.segmented_controls(r, [0, 1, 2].map(|i| {
+    let pick = Command::Set(1070, i + 1);
+    let c = Control::choice(labels[i], i == n, pick);
+    (1070 + i as u32, c.enabled(i != 0))
+}));"#,
+    ),
+    Case::new(
+        "Disabled middle segment",
+        56.,
+        r#"let n = app.get(1073).checked_sub(1).unwrap_or(0);
+let labels = ["One", "Two", "Three"];
+ui.segmented_controls(r, [0, 1, 2].map(|i| {
+    let pick = Command::Set(1073, i + 1);
+    let c = Control::choice(labels[i], i == n, pick);
+    (1073 + i as u32, c.enabled(i != 1))
+}));"#,
+    ),
+    Case::new(
+        "Disabled selected segment",
+        78.,
+        r#"let n = app.get(1076).checked_sub(1).unwrap_or(1);
+let labels = ["One", "Two", "Three"];
+ui.segmented_controls(r, [0, 1, 2].map(|i| {
+    let pick = Command::Set(1076, i + 1);
+    let c = Control::choice(labels[i], i == n, pick);
+    (1076 + i as u32, c.enabled(i != 1))
+}));"#,
+    ),
+    Case::new(
+        "All segments disabled",
+        56.,
+        r#"let n = app.get(1079).checked_sub(1).unwrap_or(1);
+let labels = ["One", "Two", "Three"];
+ui.segmented_controls(r, [0, 1, 2].map(|i| {
+    let pick = Command::Set(1079, i + 1);
+    let c = Control::choice(labels[i], i == n, pick);
+    (1079 + i as u32, c.enabled(false))
+}));"#,
     ),
 ];
 
@@ -467,6 +525,11 @@ fn switches(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle, 
             highlight_clip(ui, r, clip, s);
             ui.with_clip(clip, |ui| show(ui, 127, r, "Switch"));
         }
+        6 | 7 => {
+            let id = if index == 6 { 128 } else { 129 };
+            let switch = Control::toggle("Switch", index == 7, flip(app, id)).enabled(false);
+            ui.system_switch_control(id, centered(area, 194., 34.), switch);
+        }
         _ => unreachable!(),
     }
 }
@@ -544,6 +607,39 @@ fn segments(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle, 
             let clip = Rect { w: r.w - 12., ..r };
             highlight_clip(ui, r, clip, s);
             ui.with_clip(clip, |ui| group(app, ui, r, 1060, ["One", "Two", "Three"]));
+        }
+        7..=10 => {
+            let (id, initial, enabled) = match index {
+                7 => (1070, 1, [false, true, true]),
+                8 => (1073, 0, [true, false, true]),
+                9 => (1076, 1, [true, false, true]),
+                _ => (1079, 1, [false; 3]),
+            };
+            let r = if index == 9 {
+                let [group, caption] =
+                    column(centered(area, 398., 62.), 8., [Fixed(34.), Weight(1.)]);
+                hint(
+                    ui,
+                    1082,
+                    caption,
+                    "Choose One or Three. Reset page restores Two.",
+                    s,
+                );
+                centered(group, 326., 34.)
+            } else {
+                r
+            };
+            // Zero means the user has not yet changed the initial selection.
+            let n = app.get(id).checked_sub(1).unwrap_or(initial);
+            let labels = ["One", "Two", "Three"];
+            ui.segmented_controls(
+                r,
+                [0, 1, 2].map(|i| {
+                    let pick = Command::Set(id, i + 1);
+                    let c = Control::choice(labels[i], i == n, pick);
+                    (id + i as u32, c.enabled(enabled[i]))
+                }),
+            );
         }
         _ => unreachable!(),
     }
@@ -677,6 +773,19 @@ mod tests {
         assert_eq!(rt.take_error(), None);
     }
 
+    fn tab_stops(rt: &mut Runtime<Playground>, reverse: bool) -> Vec<u32> {
+        let mut stops = Vec::new();
+        for _ in 0..=rt.elements().len() {
+            rt.input(NOW, Event::Input(Input::Tab { reverse }));
+            let id = rt.focused().unwrap();
+            if stops.contains(&id) {
+                return stops;
+            }
+            stops.push(id);
+        }
+        panic!("Tab never returned to an earlier control");
+    }
+
     #[test]
     fn buttons_keep_independent_values_across_scroll_and_skip_disabled_targets() {
         let mut rt = page(Page::Buttons);
@@ -759,6 +868,94 @@ mod tests {
         assert_eq!(rt.focused(), Some(126));
         rt.input(NOW, Event::Input(Input::Space { repeated: false }));
         assert_eq!(element(&rt, 126).role, Role::Toggle { checked: true });
+    }
+
+    #[test]
+    fn disabled_switches_ignore_label_and_switch_clicks_in_both_states() {
+        let mut rt = page(Page::Switches);
+        for (name, id, checked) in [("Disabled off", 128, false), ("Disabled on", 129, true)] {
+            show(&mut rt, name);
+            assert_eq!(rt.system_controls().widget(id), Some(Widget::Switch));
+            assert!(!element(&rt, id).enabled);
+            assert!(!tab_stops(&mut rt, false).contains(&id));
+            let r = rt.bounds(id).unwrap();
+            let y = r.y + r.h * 0.5;
+            for x in [r.x + 8., r.right() - 12.] {
+                rt.input(NOW, Event::Input(Input::Press { x, y }));
+                assert_eq!(rt.captured(), None);
+                rt.input(NOW, Event::Input(Input::Release { x, y }));
+            }
+            rt.input(NOW, Event::Input(Input::Activate(id)));
+            assert_eq!(element(&rt, id).role, Role::Toggle { checked });
+            assert_eq!(rt.model().get(id), 0);
+        }
+    }
+
+    #[test]
+    fn disabled_segments_preserve_selection_and_skip_unavailable_tab_stops() {
+        for (name, group, selected, enabled, focus) in [
+            (
+                "Disabled first segment",
+                1070,
+                1071,
+                [false, true, true],
+                Some(1071),
+            ),
+            (
+                "Disabled middle segment",
+                1073,
+                1073,
+                [true, false, true],
+                Some(1073),
+            ),
+            (
+                "Disabled selected segment",
+                1076,
+                1077,
+                [true, false, true],
+                Some(1076),
+            ),
+            ("All segments disabled", 1079, 1080, [false; 3], None),
+        ] {
+            let mut rt = page(Page::Segments);
+            show(&mut rt, name);
+            for (id, enabled) in (group..group + 3).zip(enabled) {
+                assert_eq!(
+                    rt.system_controls().widget(id),
+                    Some(Widget::Segment(group))
+                );
+                assert_eq!(element(&rt, id).enabled, enabled);
+                if !enabled {
+                    rt.input(NOW, Event::Input(Input::Activate(id)));
+                }
+                assert_eq!(
+                    element(&rt, id).role,
+                    Role::Choice {
+                        selected: id == selected
+                    }
+                );
+            }
+            assert_eq!(rt.model().get(group), 0);
+            for reverse in [false, true] {
+                let stops = tab_stops(&mut rt, reverse);
+                let mut members = stops
+                    .into_iter()
+                    .filter(|id| (group..group + 3).contains(id));
+                assert_eq!(members.next(), focus, "{name}");
+                assert_eq!(members.next(), None);
+            }
+            if focus.is_some() {
+                press(&mut rt, group + 2);
+                assert_eq!(
+                    element(&rt, group + 2).role,
+                    Role::Choice { selected: true }
+                );
+                assert_eq!(
+                    element(&rt, selected).role,
+                    Role::Choice { selected: false }
+                );
+            }
+        }
     }
 
     #[test]

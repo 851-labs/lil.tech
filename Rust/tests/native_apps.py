@@ -32,18 +32,18 @@ def render(app, size, scale, *appearance, options=()):
 
 
 def check_control(pixels, width, scale, appearance, bounds, case):
-    # These regions are blank in the Metal scene. Look for contrasting marks
-    # over a light or dark background, allowing for different fonts and bezels.
+    # Look for contrasting marks on a light or dark background, allowing for
+    # different fonts and bezels in native controls and in the scene.
     left, top, right, bottom = (n * scale for n in bounds)
     stride = width * scale * 4
     levels = []
     for y in range(top, bottom):
         row = pixels[y * stride + left * 4:y * stride + right * 4]
         levels.extend((r + g + b) // 3 for r, g, b, a in iter_unpack("4B", row) if a)
-    assert levels, (*case, "transparent native control")
+    assert levels, (*case, "transparent region")
     mean = sum(levels) / len(levels)
     assert (mean > 128) == (appearance == "light"), (*case, "wrong control appearance", mean)
-    assert sum(abs(v - mean) > 60 for v in levels) >= 10, (*case, "missing native control")
+    assert sum(abs(v - mean) > 60 for v in levels) >= 10, (*case, "missing text or control")
 
 
 def renders(app, window, minimum, controls):
@@ -87,8 +87,10 @@ def gallery_previews(app, minimum):
             rect = re.search(r" x=([\d.]+) y=([\d.]+) w=([\d.]+) h=([\d.]+)", rows[tag])
             assert rect, (app, page, rows[tag])
             x, y, w, h = map(float, rect.groups())
-            bounds = tuple(map(round, (x, y, x + w, y + h)))
-            assert y >= 86 and y + h <= minimum[1], (app, page, rows[tag])
+            assert x >= 0 and x + w <= minimum[0] and y >= 86 and y + h <= minimum[1], rows[tag]
+            # The field's focus ring alone must not count as visible text.
+            inset = 4 if " Field " in rows[tag] or " Editor " in rows[tag] else 0
+            bounds = tuple(map(round, (x + inset, y + inset, x + w - inset, y + h - inset)))
             check_control(pixels, minimum[0], 1, appearance, bounds, (app, title, tag))
 
 
