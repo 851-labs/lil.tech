@@ -542,10 +542,12 @@ bool lil_window_editor_is_composing(void) {
 }
 
 void lil_window_view_accessibility(const LilAXItem *items, size_t count,
-                                   const char *const *labels, uint32_t focused) {
+                                   const char *const *labels, const char *const *values,
+                                   uint32_t focused) {
     if (@available(macOS 14.0, *)) {
         if (NSThread.isMainThread)
-            [activeView updateViewAccessibility:items count:count labels:labels focused:focused];
+            [activeView updateViewAccessibility:items count:count labels:labels
+                                         values:values focused:focused];
     }
 }
 

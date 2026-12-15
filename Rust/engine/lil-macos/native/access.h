@@ -4,7 +4,7 @@
 
 enum {
     LilAXTab = 1, LilAXPane, LilAXOption, LilAXRow, LilAXButton, LilAXText,
-    LilAXToggle, LilAXChoice,
+    LilAXToggle, LilAXChoice, LilAXField,
 };
 // Standalone snapshots may combine kind with these state bits.
 enum { LilAXChecked = 1 << 8, LilAXDisabled = 1 << 9 };
@@ -21,10 +21,11 @@ typedef struct {
 void lil_window_accessibility(const LilAXItem *items, size_t count,
                               uint32_t active_tab, uint32_t focused_pane,
                               const char *const *labels, uint32_t selected_row);
-// Standalone groups contain labels, buttons, switches and radio buttons in reading order.
-// IDs must be unique and nonzero. A focused ID of zero clears button focus.
+// Standalone controls in reading order. IDs must be unique and nonzero.
+// If present, values has count entries with NULL for everything except fields.
 void lil_window_view_accessibility(const LilAXItem *items, size_t count,
-                                   const char *const *labels, uint32_t focused);
+                                   const char *const *labels, const char *const *values,
+                                   uint32_t focused);
 // A modal list replaces the underlying workspace until the next workspace update.
 void lil_window_options(const LilAXItem *items, size_t count,
                         const char *const *labels, uint32_t selected);
@@ -40,6 +41,9 @@ void lil_window_options(const LilAXItem *items, size_t count,
                 focusedPane:(uint32_t)pane selectedRow:(uint32_t)row modal:(BOOL)modal;
 - (void)updateViewAccessibility:(const LilAXItem *)items count:(size_t)count
                          labels:(const char *const *)labels focused:(uint32_t)focused;
+- (void)updateViewAccessibility:(const LilAXItem *)items count:(size_t)count
+                         labels:(const char *const *)labels values:(const char *const *)values
+                        focused:(uint32_t)focused;
 - (BOOL)activateAccessibilityItem:(LilAXItem)item;
 @end
 #endif

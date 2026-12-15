@@ -25,15 +25,17 @@ static BOOL hasCheckedValue(uint32_t kind) {
 - (BOOL)accessibilityNotifiesWhenDestroyed { return YES; }
 
 // State and captions can change without replacing a control or its observers.
-- (void)updateViewItem:(LilAXItem)item label:(const char *)label {
+- (void)updateViewItem:(LilAXItem)item label:(const char *)label field:(const char *)field {
     BOOL enabled = !(item.kind & LilAXDisabled);
     BOOL checked = (item.kind & LilAXChecked) != 0;
     item.kind = viewKind(item.kind);
     _item = item;
     if (self.isAccessibilityEnabled != enabled) self.accessibilityEnabled = enabled;
-    if (hasCheckedValue(item.kind) && ![self.accessibilityValue isEqual:@(checked)]) {
+    id value = hasCheckedValue(item.kind) ? @(checked) : nil;
+    if (item.kind == LilAXField) value = @(field ?: "");
+    if (value && ![self.accessibilityValue isEqual:value]) {
         BOOL existing = self.accessibilityValue != nil;
-        self.accessibilityValue = @(checked);
+        self.accessibilityValue = value;
         if (existing) NSAccessibilityPostNotification(self, NSAccessibilityValueChangedNotification);
     }
     BOOL text = item.kind == LilAXText;
@@ -62,7 +64,8 @@ static BOOL hasCheckedValue(uint32_t kind) {
 }
 
 - (id)accessibilityValue {
-    if (_item.kind == LilAXText || hasCheckedValue(_item.kind)) return [super accessibilityValue];
+    if (_item.kind == LilAXText || _item.kind == LilAXField || hasCheckedValue(_item.kind))
+        return [super accessibilityValue];
     return (_item.kind == LilAXTab || _item.kind == LilAXRow) ? @(self.isAccessibilitySelected) : nil;
 }
 
@@ -75,17 +78,18 @@ static BOOL hasCheckedValue(uint32_t kind) {
     if (!NSThread.isMainThread || _item.kind == LilAXText || !self.isAccessibilityEnabled) return NO;
     LilAccessibleView *view = self.accessibilityParent;
     LilAXItem action = _item;
-    if (hasCheckedValue(action.kind)) action.kind = LilAXButton;
+    if (hasCheckedValue(action.kind) || action.kind == LilAXField) action.kind = LilAXButton;
     return [view activateAccessibilityItem:action];
 }
 
 - (void)setAccessibilityFocused:(BOOL)focused {
-    if (focused && _item.kind == LilAXPane && !self.isAccessibilityFocused)
+    if (focused && (_item.kind == LilAXPane || _item.kind == LilAXField) && !self.isAccessibilityFocused)
         [self accessibilityPerformPress];
 }
 
 - (BOOL)isAccessibilitySelectorAllowed:(SEL)selector {
-    if (selector == @selector(setAccessibilityFocused:)) return _item.kind == LilAXPane;
+    if (selector == @selector(setAccessibilityFocused:))
+        return _item.kind == LilAXPane || (_item.kind == LilAXField && self.isAccessibilityEnabled);
     if (selector == @selector(accessibilityPerformPress))
         return self.accessibilityParent && self.isAccessibilityEnabled && _item.kind != LilAXText;
     return [super isAccessibilitySelectorAllowed:selector];
@@ -145,6 +149,7 @@ static NSNumber *accessibilityKey(uint32_t kind, uint32_t identifier) {
                 name = item.kind == LilAXChoice ? @"choice" : @"row";
                 child.accessibilityRole = NSAccessibilityRadioButtonRole;
                 break;
+            case LilAXField: name = @"field"; child.accessibilityRole = NSAccessibilityTextFieldRole; break;
             case LilAXText: name = @"text"; child.accessibilityRole = NSAccessibilityStaticTextRole; break;
             case LilAXOption: name = @"option"; child.accessibilityRole = NSAccessibilityButtonRole; break;
             default: name = @"button"; child.accessibilityRole = NSAccessibilityButtonRole; break;
@@ -168,19 +173,26 @@ static NSNumber *accessibilityKey(uint32_t kind, uint32_t identifier) {
 - (void)updateAccessibility:(const LilAXItem *)items count:(size_t)count
                      labels:(const char *const *)labels selected:(uint32_t)selected
                 focusedPane:(uint32_t)pane selectedRow:(uint32_t)row modal:(BOOL)modal {
-    [self updateAccessibility:items count:count labels:labels selected:selected focused:pane
+    [self updateAccessibility:items count:count labels:labels values:NULL selected:selected focused:pane
                   selectedRow:row root:modal ? LilAXOptions : LilAXWorkspace];
 }
 
 - (void)updateViewAccessibility:(const LilAXItem *)items count:(size_t)count
                          labels:(const char *const *)labels focused:(uint32_t)focused {
-    [self updateAccessibility:items count:count labels:labels selected:0 focused:focused
+    [self updateViewAccessibility:items count:count labels:labels values:NULL focused:focused];
+}
+
+- (void)updateViewAccessibility:(const LilAXItem *)items count:(size_t)count
+                         labels:(const char *const *)labels values:(const char *const *)values
+                        focused:(uint32_t)focused {
+    [self updateAccessibility:items count:count labels:labels values:values selected:0 focused:focused
                   selectedRow:0 root:LilAXStandalone];
 }
 
 - (void)updateAccessibility:(const LilAXItem *)items count:(size_t)count
-                     labels:(const char *const *)labels selected:(uint32_t)selected
-                    focused:(uint32_t)focused selectedRow:(uint32_t)row root:(LilAXRoot)root {
+                     labels:(const char *const *)labels values:(const char *const *)values
+                   selected:(uint32_t)selected focused:(uint32_t)focused
+                selectedRow:(uint32_t)row root:(LilAXRoot)root {
     if (!items && count) return;
     BOOL standalone = root == LilAXStandalone;
     BOOL modal = root == LilAXOptions;
@@ -199,7 +211,7 @@ static NSNumber *accessibilityKey(uint32_t kind, uint32_t identifier) {
     // entire list before notifying observers of label or value changes.
     if (standalone && !changed) {
         for (size_t i = 0; i < count; i++)
-            [_children[i] updateViewItem:items[i] label:labels[i]];
+            [_children[i] updateViewItem:items[i] label:labels[i] field:values ? values[i] : NULL];
     }
     NSMutableDictionary<NSNumber *, LilAXChild *> *removed = _elements;
     if (changed) {
@@ -215,7 +227,8 @@ static NSNumber *accessibilityKey(uint32_t kind, uint32_t identifier) {
             LilAXItem item = items[i];
             if (standalone) {
                 item.kind = viewKind(item.kind);
-                if (item.kind != LilAXText && item.kind != LilAXButton && !hasCheckedValue(item.kind)) continue;
+                if (item.kind != LilAXText && item.kind != LilAXButton && item.kind != LilAXField
+                    && !hasCheckedValue(item.kind)) continue;
                 if (!item.id || [ids countForObject:@(item.id)] != 1) continue;
             } else if (item.kind < LilAXTab || item.kind > LilAXText || (item.kind == LilAXOption) != modal) {
                 continue;
@@ -227,7 +240,7 @@ static NSNumber *accessibilityKey(uint32_t kind, uint32_t identifier) {
             if (child) [removed removeObjectForKey:name];
             else child = [self newChild:item];
             if (standalone) {
-                [child updateViewItem:items[i] label:labels[i]];
+                [child updateViewItem:items[i] label:labels[i] field:values ? values[i] : NULL];
             } else {
                 child.item = item;
                 if (item.kind == LilAXText) child.accessibilityValue = @(labels[i]);
@@ -248,7 +261,8 @@ static NSNumber *accessibilityKey(uint32_t kind, uint32_t identifier) {
     if (standalone) {
         _focused = _elements[accessibilityKey(LilAXButton, focused)] ?:
                    _elements[accessibilityKey(LilAXToggle, focused)] ?:
-                   _elements[accessibilityKey(LilAXChoice, focused)];
+                   _elements[accessibilityKey(LilAXChoice, focused)] ?:
+                   _elements[accessibilityKey(LilAXField, focused)];
         if (!_focused.isAccessibilityEnabled) _focused = nil;
     } else {
         _focused = _elements[accessibilityKey(LilAXPane, focused)];
@@ -260,7 +274,8 @@ static NSNumber *accessibilityKey(uint32_t kind, uint32_t identifier) {
             child.accessibilityWindow = nil;
             child.accessibilityTopLevelUIElement = nil;
             child.accessibilityEnabled = NO;
-            if (child.item.kind == LilAXText || hasCheckedValue(child.item.kind)) child.accessibilityValue = nil;
+            if (child.item.kind == LilAXText || child.item.kind == LilAXField || hasCheckedValue(child.item.kind))
+                child.accessibilityValue = nil;
             if (child.item.kind >= LilAXOption) child.accessibilityLabel = nil;
             NSAccessibilityPostNotification(child, NSAccessibilityUIElementDestroyedNotification);
             child.accessibilityElement = NO;

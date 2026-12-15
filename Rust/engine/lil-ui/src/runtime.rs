@@ -94,6 +94,15 @@ impl<A: App> Runtime<A> {
         self.ui.native_editors(self.focused())
     }
 
+    // Keep field values out of Element, inspect output and multiline controls.
+    #[cfg(all(feature = "native", target_os = "macos"))]
+    pub(crate) fn field_value(&self, id: u32) -> Option<&str> {
+        self.ui
+            .editor_for(id)
+            .filter(|e| !e.multiline)
+            .map(|e| e.text.as_str())
+    }
+
     /// Snapshot the cumulative counters without resetting them.
     pub fn statistics(&self) -> Statistics {
         self.stats

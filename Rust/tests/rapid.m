@@ -70,7 +70,15 @@ static void check(void) {
         if (!w.contentView.accessibilityChildren.count) break;
         if (search && !requestedSearch) {
             requestedSearch = YES;
+            id proxy = nil;
+            for (id child in w.contentView.accessibilityChildren)
+                if ([[child accessibilityIdentifier] isEqual:@"lil.field.1"]) proxy = child;
+            assert([[proxy accessibilityRole] isEqual:NSAccessibilityTextFieldRole]);
+            assert([[proxy accessibilityLabel] isEqual:@"Search settings"]);
+            assert([[proxy accessibilityValue] isEqual:@""]);
             assert([w.contentView handleKey:key(w, 48, @"\t", 0)]);
+            // Once AppKit takes over, a second action on the old field is stale.
+            assert(![proxy accessibilityPerformPress] && ![proxy accessibilityValue]);
             break;
         }
         if (![w.firstResponder isKindOfClass:NSTextView.class]) break;

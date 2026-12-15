@@ -122,6 +122,11 @@ impl<A: App> window::Window for Host<A> {
         if focus != rt.focused() || (command && reply.handled) {
             editors(rt);
         }
+        // Retire the unfocused field as soon as AppKit mounts its editor.
+        // A second accessibility action may arrive before the next frame.
+        if focus != rt.focused() && rt.native_editors().field.is_some() {
+            publish_accessibility(rt);
+        }
         if let Some(error) = rt.take_error() {
             eprintln!("{error}");
         }
@@ -147,32 +152,33 @@ impl<A: App> window::Window for Host<A> {
             },
         );
         editors(rt);
-        let focused = rt.focused();
-        let mounted = rt.native_editors().document.map(|e| e.id);
-        let controls: Vec<_> = rt
-            .elements()
-            .iter()
-            .filter_map(|e| {
-                let (id, name, r) = (e.id, e.label.as_str(), e.bounds);
-                Some(match e.role {
-                    Role::Label => ViewControl::label(id, name, r),
-                    Role::Button => ViewControl::button(id, name, r, e.enabled),
-                    Role::Toggle { checked } => {
-                        ViewControl::toggle(id, name, r, checked, e.enabled)
-                    }
-                    Role::Choice { selected } => {
-                        ViewControl::choice(id, name, r, selected, e.enabled)
-                    }
-                    Role::Field | Role::Editor if focused == Some(id) || mounted == Some(id) => {
-                        return None;
-                    }
-                    Role::Field | Role::Editor => ViewControl::button(id, name, r, true),
-                })
-            })
-            .collect();
-        access::publish_view_controls(&controls, focused);
+        publish_accessibility(rt);
         (scene, rt.needs_frame())
     }
+}
+
+fn publish_accessibility<A: App>(rt: &Runtime<A>) {
+    let focused = rt.focused();
+    let mounted = rt.native_editors().document.map(|e| e.id);
+    let controls: Vec<_> = rt
+        .elements()
+        .iter()
+        .filter_map(|e| {
+            let (id, name, r) = (e.id, e.label.as_str(), e.bounds);
+            Some(match e.role {
+                Role::Label => ViewControl::label(id, name, r),
+                Role::Button => ViewControl::button(id, name, r, e.enabled),
+                Role::Toggle { checked } => ViewControl::toggle(id, name, r, checked, e.enabled),
+                Role::Choice { selected } => ViewControl::choice(id, name, r, selected, e.enabled),
+                Role::Field | Role::Editor if focused == Some(id) || mounted == Some(id) => {
+                    return None;
+                }
+                Role::Field => ViewControl::field(id, name, r, rt.field_value(id)?),
+                Role::Editor => ViewControl::button(id, name, r, true),
+            })
+        })
+        .collect();
+    access::publish_view_controls(&controls, focused);
 }
 
 // A partially scrolled field may have less than twelve points left on screen.

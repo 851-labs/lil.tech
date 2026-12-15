@@ -70,6 +70,7 @@ unsafe extern "C" {
         items: *const Item,
         count: usize,
         labels: *const *const c_char,
+        values: *const *const c_char,
         focused: u32,
     );
     fn lil_window_options(
@@ -87,6 +88,7 @@ unsafe extern "C" {
 pub struct ViewControl<'a> {
     item: Item,
     label: &'a str,
+    value: Option<&'a str>,
 }
 
 impl<'a> ViewControl<'a> {
@@ -102,6 +104,17 @@ impl<'a> ViewControl<'a> {
     /// A push button whose label describes its action.
     pub fn button(id: u32, label: &'a str, bounds: Rect, enabled: bool) -> Self {
         Self::new(5 | Self::state(false, enabled), id, label, bounds)
+    }
+
+    /// An unfocused single-line field. Its name and committed value are
+    /// separate accessibility attributes. A press or focus request sends
+    /// [`Input::ActivateControl`](crate::window::Input::ActivateControl).
+    /// Replace this control with the native field when editing begins.
+    pub fn field(id: u32, label: &'a str, bounds: Rect, value: &'a str) -> Self {
+        Self {
+            value: Some(value),
+            ..Self::new(9, id, label, bounds)
+        }
     }
 
     /// A switch. Supply its name in `label` and its on or off state in `checked`.
@@ -132,6 +145,7 @@ impl<'a> ViewControl<'a> {
                 bounds: bounds.components(),
             },
             label,
+            value: None,
         }
     }
 }
@@ -161,24 +175,45 @@ pub fn publish_view_controls(controls: &[ViewControl<'_>], focused: Option<u32>)
 
 fn send_view<'a>(controls: impl Iterator<Item = ViewControl<'a>>, focused: Option<u32>) {
     let mut items = Vec::new();
+    let mut labels = Vec::new();
+    let mut values = Vec::new();
     let mut strings = Vec::new();
+    let mut store = |s: &str| {
+        let s = CString::new(s).ok()?;
+        let ptr = s.as_ptr();
+        strings.push(s);
+        Some(ptr)
+    };
     for control in controls {
-        items.push(control.item);
         // Keep invalid entries until native ID validation, so a duplicate
         // with an invalid string cannot leave its other occurrence active.
-        strings.push(CString::new(control.label).ok());
+        let mut label = store(control.label);
+        if let Some(value) = control.value {
+            if let Some(ptr) = store(value) {
+                values.resize(items.len(), std::ptr::null());
+                values.push(ptr);
+            } else {
+                label = None;
+            }
+        }
+        labels.push(label.unwrap_or(std::ptr::null()));
+        items.push(control.item);
     }
-    let labels: Vec<_> = strings
-        .iter()
-        .map(|s| s.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()))
-        .collect();
-    // SAFETY: Each pointer is null or borrows from strings. Both arrays
-    // contain items.len() entries and AppKit copies them before returning.
+    // Allocate the parallel value array only for views containing fields.
+    let value_ptrs = if values.is_empty() {
+        std::ptr::null()
+    } else {
+        values.resize(items.len(), std::ptr::null());
+        values.as_ptr()
+    };
+    // SAFETY: Each pointer is null or borrows from strings. Each non-null
+    // array holds items.len() entries and AppKit copies them before returning.
     unsafe {
         lil_window_view_accessibility(
             items.as_ptr(),
             items.len(),
             labels.as_ptr(),
+            value_ptrs,
             focused.unwrap_or(0),
         );
     }

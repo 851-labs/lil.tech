@@ -185,6 +185,43 @@ static void scrolling(TestView *view) {
     assert(view.accessibilityFocusedUIElement == view);
 }
 
+static void fields(TestView *view) {
+    LilAXItem items[] = {
+        {LilAXButton, 31, 10, 10, 60, 28},
+        {LilAXField, 32, 80, 10, 240, 28},
+        {LilAXField, 33, 80, 48, 240, 28},
+    };
+    const char *labels[] = {"Back", "Search settings", "Find"};
+    char query[] = "theme";
+    const char *values[] = {NULL, query, ""};
+    [view updateViewAccessibility:items count:3 labels:labels values:values focused:31];
+    NSAccessibilityElement *search = view.accessibilityChildren[1];
+    assert([search.accessibilityRole isEqual:NSAccessibilityTextFieldRole]);
+    assert([search.accessibilityLabel isEqual:@"Search settings"] && !search.isAccessibilityFocused);
+    assert([[view.accessibilityChildren[2] accessibilityValue] isEqual:@""]);
+    query[0] = 'T';
+    assert([search.accessibilityValue isEqual:@"theme"]);
+    assert([search isAccessibilitySelectorAllowed:@selector(setAccessibilityFocused:)]);
+    assert(![search isAccessibilitySelectorAllowed:@selector(setAccessibilityValue:)]);
+    assert([search accessibilityPerformPress] && view.pressed.kind == LilAXButton && view.pressed.id == 32);
+    [view updateViewAccessibility:items count:3 labels:labels values:values focused:31];
+    assert(search == view.accessibilityChildren[1] && [search.accessibilityValue isEqual:@"Theme"]);
+    assert([view.accessibilityChildren[0] accessibilityPerformPress] && view.pressed.id == 31);
+    [search setAccessibilityFocused:YES];
+    assert(view.pressed.id == 32);
+
+    // Editing replaces the unfocused field. A retained object must lose its
+    // value and the ability to request focus, even if the same ID reappears.
+    [view updateViewAccessibility:items count:1 labels:labels focused:31];
+    [view updateViewAccessibility:items count:3 labels:labels values:values focused:31];
+    assert(search != view.accessibilityChildren[1] && !search.accessibilityValue && !search.accessibilityLabel);
+    assert(![search accessibilityPerformPress]);
+    assert(![search isAccessibilitySelectorAllowed:@selector(setAccessibilityFocused:)]);
+    assert([view.accessibilityChildren[0] accessibilityPerformPress]);
+    [search setAccessibilityFocused:YES];
+    assert(view.pressed.id == 31);
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyProhibited];
@@ -197,6 +234,7 @@ int main(void) {
         standalone(view);
         choices(view);
         scrolling(view);
+        fields(view);
         assert(!window.visible);
 
         LilAXItem items[] = {
