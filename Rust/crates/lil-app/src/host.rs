@@ -94,11 +94,19 @@ impl App {
         let mut redraw = false;
         if let Some(server) = &self.server {
             let session = &mut self.view.session;
+            let tabs = self.menu.as_ref().map(|_| session.workspace().tab_ids());
             server.drain(|line| {
                 let reply = control::handle(session, session.time(), line);
                 redraw |= reply.redraw;
                 reply.json
             });
+            if redraw
+                && let (Some(menu), Some(before)) = (&mut self.menu, tabs)
+                && before != session.workspace().tab_ids()
+            {
+                menu.choices
+                    .replace(crate::workspace_palette::entries(session));
+            }
         }
         redraw
     }
@@ -393,6 +401,56 @@ mod tests {
             let (keys, _) = shortcut.frame(ms(at), 820., 560.);
             assert_eq!(pal.commands(), keys.commands());
         }
+    }
+
+    #[test]
+    fn palette_tracks_socket_edits_without_retargeting_a_press() {
+        use std::os::unix::fs::DirBuilderExt;
+        use std::sync::{OnceLock, mpsc};
+
+        static WAKE: OnceLock<mpsc::Sender<()>> = OnceLock::new();
+        let (tx, rx) = mpsc::channel();
+        WAKE.set(tx).unwrap();
+        let dir = std::env::temp_dir().join(format!("lil-menu-{}", std::process::id()));
+        std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        let socket = dir.join("socket");
+        let mut app = App::new(View::new(820., 560., None));
+        app.server =
+            Some(Server::listen(&socket, || WAKE.get().unwrap().send(()).unwrap()).unwrap());
+        let run = |app: &mut App, command: &str| {
+            std::thread::scope(|scope| {
+                let reply = scope.spawn(|| crate::ipc::request(&socket, command).unwrap());
+                rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                assert!(app.input(ms(0), Input::Wake, false).redraw);
+                assert!(reply.join().unwrap().starts_with(r#"{"ok":true,"#));
+            });
+        };
+
+        app.input(ms(0), key('k'), false);
+        app.menu.as_mut().unwrap().choices.set_query("select tab");
+        run(&mut app, "tab new");
+        let menu = app.menu.as_mut().unwrap();
+        let (id, _, row, _) = menu.options().nth(1).unwrap();
+        menu.press(row.x, row.y);
+        run(&mut app, "tab move left");
+        let menu = app.menu.as_mut().unwrap();
+        assert_eq!(menu.choices.query(), "select tab");
+        assert_eq!(menu.choices.selected().unwrap().id, "tab select 2");
+        assert_eq!(menu.choices.selected().unwrap().shortcut, "⌘1");
+        assert_eq!(menu.options().next().unwrap().0, id);
+        assert!(!menu.release(row.x, row.y));
+
+        // Close tab 2 and give its original row to tab 3.
+        run(&mut app, "tab close");
+        run(&mut app, "tab new");
+        let menu = app.menu.as_ref().unwrap();
+        let (new_id, label, _, _) = menu.options().nth(1).unwrap();
+        assert_eq!(label, "select tab 3");
+        assert_ne!(new_id, id);
+        assert!(!app.input(ms(0), Input::ActivateOption(id), false).handled);
+        assert!(app.menu.is_some());
+        drop(app);
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]

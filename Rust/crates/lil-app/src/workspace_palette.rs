@@ -6,24 +6,36 @@ use crate::commands::{SHORTCUTS, chord};
 use crate::palette::{Entry, Palette};
 
 pub fn open(session: &Session, rows: usize) -> Palette<String> {
+    Palette::new(entries(session), rows)
+}
+
+pub fn entries(session: &Session) -> Vec<Entry<String>> {
     let mut entries: Vec<_> = SHORTCUTS
         .iter()
-        .map(|&(mods, key, id, label)| Entry::new(id.to_owned(), label, chord(mods, key)))
+        .enumerate()
+        .map(|(i, &(mods, key, id, label))| {
+            Entry::new(i as u32 + 1, id.to_owned(), label, chord(mods, key))
+        })
         .collect();
-    // The tab's ID survives a reorder. Only the shortcut depends on position.
+    // Reserve the first IDs for fixed shortcuts. A tab's option ID follows
+    // the tab across reorders and palette openings, even if its chord changes.
     for (i, tab) in session.workspace().tab_ids().into_iter().enumerate() {
         let shortcut = if i < 9 {
             format!("⌘{}", i + 1)
         } else {
             String::new()
         };
+        let Some(option_id) = tab.0.checked_add(SHORTCUTS.len() as u32) else {
+            continue; // Never reuse an ID if the native option space is exhausted.
+        };
         entries.push(Entry::new(
+            option_id,
             format!("tab select {}", tab.0),
             format!("select tab {}", tab.0),
             shortcut,
         ));
     }
-    Palette::new(entries, rows)
+    entries
 }
 
 #[cfg(test)]

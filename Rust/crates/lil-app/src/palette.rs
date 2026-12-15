@@ -2,14 +2,21 @@
 
 pub struct Entry<Id> {
     pub id: Id,
+    option_id: u32,
     pub label: String,
     pub shortcut: String,
 }
 
 impl<Id> Entry<Id> {
-    pub fn new(id: Id, label: impl Into<String>, shortcut: impl Into<String>) -> Self {
+    pub fn new(
+        option_id: u32,
+        id: Id,
+        label: impl Into<String>,
+        shortcut: impl Into<String>,
+    ) -> Self {
         Self {
             id,
+            option_id,
             label: label.into(),
             shortcut: shortcut.into(),
         }
@@ -51,6 +58,23 @@ impl<Id> Palette<Id> {
         self.query = query;
         self.selected = 0;
         self.offset = 0;
+        self.filter();
+    }
+
+    /// Keep the current command in view when entries move or disappear.
+    pub fn replace(&mut self, entries: Vec<Entry<Id>>) {
+        let selected = self.selected().map(|e| e.option_id);
+        self.entries = entries;
+        self.filter();
+        self.selected = self
+            .matches
+            .iter()
+            .position(|&i| Some(self.entries[i].option_id) == selected)
+            .unwrap_or_else(|| self.selected.min(self.len().saturating_sub(1)));
+        self.set_rows(self.rows);
+    }
+
+    fn filter(&mut self) {
         let text = self.query().trim().to_lowercase();
         let words: Vec<_> = text.split_whitespace().collect();
         let mut ranked = Vec::new();
@@ -96,10 +120,9 @@ impl<Id> Palette<Id> {
         self.matches.get(self.selected).map(|&i| &self.entries[i])
     }
 
-    /// One-based index in the original command list. Filtering can move an
-    /// entry to another row without changing this identity.
+    /// Stable across filtering and replacement of the underlying list.
     pub fn option_id(&self, index: usize) -> u32 {
-        (self.matches[index] + 1) as u32
+        self.entries[self.matches[index]].option_id
     }
 
     /// Each row carries its absolute match index for select(), even after scrolling.
@@ -158,7 +181,7 @@ mod tests {
             labels
                 .into_iter()
                 .enumerate()
-                .map(|(i, l)| Entry::new(i, l, ""))
+                .map(|(i, l)| Entry::new(i as u32 + 1, i, l, ""))
                 .collect(),
             rows,
         )
@@ -188,8 +211,8 @@ mod tests {
     fn a_whole_number_beats_a_partial_match() {
         let mut p = Palette::new(
             vec![
-                Entry::new(12, "select tab 12", ""),
-                Entry::new(1, "select tab 1", ""),
+                Entry::new(12, 12, "select tab 12", ""),
+                Entry::new(1, 1, "select tab 1", ""),
             ],
             1,
         );
