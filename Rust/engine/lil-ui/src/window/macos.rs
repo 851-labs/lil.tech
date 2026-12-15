@@ -103,7 +103,19 @@ impl<A: App> window::Window for Host<A> {
                 ..Response::default()
             };
         };
+        // A second keystroke can arrive before the next display frame. A
+        // command may replace the entire document or clear the same field.
+        let focus = rt.focused();
+        let command = matches!(
+            event,
+            Event::Key(_)
+                | Event::Submit(_)
+                | Event::Input(Input::Activate(_) | Input::Release { .. })
+        );
         let reply = rt.input(at, event);
+        if focus != rt.focused() || (command && reply.handled) {
+            editors(rt);
+        }
         if let Some(error) = rt.take_error() {
             eprintln!("{error}");
         }
