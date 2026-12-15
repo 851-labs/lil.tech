@@ -5,6 +5,8 @@ use crate::model::{Calculator, Key};
 use lil_ui::layout::{Grid, Track, column, row};
 use lil_ui::{Align, ButtonStyle, Color, Rect, Ui};
 
+mod macos;
+
 const INK: Color = Color::rgb(0x163b39);
 const PAPER: Color = Color::rgb(0xfffdf6);
 const DISPLAY: Color = Color::rgb(0x123e3c);
@@ -46,6 +48,10 @@ struct Face {
 
 impl Face {
     fn new(bounds: Rect) -> Self {
+        Self::layout(bounds, 32., 24.)
+    }
+
+    fn layout(bounds: Rect, top: f32, header_height: f32) -> Self {
         use Track::{Fixed, Weight};
         let scale = (bounds.w / 340.).min(bounds.h / 474.).clamp(0.75, 1.6);
         let gap = (8. * scale).round();
@@ -54,8 +60,8 @@ impl Face {
             bounds,
             0.,
             [
-                Fixed(32.),
-                Fixed((28. * scale).max(24.)),
+                Fixed(top),
+                Fixed((28. * scale).max(header_height)),
                 Fixed(68. * scale),
                 Weight(1.),
             ],
@@ -103,6 +109,9 @@ fn type_size(text: &str, bounds: Rect, preferred: f32) -> f32 {
 }
 
 pub fn view(model: &Calculator, ui: &mut Ui<Key>) {
+    if let Some(style) = ui.system_style() {
+        return macos::draw(model, ui, style);
+    }
     let bounds = ui.bounds();
     let face = Face::new(bounds);
     let s = face.scale;

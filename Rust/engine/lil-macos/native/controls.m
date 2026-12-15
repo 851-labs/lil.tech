@@ -36,6 +36,25 @@
 - (NSView *)hitTest:(NSPoint)point { return nil; }
 @end
 
+// AppKit drops bezel tints outside the key window. Large keys can use those
+// colors to convey state even when another window has focus. Keep AppKit's
+// keyboard handling, tracking, title layout and accessibility.
+@interface LilKeyButton : NSButton
+@property (nonatomic, copy) NSColor *fill;
+@end
+@implementation LilKeyButton
+- (void)drawRect:(NSRect)dirtyRect {
+    CGFloat radius = MIN(self.bounds.size.width, self.bounds.size.height) * 0.5;
+    NSBezierPath *shape = [NSBezierPath bezierPathWithRoundedRect:self.bounds
+        xRadius:radius yRadius:radius];
+    NSColor *color = self.fill;
+    if (self.isHighlighted) color = [color blendedColorWithFraction:0.22 ofColor:NSColor.labelColor];
+    [color setFill];
+    [shape fill];
+    [super drawRect:dirtyRect];
+}
+@end
+
 // Glass is a background for a group of controls, never a hit target.
 @interface LilMaterial : NSView
 @end
@@ -244,6 +263,11 @@ static NSRect fitted(NSControl *control, NSRect slot) {
         segments.trackingMode = NSSegmentSwitchTrackingSelectOne;
         segments.segmentStyle = NSSegmentStyleRounded;
         control = segments;
+    } else if (item.kind == LilFlexible) {
+        LilKeyButton *button = [[LilKeyButton alloc] initWithFrame:NSZeroRect];
+        button.bordered = NO;
+        [button setButtonType:NSButtonTypeMomentaryPushIn];
+        control = button;
     } else {
         NSButton *button = [NSButton buttonWithTitle:@"" target:self action:@selector(press:)];
         button.bezelStyle = NSBezelStylePush;
@@ -252,8 +276,6 @@ static NSRect fitted(NSControl *control, NSRect slot) {
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
             if (@available(macOS 26.0, *)) button.bezelStyle = NSBezelStyleGlass;
 #endif
-        } else if (item.kind == LilFlexible) {
-            button.bezelStyle = NSBezelStyleFlexiblePush;
         }
         control = button;
     }
@@ -303,9 +325,13 @@ static NSRect fitted(NSControl *control, NSRect slot) {
         }
         if (item.kind == LilFlexible) {
             button.font = [NSFont monospacedDigitSystemFontOfSize:item.size weight:NSFontWeightMedium];
-            button.bezelColor = (item.flags & LilAccent) ? NSColor.controlAccentColor :
-                                (item.flags & LilOrange) ? NSColor.systemOrangeColor :
-                                (item.flags & LilGray) ? NSColor.systemGrayColor : nil;
+            LilKeyButton *key = (LilKeyButton *)button;
+            key.fill = (item.flags & LilAccent) ? NSColor.selectedContentBackgroundColor :
+                       (item.flags & LilOrange) ? NSColor.systemOrangeColor :
+                       [NSColor.labelColor colorWithAlphaComponent:(item.flags & LilGray) ? 0.18 : 0.075];
+            key.contentTintColor = (item.flags & LilAccent) ? NSColor.alternateSelectedControlTextColor :
+                                   (item.flags & LilOrange) ? NSColor.blackColor : NSColor.labelColor;
+            key.needsDisplay = YES;
         } else {
             button.bezelColor = item.kind == LilProminent ? NSColor.controlAccentColor : nil;
             if (item.kind != LilSymbol) frame = fitted(button, frame);

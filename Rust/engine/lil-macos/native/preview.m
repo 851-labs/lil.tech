@@ -31,6 +31,12 @@ bool lil_preview_controls(const LilControlSpec *items, size_t count, uint8_t *pi
         [window.effectiveAppearance performAsCurrentDrawingAppearance:^{
             LilControls *controls = [[LilControls alloc] initWithHost:host];
             [controls update:items count:count focused:0];
+            // Without a live backdrop a glass button can lose its symbol.
+            for (NSControl *control in controls.children) {
+                if ([control isKindOfClass:NSButton.class] && [(NSButton *)control image]) {
+                    ((NSButton *)control).bezelStyle = NSBezelStylePush;
+                }
+            }
             LilEditor *editor = nil;
             if (document) {
                 NSRect frame = NSMakeRect(editor_bounds[0], editor_bounds[1], editor_bounds[2], editor_bounds[3]);

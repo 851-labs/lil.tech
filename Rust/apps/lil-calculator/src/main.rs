@@ -10,6 +10,7 @@ use model::{Calculator, Key as Pad};
 
 fn main() -> Result<(), String> {
     Window::new("Calculator", 340., 474.)
+        .system_style()
         .min_size(264., 370.)
         .run(Calculator::default())
 }

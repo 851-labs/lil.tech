@@ -18,6 +18,37 @@ static NSTextView *editor(NSWindow *w) {
     return (NSTextView *)w.firstResponder;
 }
 
+static id child(NSWindow *w, NSString *identifier) {
+    id result = nil;
+    for (id view in w.contentView.accessibilityChildren) {
+        if ([[view accessibilityIdentifier] isEqual:identifier]) {
+            assert(!result);
+            result = view;
+        }
+    }
+    assert(result);
+    return result;
+}
+
+static void press(NSWindow *w, NSInteger tag) {
+    NSButton *button = child(w, [NSString stringWithFormat:@"lil.button.%ld", (long)tag]);
+    assert([button isKindOfClass:NSButton.class] && button.enabled);
+    assert([button sendAction:button.action to:button.target]);
+}
+
+static void calculator(NSWindow *w) {
+    NSButton *plus = child(w, @"lil.button.19");
+    press(w, 16); // 1
+    press(w, 17); // 2
+    press(w, 19); // +
+    assert(plus == child(w, @"lil.button.19"));
+    press(w, 18); // 3
+    press(w, 22); // =
+    assert([[child(w, @"lil.text.2") accessibilityValue] isEqual:@"15"]);
+    press(w, 4);  // AC
+    assert([[child(w, @"lil.text.2") accessibilityValue] isEqual:@"0"]);
+}
+
 static void settings(NSWindow *w) {
     NSTextView *field = editor(w);
     assert(field.isFieldEditor);
@@ -66,7 +97,8 @@ static void check(void) {
     static BOOL requestedSearch;
     for (NSWindow *w in NSApp.windows) {
         BOOL search = [w.title isEqual:@"Settings"];
-        if (!search && ![w.title isEqual:@"Notes"]) continue;
+        BOOL keypad = [w.title isEqual:@"Calculator"];
+        if (!search && !keypad && ![w.title isEqual:@"Notes"]) continue;
         assert(!NSApp.active && !NSApp.keyWindow && w.ignoresMouseEvents && w.alphaValue == 0);
         if (!w.contentView.accessibilityChildren.count) break;
         if (search && !requestedSearch) {
@@ -86,9 +118,10 @@ static void check(void) {
             assert(query.currentEditor == w.firstResponder);
             break;
         }
-        if (![w.firstResponder isKindOfClass:NSTextView.class]) break;
+        if (!keypad && ![w.firstResponder isKindOfClass:NSTextView.class]) break;
         // No display frame may intervene between the command and typing.
-        if (search) settings(w);
+        if (keypad) calculator(w);
+        else if (search) settings(w);
         else notes(w);
         assert(!NSApp.active && !NSApp.keyWindow);
         puts("rapid input passed");

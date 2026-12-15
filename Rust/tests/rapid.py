@@ -1,4 +1,4 @@
-"""Exercise rapid input in temporary, nonactivating builds of Settings and Notes."""
+"""Exercise rapid input in temporary, nonactivating builds of the sample apps."""
 
 import json
 from pathlib import Path
@@ -15,7 +15,7 @@ def main():
         obj = Path(out) / "rapid.o"
         subprocess.run(["xcrun", "--sdk", "macosx", "clang", "-fobjc-arc", "-Wall", "-Wextra",
                         "-Werror", "-c", HERE / "rapid.m", "-o", obj], check=True)
-        for app in ("lil-settings", "lil-notes"):
+        for app in ("lil-calculator", "lil-settings", "lil-notes"):
             build = subprocess.run(
                 ["cargo", "rustc", "--offline", "--locked", "--target-dir", out,
                  "-p", app, "--bin", app, "--message-format=json-render-diagnostics",
