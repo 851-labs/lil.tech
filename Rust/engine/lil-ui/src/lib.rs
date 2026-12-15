@@ -45,5 +45,5 @@ pub use lil_input::{self as input, Event as Input};
 pub use lil_motion as motion;
 pub use lil_scene::{self as scene, Align, Color, Icon, Rect, Scene};
 pub use runtime::{Reply, Runtime, Statistics};
-pub use ui::{ButtonStyle, Element, Role, Ui};
+pub use ui::{ButtonStyle, DrawOptions, Editor, Element, NativeEditors, PaintParagraph, Role, Ui};
 pub use window::Window;

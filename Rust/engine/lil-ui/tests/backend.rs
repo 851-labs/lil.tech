@@ -1,0 +1,141 @@
+//! A window adapter can synchronize native editors with just the public API.
+use lil_ui::scene::Command;
+use lil_ui::{App, Color, Context, DrawOptions, Event, Input, Rect, Runtime, Scene, Ui};
+use std::time::Duration;
+
+struct Notebook {
+    query: String,
+}
+
+impl App for Notebook {
+    type Action = ();
+
+    fn view(&self, ui: &mut Ui<()>) {
+        let width = ui.bounds().w;
+        ui.field(1, Rect::new(0., 0., width, 40.), &self.query, "Find");
+        ui.editor(2, Rect::new(0., 40., width, 100.), "First draft", "Left");
+        ui.editor_versioned(
+            3,
+            Rect::new(0., 140., width, 100.),
+            "Second draft",
+            "Right",
+            4,
+        );
+    }
+
+    fn event(&mut self, event: &Event, _: Context) -> bool {
+        if let Event::Edit { id: 1, text } = event {
+            self.query.clone_from(text);
+            return true;
+        }
+        false
+    }
+
+    fn update(&mut self, _: ()) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+const NOW: Duration = Duration::ZERO;
+
+fn notebook() -> Runtime<Notebook> {
+    Runtime::new(
+        Notebook {
+            query: "needle".into(),
+        },
+        240.,
+        240.,
+    )
+}
+
+fn lines(frame: &Scene) -> Vec<&str> {
+    frame
+        .commands()
+        .iter()
+        .filter_map(|command| match command {
+            Command::Text(t) => Some(t.text.as_str()),
+            Command::Quad(_) => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_host_can_change_editors_before_the_next_frame() {
+    let mut rt = notebook();
+    assert_eq!(rt.focused(), Some(2));
+    let mounted = rt.native_editors();
+    assert!(mounted.field.is_none());
+    assert_eq!(mounted.document.unwrap().text, "First draft");
+    rt.input(NOW, Event::Input(Input::Activate(3)));
+    let doc = rt.native_editors().document.unwrap();
+    assert_eq!((doc.id, doc.revision), (3, 4));
+    assert_eq!(doc.placeholder, "Right");
+
+    rt.input(NOW, Event::Input(Input::Activate(1)));
+    rt.input(
+        NOW,
+        Event::Edit {
+            id: 1,
+            text: "needle 2".into(),
+        },
+    );
+    rt.input(
+        NOW,
+        Event::Resize {
+            width: 200.,
+            height: 120.,
+        },
+    );
+    let mounted = rt.native_editors();
+    let search = mounted.field.unwrap();
+    assert_eq!(search.text, "needle 2");
+    assert_eq!(rt.focused(), Some(search.id));
+    assert_eq!(search.bounds.w, rt.viewport().w);
+    assert_eq!(
+        mounted.document.unwrap().bounds,
+        Rect::new(0., 40., 200., 80.)
+    );
+    assert_eq!(rt.statistics().frames, 0);
+    assert!(rt.bounds(3).is_none());
+    assert!(!rt.inspect().contains("needle"));
+    assert!(!rt.inspect().contains("draft"));
+
+    let native = rt.draw_with(
+        NOW,
+        DrawOptions {
+            native_editors: true,
+            paragraph: None,
+        },
+    );
+    assert!(lines(&native).is_empty());
+    assert_eq!(lines(&rt.draw(NOW)), ["needle 2", "First draft"]);
+}
+
+#[test]
+fn paragraph_painters_see_only_the_text_the_host_needs_to_paint() {
+    let mut rt = notebook();
+    let mut calls = Vec::new();
+    let frame = rt.draw_with(
+        NOW,
+        DrawOptions {
+            native_editors: true,
+            paragraph: Some(&mut |scene, bounds, text, _, color, _| {
+                calls.push((bounds, text.to_owned()));
+                // Even a painter that fills the window must stay inside the text area.
+                scene.rect(scene.viewport(), color);
+            }),
+        },
+    );
+    assert_eq!(lines(&frame), ["needle"]);
+    let content = Rect::new(20., 156., 200., 68.);
+    assert_eq!(calls, [(content, "Second draft".to_owned())]);
+    let Some(Command::Quad(last)) = frame.commands().last() else {
+        panic!("missing paint")
+    };
+    assert_eq!(last.clip, content);
+    assert_ne!(last.fill, Color::TRANSPARENT);
+    assert_eq!(
+        lines(&rt.draw(NOW)),
+        ["needle", "First draft", "Second draft"]
+    );
+}

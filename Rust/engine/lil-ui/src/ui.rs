@@ -3,8 +3,21 @@ use lil_input::{Buttons, Target};
 use lil_motion::Animations;
 use std::collections::HashSet;
 
-/// Optional multiline text painter for an offscreen preview.
-pub(crate) type PaintParagraph = fn(&mut Scene, Rect, &str, f32, Color, f32);
+/// Paint a paragraph using the host's text layout. The arguments are the
+/// scene, content bounds, text, font size, ink and line height. All distances
+/// are in points. The painter can borrow a cache for the duration of a draw.
+pub type PaintParagraph<'a> = dyn FnMut(&mut Scene, Rect, &str, f32, Color, f32) + 'a;
+
+/// Text handling for [crate::Runtime::draw_with]. The default draws all
+/// text into the scene and breaks lines at explicit newlines.
+#[derive(Default)]
+pub struct DrawOptions<'a> {
+    /// Leave the contents of [crate::Runtime::native_editors] to native
+    /// widgets. The engine still draws their backgrounds.
+    pub native_editors: bool,
+    /// Optional word wrapping for multiline text drawn into the scene.
+    pub paragraph: Option<&'a mut PaintParagraph<'a>>,
+}
 type PaintControl = dyn Fn(&mut Scene, ControlState<'_>) + Send + Sync;
 
 /// A semantic description shared by native accessibility and headless inspection.
@@ -75,13 +88,31 @@ impl Default for ButtonStyle {
     }
 }
 
-pub(crate) struct Editor {
+/// The current contents and placement of an editor. This includes user text.
+/// Use [crate::Runtime::elements] for an inspection that omits editor contents.
+pub struct Editor {
+    /// Stable ID for [crate::Event::Edit] and [crate::Event::Submit].
     pub id: u32,
+    /// Visible bounds in window points after clipping.
     pub bounds: Rect,
+    /// The app's committed value. Do not overwrite uncommitted input.
     pub text: String,
+    /// Prompt for an empty editor and its accessible name.
     pub placeholder: String,
-    pub multiline: bool,
+    pub(crate) multiline: bool,
+    /// A document revision change signals an external edit. Ordinary
+    /// keystrokes preserve this value. Single-line fields use zero.
     pub revision: u64,
+}
+
+/// Editors whose contents the host draws when [DrawOptions::native_editors]
+/// is enabled. A document can remain mounted while a field has focus.
+#[derive(Clone, Copy)]
+pub struct NativeEditors<'a> {
+    /// The focused single-line field, if any.
+    pub field: Option<&'a Editor>,
+    /// The focused multiline editor or the first visible document.
+    pub document: Option<&'a Editor>,
 }
 
 // Store geometry separately from the per-frame interaction styles. Only the latter
@@ -503,22 +534,27 @@ impl<A> Ui<A> {
 
     // The native host has one scrollable text view. Leave it attached when a
     // toolbar action takes focus so AppKit retains its insertion point and undo.
-    pub(crate) fn document(&self, focused: Option<u32>) -> Option<&Editor> {
-        focused
-            .and_then(|id| self.editor_for(id))
-            .filter(|e| e.multiline)
-            .or_else(|| self.editors.iter().find(|e| e.multiline))
+    pub(crate) fn native_editors(&self, focused: Option<u32>) -> NativeEditors<'_> {
+        let active = focused.and_then(|id| self.editor_for(id));
+        NativeEditors {
+            field: active.filter(|e| !e.multiline),
+            document: active
+                .filter(|e| e.multiline)
+                .or_else(|| self.editors.iter().find(|e| e.multiline)),
+        }
     }
 
     pub(crate) fn paint(
         &self,
         buttons: &Buttons,
         motion: &Animations<u32>,
-        native: bool,
-        paragraph: Option<PaintParagraph>,
+        mut options: DrawOptions<'_>,
     ) -> Scene {
         let mut scene = Scene::new(self.bounds);
-        let mounted = self.document(buttons.focused()).map(|e| e.id);
+        let mounted = self
+            .native_editors(buttons.focused())
+            .document
+            .map(|e| e.id);
         let state = |index: usize, rect| {
             let element = &self.elements[index];
             ControlState {
@@ -604,7 +640,7 @@ impl<A> Ui<A> {
                         }
                         Role::Field | Role::Editor => {
                             let editor = self.editor_for(el.id).unwrap();
-                            if native && (focused || mounted == Some(el.id)) {
+                            if options.native_editors && (focused || mounted == Some(el.id)) {
                                 return;
                             }
                             let (value, color) = if editor.text.is_empty() {
@@ -615,8 +651,10 @@ impl<A> Ui<A> {
                             if editor.multiline {
                                 let line_height = style.size * 1.35;
                                 let area = Rect::new(r.x + 20., r.y + 16., r.w - 40., r.h - 32.);
-                                if let Some(draw) = paragraph {
-                                    draw(s, area, value, style.size, color, line_height);
+                                if let Some(draw) = &mut options.paragraph {
+                                    s.with_clip(area, |s| {
+                                        draw(s, area, value, style.size, color, line_height)
+                                    });
                                     return;
                                 }
                                 let mut line = Rect {

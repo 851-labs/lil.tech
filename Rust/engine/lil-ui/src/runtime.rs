@@ -1,4 +1,6 @@
-use crate::{App, Catalog, Context, Element, Event, Input, Key, Rect, Scene, Ui};
+use crate::{
+    App, Catalog, Context, DrawOptions, Element, Event, Input, Key, NativeEditors, Rect, Scene, Ui,
+};
 use lil_input::Buttons;
 use lil_motion::{Animations, SpringParams};
 use std::time::Duration;
@@ -29,7 +31,7 @@ pub struct Statistics {
 /// Model changes immediately replace the hit targets, even between two draws.
 pub struct Runtime<A: App> {
     model: A,
-    pub(crate) ui: Ui<A::Action>,
+    ui: Ui<A::Action>,
     buttons: Buttons,
     motion: Animations<u32>,
     now: Duration,
@@ -77,6 +79,19 @@ impl<A: App> Runtime<A> {
     /// Borrow the app with all changes from the last input or command applied.
     pub fn model(&self) -> &A {
         &self.model
+    }
+
+    /// Content bounds after the latest resize, in window points.
+    pub fn viewport(&self) -> Rect {
+        self.ui.bounds()
+    }
+
+    /// Which editors to mount when the host uses [DrawOptions::native_editors].
+    /// Check after input and commands, even if no frame is due yet. A second
+    /// keystroke can arrive before the next draw. Give keyboard focus to
+    /// the editor whose ID matches [Self::focused].
+    pub fn native_editors(&self) -> NativeEditors<'_> {
+        self.ui.native_editors(self.focused())
     }
 
     /// Snapshot the cumulative counters without resetting them.
@@ -371,20 +386,17 @@ impl<A: App> Runtime<A> {
     /// Draw a scene at `at`, including the contents of visible fields.
     /// Check [Self::needs_frame] afterward to decide whether to draw again.
     pub fn draw(&mut self, at: Duration) -> Scene {
-        self.frame(at, false, None)
+        self.draw_with(at, DrawOptions::default())
     }
 
-    pub(crate) fn frame(
-        &mut self,
-        at: Duration,
-        native: bool,
-        paragraph: Option<crate::ui::PaintParagraph>,
-    ) -> Scene {
+    /// Draw at the supplied time with native editors or custom text layout.
+    /// Read [Self::elements] and [Self::native_editors] after drawing so their
+    /// positions match this frame, including any movement since the last input.
+    pub fn draw_with(&mut self, at: Duration, options: DrawOptions<'_>) -> Scene {
         self.tick(at);
         self.stats.frames += 1;
         self.dirty = false;
-        self.ui
-            .paint(&self.buttons, &self.motion, native, paragraph)
+        self.ui.paint(&self.buttons, &self.motion, options)
     }
 }
 

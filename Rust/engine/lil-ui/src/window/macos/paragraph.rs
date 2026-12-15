@@ -1,4 +1,4 @@
-//! Core Text wrapping for --render only. The live editor does its own layout.
+//! Wrap text with Core Text when no native editor is drawing the document.
 use crate::{Align, Color, Rect, Scene};
 use lil_macos::Paragraph;
 
@@ -10,24 +10,22 @@ pub(super) fn paint(
     color: Color,
     line_height: f32,
 ) {
-    scene.with_clip(area, |scene| {
-        let Some(paragraph) = Paragraph::new(text, area.w, size, false, line_height) else {
-            return;
-        };
-        for line in paragraph.lines() {
-            if line.bounds.bottom() > area.h {
-                break;
-            }
-            scene.text(
-                line.bounds.translated(area.x, area.y),
-                &text[line.bytes.clone()],
-                size,
-                color,
-                false,
-                Align::Left,
-            );
+    let Some(paragraph) = Paragraph::new(text, area.w, size, false, line_height) else {
+        return;
+    };
+    for line in paragraph.lines() {
+        if line.bounds.bottom() > area.h {
+            break;
         }
-    });
+        scene.text(
+            line.bounds.translated(area.x, area.y),
+            &text[line.bytes.clone()],
+            size,
+            color,
+            false,
+            Align::Left,
+        );
+    }
 }
 
 #[cfg(test)]
@@ -63,7 +61,13 @@ mod tests {
     }
 
     fn preview(rt: &mut Runtime<Editor>) -> Scene {
-        rt.frame(Duration::ZERO, false, Some(paint))
+        rt.draw_with(
+            Duration::ZERO,
+            crate::DrawOptions {
+                paragraph: Some(&mut paint),
+                ..Default::default()
+            },
+        )
     }
 
     #[test]

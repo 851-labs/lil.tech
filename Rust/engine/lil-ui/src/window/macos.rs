@@ -2,7 +2,7 @@
 mod paragraph;
 
 use super::{Window, live::Live};
-use crate::{App, Event, Input, Key, KeyPress, Role, Runtime, Scene};
+use crate::{App, DrawOptions, Event, Input, Key, KeyPress, Role, Runtime, Scene};
 use lil_macos::{
     access::{self, ViewControl},
     window::{self, Edit, Input as Native, Mode, Response, TextEditor, TextField, WindowOptions},
@@ -20,7 +20,13 @@ pub(super) fn run<A: App>(
     let mode = match args {
         ["--render", ..] => {
             let scale = if args.get(1) == Some(&"2") { 2. } else { 1. };
-            let scene = rt.frame(Duration::ZERO, false, Some(paragraph::paint));
+            let scene = rt.draw_with(
+                Duration::ZERO,
+                DrawOptions {
+                    paragraph: Some(&mut paragraph::paint),
+                    ..DrawOptions::default()
+                },
+            );
             return render(scene, scale);
         }
         [.., "--smoke", duration] => Mode::Smoke(
@@ -31,7 +37,7 @@ pub(super) fn run<A: App>(
         _ => Mode::Interactive,
     };
     let live = Live::start::<A>(args, window::wake)?;
-    let bounds = rt.ui.bounds();
+    let bounds = rt.viewport();
     WindowOptions::new(options.title, bounds.w, bounds.h)
         .min_size(options.minimum.0, options.minimum.1)
         .managed_focus(true)
@@ -129,14 +135,20 @@ impl<A: App> window::Window for Host<A> {
     fn frame(&mut self, at: Duration, width: f32, height: f32) -> (Scene, bool) {
         let at = self.elapsed(at);
         let rt = &mut self.app;
-        let bounds = rt.ui.bounds();
+        let bounds = rt.viewport();
         if (width, height) != (bounds.w, bounds.h) {
             rt.input(at, Event::Resize { width, height });
         }
-        let scene = rt.frame(at, true, None);
+        let scene = rt.draw_with(
+            at,
+            DrawOptions {
+                native_editors: true,
+                paragraph: Some(&mut paragraph::paint),
+            },
+        );
         editors(rt);
         let focused = rt.focused();
-        let mounted = rt.ui.document(focused).map(|e| e.id);
+        let mounted = rt.native_editors().document.map(|e| e.id);
         let controls: Vec<_> = rt
             .elements()
             .iter()
@@ -170,14 +182,14 @@ fn field_bounds(rect: crate::Rect) -> crate::Rect {
 }
 
 fn editors<A: App>(rt: &Runtime<A>) {
-    let active = rt.focused().and_then(|id| rt.ui.editor_for(id));
-    let field = active.filter(|e| !e.multiline).map(|e| TextField {
+    let mounted = rt.native_editors();
+    let field = mounted.field.map(|e| TextField {
         id: e.id.try_into().unwrap(),
         bounds: field_bounds(e.bounds),
         initial: &e.text,
         placeholder: &e.placeholder,
     });
-    let document = rt.ui.document(rt.focused());
+    let document = mounted.document;
     let editor = document.map(|e| TextEditor {
         id: e.id.try_into().unwrap(),
         bounds: e.bounds,
