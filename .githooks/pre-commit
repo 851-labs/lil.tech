@@ -8,6 +8,8 @@ git diff --cached --check
 rust=false
 # A rename out of Rust/ still needs to check the deletion.
 git diff --cached --quiet --no-renames -- Rust/ || rust=true
+docs=false
+git diff --cached --quiet --no-renames -- docs/site/ Web/site/docs/ Web/site/spring/ || docs=true
 
 has_unstaged_edits() {
     ! git diff --quiet --no-renames -- "$@" ||
@@ -33,13 +35,21 @@ if has_unstaged_edits; then
     cd "$staged"
 fi
 
-if [ "$rust" = false ]; then
+check_web_workspace() {
     vp check
+    if [ "$docs" = true ]; then
+        node Web/site/docs/build.ts
+        node --test Web/site/docs/tests.mjs Web/site/spring/tests.mjs
+    fi
+}
+
+if [ "$rust" = false ]; then
+    check_web_workspace
     exit
 fi
 
 # Check the two workspaces in parallel and report failures from either one.
-vp check &
+check_web_workspace &
 web_pid=$!
 rust_status=0
 (

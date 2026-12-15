@@ -2,6 +2,8 @@
 
 Use [lil-ui](../Rust/engine/lil-ui/) to build a native Rust app. It gives you controls, layout, drawing, input and a way to drive the app without opening a window. All eight [engine libraries](architecture.md) build offline with **zero third-party crates**.
 
+Visit [lil.tech/docs](https://lil.tech/docs) for the quick start, component examples and Rust API reference.
+
 ## Start here
 
 On a Mac with macOS 14 or later, Xcode and the [pinned Rust toolchain](../Rust/rust-toolchain.toml), run the spring playground from the repository root.
@@ -11,7 +13,17 @@ cd Rust
 cargo run --offline --locked -p lil-playground
 ```
 
-Click **Reverse**, catch the puck while it moves and throw it back. Scrub across the graph to read the velocity at any point. To try the engine from the same directory without a window, run the calculator instead.
+Click **Reverse**, catch the puck while it moves and throw it back. Scrub across the graph to read the velocity at any point.
+
+For live controls and their Rust snippets, close the spring playground and open **UI Playground** from the same `Rust/` directory.
+
+```sh
+cargo run --offline --locked -p lil-ui-playground -- --action menus
+```
+
+Scroll to **Checkbox items** or press ⌘F and search for it in the sidebar. Right-click the example and choose **Bold**. Repeat with **Italic**. Both options stay checked. Click **Copy code** to copy the Rust snippet. The [context menu guide](https://lil.tech/docs/components/context-menu) explains how to use it in your app.
+
+To try the engine without a window, send a calculation to Calculator.
 
 ```sh
 printf 'digit-1\ndigit-2\nadd\ndigit-3\nequals\n' | cargo run --offline --locked -q -p lil-calculator -- --headless
@@ -21,9 +33,9 @@ The last reply should show `15`. The keypad, keyboard shortcuts, CLI and MCP all
 
 | Page | What it covers |
 | --- | --- |
-| [Build your first app](getting-started.md) | Start with a counter in a fresh project, add your own drawing and run all five apps. |
+| [Build your first app](getting-started.md) | Start with a counter in a fresh project, add your own drawing and run the six standalone apps. |
 | [Roadmap](roadmap.md) | What each app tests and what’s still missing. |
-| [Native macOS apps](macos.md) | How the five apps share Rust actions with AppKit controls and what the Mac backend still needs. |
+| [Native macOS apps](macos.md) | How the apps share Rust actions with AppKit controls and what the Mac backend still needs. |
 | [Crates and modules](architecture.md) | How input reaches the screen, where animation runs and how to supply a platform backend. |
 | [Apps and agents](apps.md) | Discover actions, work with a running window and reject stale writes in Notes. |
 | [Testing the engine](experiments/standalone.md) | Compare command results, native renders, text layout and replay at different frame rates. |
@@ -38,7 +50,7 @@ The last reply should show `15`. The keypad, keyboard shortcuts, CLI and MCP all
 
 ### lil apps
 
-[`Rust/apps/`](../Rust/apps/) contains Calculator, Settings, Files, Notes and Playground. They work independently of the desktop. The examples keep data in memory. Files can also browse a real directory read-only. The older [Mail experiment](experiments/mail-filter.md) shows how an agent can change a filter while a person writes a reply.
+[`Rust/apps/`](../Rust/apps/) contains Calculator, Settings, Files, Notes, the [spring playground](../Rust/apps/lil-playground/) and [UI Playground](../Rust/apps/lil-ui-playground/). They work independently of the desktop. The examples keep data in memory. Files can also browse a real directory read-only. The older [Mail experiment](experiments/mail-filter.md) shows how an agent can change a filter while a person writes a reply.
 
 ### lil desktop
 
@@ -93,11 +105,28 @@ The [pre-commit hook](../.githooks/pre-commit) checks staged whitespace and runs
 
 Run `git hook run pre-commit` to check what you’ve staged. A failed check stops the commit. Push each working checkpoint to `main` with `git push origin main`.
 
-Run `python3 -E Rust/check-engine.py` from the repository root to check the five standalone apps. On a logged-in Mac with the WASI target installed, `python3 -E Rust/check-engine.py --native --wasi` adds hidden native windows and a second runtime. See the [setup instructions and coverage](experiments/standalone.md).
+Run `python3 -E Rust/check-engine.py` from the repository root to check the standalone apps. On a logged-in Mac with the WASI target installed, `python3 -E Rust/check-engine.py --native --wasi` adds hidden native windows and a second runtime. See the [setup instructions and coverage](experiments/standalone.md).
 
 For the desktop, run `python3 -E Rust/check-native.py` on a logged-in Mac to [check the window and its clients](commands.md#control-the-sample-inbox). It builds offline and runs the AppKit, CLI, MCP and editable inbox tests in parallel. The windows stay hidden. Both test runners are separate from the hook.
 
 GitHub accepts direct pushes from anyone with write access. The hook runs only in clones that enable it. GitHub Actions still handles [site deployments](../.github/workflows/main.yml) and [preview deployments](../.github/workflows/pr.yml) for pull requests.
+
+## Build the docs site
+
+Run these commands from the repository root. Install the Rust targets from inside `Rust/` so rustup uses the version pinned by the workspace.
+
+```sh
+pnpm install --frozen-lockfile
+(cd Rust && rustup target add aarch64-apple-darwin wasm32-unknown-unknown)
+pnpm --filter @lil/site test
+pnpm --filter @lil/site preview
+```
+
+Open `/docs` on the local address printed by the preview server. Press ⌘K or Ctrl+K and search for a component, crate or method. For example, `Ui::context_menu` takes you to its Rust signature.
+
+Edit a [guide](site/) in Markdown or change the Rust doc comment on an API. [The site builder](../Web/site/docs/build.ts) lists the guides in sidebar order, reads the public API from rustdoc and compiles the spring example to WebAssembly. Run `pnpm --filter @lil/site build` to refresh the preview after edits.
+
+The [site tests](../Web/site/docs/tests.mjs) compile each guide’s Rust examples separately, so include the imports and helper types each one needs. The hook runs the docs build and tests when you stage a guide, the generator or the browser example.
 
 ## How the window draws a frame
 
