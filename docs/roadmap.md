@@ -1,62 +1,83 @@
-[Engine notes](README.md)
+[Engine notes](README.md) / [Crate map](architecture.md)
 
-# Building lil.tech
+# A general-purpose Rust UI engine
 
-The [desktop](README.md#lil-desktop) is the first program built with [lil cargos](README.md#lil-cargos). It runs on our Rust crates, the standard library and APIs shipped with the OS. An app that draws its own window should be able to use those same crates without knowing what a tab is.
+We want someone to build a native app in an afternoon. They should be able to start in an empty directory, add the libraries they need, and run the same app in a window or a test. An agent should be able to discover the actions the author exposes and call them without guessing where to click.
 
-## 1. Make input predictable
+**Work on the multiplexer is paused.** We already have an AppKit window, a Metal renderer, Core Text, interruptible springs and [a working desktop prototype](engine-plan.md). Most of the code for handling controls still lives in the desktop and Mail. Even a button needs separate drawing, hit testing, keyboard handling and accessibility code.
 
-- [x] Run the same [session](../Rust/multiplexer/lil-session/src/lib.rs) in the window and in a test with a simulated clock.
-- [x] Hold Next Tab at different refresh rates. Check which tab gets selected after every repeat.
-- [x] Close a pane 65 ms into a split. Focus should move immediately, even as the pane shrinks.
-- [x] Drag a tab, release it between frames and compare its direction and final position at 60 and 120 Hz.
-- [x] Turn on Reduce Motion halfway through a split. Everything should settle without advancing the clock.
+## How we'll tell whether the API works
 
-The [behavior tests](experiments/behavior.md) give us a way to check a new backend before we trust what we're seeing on screen.
+Build five standalone apps under [Rust/apps](../Rust/apps/). Each one uses public libraries from [Rust/engine](../Rust/engine/). No app can import the multiplexer. If an app needs to understand AppKit to draw an ordinary button, there's still work to do in the engine.
 
-## 2. Draw a frame offscreen
+| Order | App | What a developer should get from the engine |
+| --- | --- | --- |
+| 1 | [Calculator](#1-calculator) | Resizable layouts, buttons, focus and shared actions |
+| 2 | [Settings](#2-settings) | Controls that keep their state when the view changes |
+| 3 | [File browser](#3-file-browser) | Scrolling, selection, large collections, icons and drag gestures |
+| 4 | [Notes](#4-notes) | Text input, selection, undo and editing while the window resizes |
+| 5 | [Animation playground](#5-animation-playground) | Direct manipulation, interruptible motion and a way to inspect a frame |
 
-- [x] Share rectangles between layout and drawing. Record a frame as ordered shapes, labels and clips.
-- [x] Draw the first rectangle into a [Metal texture](../Rust/engine/lil-macos/src/metal.rs) and read back its pixels.
-- [x] Draw a split with rounded panes, labels, a divider and a focus ring. Check the same frame at 1× and 2×.
-- [x] Replay the demo, tab drags and held keys. [Compare the same moments](experiments/native-rendering.md) with the GPUI prototype.
+## 1. Calculator
 
-Start by drawing the full frame. If a moving focus ring makes a page of text expensive to draw, measure where the time goes before adding another cache.
+Enter `12 + 3 =` with the mouse, the keyboard and a script. All three paths should produce `15` through the same operation. A person adding a new key should only need to describe what it does and where it goes.
 
-## 3. Open our own window
+- [ ] Lay out rows, columns and a keypad with a wide zero key. Check shared edges, tiny windows and fractional sizes.
+- [ ] Give each control a stable identity. Share its bounds across drawing, hit testing and accessibility. Drag out of a pressed key, then release. It should do nothing.
+- [ ] Support Tab, Shift-Tab, keyboard activation and accessibility actions. Removing or disabling a focused control must cancel any pending press.
+- [ ] Drive a window and a headless session from the same app. List the available commands. Reject an unknown command and keep the session running.
 
-- [x] Use AppKit for the window and events, Core Text for labels and Metal for rendering. Keep macOS calls behind a small interface.
-- [x] Advance springs on the CPU on the UI thread. Ask for frames while things move. [Check that the window stops drawing at rest](experiments/native-rendering.md#when-the-window-stops-drawing) and wakes on the next input.
-- [ ] Try the keyboard shortcuts, dragging, resizing, slow motion and the demo. Check a real display for missed frames and latency.
-- [x] Remove GPUI once the replacement handles the prototype's interactions and replay tools.
+The [Clay](research/clay.md), [Dear ImGui](research/dear-imgui.md) and [AccessKit](research/accesskit.md) notes explain the layout, identity and accessibility trade-offs.
 
-Linux and Windows can implement their own window, text and graphics code later. [Crates and modules](architecture.md) explains which code is shared.
+## 2. Settings
 
-## 4. Build controls we can reuse
+Filter a list of preferences, change one with the keyboard, then clear the filter. The changed value should still be there. Focus should follow the original control as it moves.
 
-- [x] Open the command palette with ⌘K. Search, use the arrow keys or scroll, then press Return or click a result. Escape returns to the workspace.
-- [x] Give [the field editor](experiments/native-rendering.md#input-and-accessibility) a stable identity and keep selection, marked text and undo across redraws.
-- [x] Expose the filtered results to accessibility clients. A stale press must never run a different command.
-- [x] Reuse the editor in the [mail pane](experiments/mail-filter.md#try-it-in-a-pane). Click a word after resizing enough to rewrap a line.
+- [ ] Build reusable switches, a choice control, a text field and disabled controls. Check focus order, accessible labels, values and changes to the list.
+- [ ] Keep application data separate from transient press, hover, focus and editor state. A theme change should reach all controls.
+- [ ] Distinguish a change to the view from a visual update. Moving a highlight should reuse the last layout. An idle app should stop requesting frames.
 
-## 5. Give people and agents the same actions
+See [SwiftUI](research/swiftui.md) on identity and [Jetpack Compose](research/jetpack-compose.md) on avoiding unnecessary layout.
 
-- [x] Select a tab by ID from a test, a click and the CLI. Check it after a reorder and while it’s closing.
-- [x] Use the same [workspace commands](commands.md) from a headless session, a running window and MCP. Compare the results after a split.
-- [x] Run the same operations from the command palette. Check that each shortcut matches the command beside it.
+## 3. File browser
 
-The [app design](apps.md) covers discovery, permissions and how to check the result. Today a local client with access to the socket can run any workspace command.
+Open a folder, move through it with the arrow keys and scroll a selected row out of view and back. Use a generated directory listing to run the same test without depending on anyone's files.
 
-## 6. Edit an app while it's running
+- [ ] Lay out only the visible rows and a small margin. Check a list of 100,000 items and record how many rows the app builds.
+- [ ] Keep selection by identity across sort, filter and resize. Scroll to reveal the keyboard selection.
+- [ ] Draw reusable icons or images. Handle a drag and cancellation without changing files on disk.
 
-- [x] Change the [mail filter](experiments/mail-filter.md) while a reply is open. Keep the editor and the reader’s scroll position while updating the list.
-- [x] Keep the last working result on a build failure. Revert a successful change without touching the edited file.
-- [x] Handle multiple saves during a build, including an editor replacing the original file.
-- [x] Expose [Mail status, selection and rollback](commands.md#control-the-sample-inbox) to a local client without exposing the draft.
-- [ ] Isolate third-party builds and apps before accepting untrusted source.
+See [Flutter](research/flutter.md) on repainting and [Vello](research/vello.md) on drawing paths.
 
-Before distributing apps, work through permissions, isolated builds, source updates, local edits and rollback. A store can then ship the same source a user or agent edits locally.
+## 4. Notes
 
-## How we work
+Type a paragraph, select a word and narrow the window until the word wraps. Keep the selection, caret and undo history. A redraw should leave a composition in progress alone.
 
-For each change, describe the interaction, turn it into a test and implement it. Inspect pixels when they matter and measure timing in a real window. Run the [local checks](README.md#local-checks), commit a small working change and push it to `main`. Mark a step complete when someone else can reproduce it.
+- [ ] Support multiline editing with native text input, clipboard, selection and undo. Include emoji, non-Latin text and marked text in tests.
+- [ ] Measure a paragraph at different widths. Reuse measurements where possible and check that hit testing follows the new line breaks.
+- [ ] Offer explicit app operations for reading and changing an example note. Reject a stale edit. Avoid publishing the user's text through unrelated status or diagnostic commands.
+
+See [AppKit](research/appkit.md), [Pretext](research/pretext.md) and [apps and agents](apps.md).
+
+## 5. Animation playground
+
+Catch a moving object, drag it, then release it toward a new target. Slow down the replay to inspect the instant when the target changes.
+
+- [ ] Keep position and velocity when a target changes. Sample at the event time, including between frames. Settle immediately when Reduce Motion is enabled.
+- [ ] Share gesture tracking between the file browser and playground. Handle cancellation, release velocity and long gaps between frames.
+- [ ] Replay identical inputs at 60 and 120 Hz. Inspect control bounds, focus, active motion and redraw counts without a display.
+
+See [Chenguini](research/chenguini.md), [Handwired](research/handwired.md) and [Rune](research/rune.md).
+
+## Before handing the engine to another developer
+
+- [ ] Build a small app outside this workspace from a documented example. Run it offline with no third-party crates. Check that the engine builds without any app or multiplexer source.
+- [ ] Keep the window backend replaceable. Test portable logic without AppKit or Metal and render the same scene on macOS at 1× and 2×. Report native test coverage separately.
+- [ ] Expose the same opt-in actions through the UI, CLI, headless tests and MCP. Verify discovery, invalid inputs and equivalent results. Keep raw drawing available to custom controls.
+- [ ] Document the public APIs, examples, trade-offs, local checks and remaining platform limitations. Run the [release checks](publishing.md) before choosing a public version.
+
+## What comes after these apps
+
+Windows and Linux need native backends and tests on those systems. Measure real input latency and missed frames on hardware before making performance claims. The [source editing experiment](experiments/mail-filter.md) still runs trusted code. An app store needs isolated builds, permissions, updates and rollback before anyone runs third-party code.
+
+We can revisit the multiplexer once these APIs work for independent apps. Its tab rules, split tree and workspace commands belong in [Rust/multiplexer](../Rust/multiplexer/).

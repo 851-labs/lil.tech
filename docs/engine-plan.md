@@ -1,6 +1,8 @@
 [Engine notes](README.md) / [Roadmap](roadmap.md)
 
-# Engine plan
+# Desktop prototype
+
+These notes describe how we built the first multiplexer. The [roadmap](roadmap.md) covers current work on the reusable engine.
 
 Start with one interaction. If you close a pane while it’s opening, which pane gets the next keystroke? How much of the closing pane can you still see?
 

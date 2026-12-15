@@ -15,7 +15,7 @@ We’re building a Rust UI engine with no third-party dependencies. These notes 
 
 ### [GPUI](gpui.md)
 
-The Rust framework behind Zed. Our prototype uses it for windows, input and drawing on macOS.
+The Rust framework behind Zed. We used it for the first prototype before writing our own window and renderer.
 
 ### [AppKit](appkit.md)
 

@@ -2,6 +2,8 @@
 
 The [Rust workspace](../Rust/) has three parts. [`engine/`](../Rust/engine/) contains the reusable crates, [`apps/`](../Rust/apps/) contains the apps we build with them, and [`multiplexer/`](../Rust/multiplexer/) manages the desktop window, tabs and panes.
 
+Start with the [engine roadmap](roadmap.md). We’re building five standalone apps to test the public APIs. Work on the multiplexer is paused.
+
 ## lil cargos
 
 These are the Rust crates you can use to build a native app. You can use [a spring](../Rust/engine/lil-motion/src/lib.rs) on its own or draw a whole window with [lil-scene](../Rust/engine/lil-scene/src/lib.rs) and [lil-macos](../Rust/engine/lil-macos/src/lib.rs). The plan is to provide a standard set of controls and let you draw your own with the same primitives. Someone adding support for another OS should be able to write a backend without changing the app.
@@ -28,8 +30,8 @@ On macOS, [AppKit](research/appkit.md) opens the window, Core Text lays out text
 
 | Page | What it covers |
 | --- | --- |
-| [Roadmap](roadmap.md) | What we're building, in order, from the first native window to editing a running app. |
-| [Engine plan](engine-plan.md) | How to go from one interaction to a headless test, an offscreen frame and a real window. |
+| [Roadmap](roadmap.md) | Five standalone apps and the engine features each one needs. |
+| [Desktop prototype](engine-plan.md) | How we tested event timing, drew the first frame and opened a native window. |
 | [Crates and modules](architecture.md) | Which code belongs in the window, what a headless session owns and how to try a different spring solver. |
 | [Publishing lil cargos](publishing.md) | Read the API docs locally and check what a release to crates.io would include. |
 | [Apps and agents](apps.md) | How a button, the CLI and an MCP tool can share an operation, and how to edit an app while it runs. |
@@ -95,9 +97,3 @@ GitHub accepts direct pushes from anyone with write access. The hook runs only i
 2. **Advance motion to the input time.** A spring has a position, velocity and target. When you close a sidebar halfway through opening it, the target changes. The sidebar can keep opening briefly as it slows down. [Rune](research/rune.md#interrupting-an-animation) and [SwiftUI](research/swiftui.md#reversing-a-spring) show how this works.
 3. **Calculate what’s visible.** Grab a tab where it appears, keeping the distance from the pointer to its edge. Navigate by keyboard using the [settled layout](../Rust/multiplexer/lil-layout/src/workspace.rs). Moving a [focus ring](research/flutter.md#repainting-a-focus-ring) can reuse the text underneath. Resizing a pane can [change the line breaks](research/pretext.md#what-can-change-when-the-height-stays-the-same).
 4. **Draw on demand.** Request another frame while something moves. Once the last spring settles and there’s no pending drawing, wait for input. Start by drawing the full frame and measure before adding partial repaints.
-
-## What to test next
-
-- Try the [tab drag](experiments/behavior.md#drag-a-tab-or-a-divider) in a real window. How much do delays delivering input affect the release?
-- When two [moving panes swap places](research/rune.md#swapping-two-panes-while-theyre-moving), their slots can also be moving. We account for both velocities so a pane’s edge keeps moving through the swap.
-- Try a long thread with several visible messages. In the [single-message test](experiments/native-rendering.md#how-much-time-does-text-layout-take), changing the width took about 0.17 ms of CPU time. [Handwired](research/handwired.md#which-details-should-we-borrow) shows one way to handle wrapping during a resize.
