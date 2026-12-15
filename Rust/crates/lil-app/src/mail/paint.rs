@@ -5,6 +5,9 @@ use lil_macos::access::Control;
 use lil_mail::MESSAGES;
 use lil_scene::{Align, Color, Rect, Scene};
 
+#[cfg(test)]
+mod timing;
+
 struct Message {
     name: &'static str,
     initials: &'static str,

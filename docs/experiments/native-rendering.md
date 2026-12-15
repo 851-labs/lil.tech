@@ -35,6 +35,29 @@ Try “Please review it.” at 16 points. On this Mac, at 99 points wide, “rev
 
 The [paragraph test](../../Rust/crates/lil-macos/tests/paragraph.rs) finds the wrap width using the current system font. The [pixel test](../../Rust/crates/lil-macos/tests/paragraph_pixels.rs) draws both sizes at 1× and 2× and checks that clicks on the letters in “review” land in the corresponding range of UTF-8 bytes. On this Mac all 1,834 sampled pixels passed. Highlighting currently uses one rectangle per line. A selection in mixed left-to-right and right-to-left text may need several.
 
+## How much time does text layout take?
+
+When you press the shortcut to shrink the inbox by 48 points, its width changes over 62 frames in our 120 Hz simulation. The line breaks in Dani’s message change on just four of those frames. Moving focus to another pane leaves the width unchanged, so the inbox can reuse the paragraph.
+
+Run the [timing test](../../Rust/crates/lil-app/src/mail/paint/timing.rs) from `Rust/`.
+
+```sh
+cargo test --release --locked --offline -p lil-app mail_resize_cost -- --ignored --nocapture
+```
+
+The test uses a 1040 × 680 window and a 318-byte message. After one warm-up cycle it resizes, changes focus and zooms ten times. It draws each scene twice at the same instant and checks that both versions match. It then times paragraph creation separately at the same widths.
+
+| CPU work on an M4 Max, macOS 27.2.1 | Samples | Median | 95th percentile |
+| --- | ---: | ---: | ---: |
+| Prepare the scene after a width change | 3,040 | 168 µs | 209 µs |
+| Prepare it again at the same width | 3,040 | 1.33 µs | 1.96 µs |
+| Change focus at a fixed width | 1,700 | 1.08 µs | 1.38 µs |
+| Create just the paragraph in a separate pass | 3,040 | 170 µs | 210 µs |
+
+The line breaks changed 510 times in 3,040 width changes. Reusing the previous layout whenever the line count stays the same would miss the one-point change in the [word selection example](#clicking-a-word-after-a-resize).
+
+These timings cover CPU work to prepare the scene. Updating the native field, drawing pixels with Metal and presenting them on screen happen outside the timer. This short message already fits comfortably into the 8.33 ms between refreshes at 120 Hz. A longer thread with several visible paragraphs is a better test before adding another cache.
+
 ## Input and accessibility
 
 Open the command palette with ⌘K. While it’s open, AppKit exposes the search field and a button for each visible result. Filtering can move “split pane down” to the first row. Its button keeps its identity and a client holding the old first button can no longer press it. The same check applies to a mouse press that began before the results changed.

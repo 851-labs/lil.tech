@@ -79,4 +79,4 @@ GitHub accepts direct pushes from anyone with write access. The hook runs only i
 
 - Try the [tab drag](experiments/behavior.md#drag-a-tab-or-a-divider) in a real window. How much do delays delivering input affect the release?
 - When two [moving panes swap places](research/rune.md#swapping-two-panes-while-theyre-moving), their slots can also be moving. We account for both velocities so a pane’s edge keeps moving through the swap.
-- Put real text in a pane, drag the divider and measure how much of the 8.33 ms between refreshes at 120 Hz goes into text layout. [Handwired](research/handwired.md#which-details-should-we-borrow) shows one way to handle wrapping during a resize.
+- Try a long thread with several visible messages. In the [single-message test](experiments/native-rendering.md#how-much-time-does-text-layout-take), changing the width took about 0.17 ms of CPU time. [Handwired](research/handwired.md#which-details-should-we-borrow) shows one way to handle wrapping during a resize.
