@@ -734,17 +734,7 @@ impl<A> Ui<A> {
                     let text = style.text.opacity(alpha);
                     if hosted && let Some(widget) = self.controls.widget(el.id) {
                         if widget == crate::Widget::Switch {
-                            // A regular AppKit switch can be 54 points wide.
-                            let label = Rect::new(r.x, r.y, (r.w - 64.).max(0.), r.h);
-                            s.text_with_overflow(
-                                label,
-                                &el.label,
-                                style.size,
-                                text,
-                                false,
-                                Align::Left,
-                                TextOverflow::Ellipsis,
-                            );
+                            crate::system::switch_label(s, control, style.size, text);
                         }
                         return;
                     }

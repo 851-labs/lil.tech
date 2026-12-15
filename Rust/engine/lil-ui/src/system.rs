@@ -50,7 +50,10 @@ pub struct SystemStyle {
     pub reduce_transparency: bool,
 }
 
-use crate::{ButtonStyle, Control, Element, MenuEntry, Rect, Role, Ui, layout};
+use crate::{
+    Align, ButtonStyle, Control, ControlState, Element, MenuEntry, Rect, Role, Scene, Ui, layout,
+    scene::TextOverflow,
+};
 use std::collections::HashMap;
 
 /// A system bezel tint. The OS resolves it when drawing the button.
@@ -151,6 +154,29 @@ impl SystemControls {
     }
 }
 
+// Match the regular system controls at their original position as they
+// scroll through a clip. Only the visible portion accepts input.
+fn fitted(slot: Rect) -> Rect {
+    let h = slot.h.min(24.);
+    Rect::new(slot.x, slot.y + ((slot.h - h) * 0.5).floor(), slot.w, h)
+}
+
+const SWITCH_WIDTH: f32 = 54.;
+
+pub(crate) fn switch_label(scene: &mut Scene, state: ControlState<'_>, size: f32, text: Color) {
+    let r = state.rect;
+    let label = Rect::new(r.x, r.y, (r.w - SWITCH_WIDTH - 10.).max(0.), r.h);
+    scene.text_with_overflow(
+        label,
+        &state.element.label,
+        size,
+        text,
+        false,
+        Align::Left,
+        TextOverflow::Ellipsis,
+    );
+}
+
 impl<A> Ui<A> {
     fn hosted(&self, rect: Rect) -> bool {
         self.system.is_some()
@@ -203,12 +229,39 @@ impl<A> Ui<A> {
     /// A [Control::toggle] that can be disabled with [Control::enabled].
     /// The label and switch share the same enabled state and action.
     pub fn system_switch_control(&mut self, id: u32, rect: Rect, control: Control<A>) {
-        assert!(
-            matches!(control.role, Role::Toggle { .. }),
-            "expected Control::toggle"
-        );
+        let Role::Toggle { checked } = control.role else {
+            panic!("expected Control::toggle");
+        };
+        let native = self.hosted(rect);
+        if let Some(s) = self.system
+            && !native
+        {
+            self.custom(id, rect, control, move |scene, state| {
+                let alpha = if state.element.enabled { 1. } else { 0.44 };
+                switch_label(scene, state, s.body, s.text.opacity(alpha));
+                let w = rect.w.min(SWITCH_WIDTH);
+                let track = fitted(Rect::new(rect.right() - w, rect.y, w, rect.h));
+                let fill = if checked {
+                    s.accent
+                } else {
+                    s.text.opacity(0.12)
+                };
+                let border = if state.input.focused { 2. } else { 0. };
+                scene.quad(track, state.background(fill), track.h / 2., border, s.focus);
+                let x = if checked { track.x + w / 3. } else { track.x };
+                let thumb = Rect::new(x, track.y, w * 2. / 3., track.h).inset(2.);
+                scene.quad(
+                    thumb,
+                    Color::rgb(0xffffff),
+                    thumb.h / 2.,
+                    0.,
+                    Color::TRANSPARENT,
+                );
+            });
+            return;
+        }
         self.stock_control(id, rect, control, self.style());
-        if self.hosted(rect) {
+        if native {
             self.controls.widgets.insert(id, Widget::Switch);
         }
     }
@@ -253,6 +306,35 @@ impl<A> Ui<A> {
                 "expected at most one selected segment"
             );
             has_selection |= selected;
+            if let Some(s) = self.system
+                && !native
+            {
+                // Each cell clips the same track. Keep the label centered
+                // when its selection moves between AppKit and the canvas.
+                self.custom(id, cell, choice, move |scene, state| {
+                    let track = state.background(s.text.opacity(0.10));
+                    scene.quad(fitted(rect), track, 7., 0., Color::TRANSPARENT);
+                    let frame = fitted(cell);
+                    let (fill, text) = if selected {
+                        (state.background(s.selection), s.selected_text)
+                    } else {
+                        (Color::TRANSPARENT, s.text)
+                    };
+                    let border = if state.input.focused { 2. } else { 0. };
+                    scene.quad(frame, fill, 7., border, s.focus);
+                    let alpha = if state.element.enabled { 1. } else { 0.44 };
+                    scene.text_with_overflow(
+                        frame,
+                        &state.element.label,
+                        s.body,
+                        text.opacity(alpha),
+                        false,
+                        Align::Center,
+                        TextOverflow::Ellipsis,
+                    );
+                });
+                continue;
+            }
             self.stock_control(id, cell, choice, self.style());
             if native {
                 self.controls.widgets.insert(id, Widget::Segment(group));

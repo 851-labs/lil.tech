@@ -1,6 +1,7 @@
 use lil_ui::{
-    Action, App, ButtonStyle, Color, Control, DrawOptions, Event, Input, Key, KeyPress, Rect, Role,
-    Runtime, SystemStyle, Ui, Widget, scene::Command,
+    Action, Align, App, ButtonStyle, Color, Control, DrawOptions, Event, Input, Key, KeyPress,
+    Rect, Role, Runtime, SystemStyle, Ui, Widget,
+    scene::{Command, TextOverflow},
 };
 use std::time::Duration;
 
@@ -77,9 +78,70 @@ fn style() -> SystemStyle {
     SystemStyle {
         text: Color::rgb(0x111111),
         control: Color::rgb(0xffffff),
+        accent: Color::rgb(0x2379e8),
+        selection: Color::rgb(0x225db5),
+        selected_text: Color::rgb(0xffffff),
+        focus: Color::rgb(0x278adc),
         body: 13.,
         ..Default::default()
     }
+}
+
+#[test]
+fn scrolling_clips_system_controls_without_repositioning_their_labels() {
+    let mut rt = Runtime::new(
+        Form {
+            selected: 6,
+            enabled: [false, true, false, true],
+        },
+        240.,
+        150.,
+    );
+    let palette = style();
+    rt.set_system_style(Some(palette));
+    let mounted = rt.draw_hosted(NOW, DrawOptions::default());
+    let mut label = mounted
+        .commands()
+        .iter()
+        .find_map(|cmd| match cmd {
+            Command::Text(t) if t.text == "On" => Some(t.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(label.align, Align::Left);
+    assert_eq!(label.overflow, TextOverflow::Ellipsis);
+    let resize = |height| Event::Resize {
+        width: 240.,
+        height,
+    };
+    rt.input(NOW, resize(45.));
+    assert_eq!(rt.system_controls().widget(2), None);
+    let clipped = rt.draw_hosted(NOW, DrawOptions::default());
+    label.clip.h = 15.;
+    assert!(clipped.commands().contains(&Command::Text(label)));
+    assert!(clipped.commands().iter().any(|cmd| matches!(cmd,
+        Command::Quad(q) if q.bounds == Rect::new(186., 33., 54., 24.)
+            && q.clip.bottom() == 45. && q.fill == palette.accent.opacity(0.44)
+    )));
+
+    rt.input(NOW, resize(105.));
+    assert_eq!(rt.system_controls().widget(2), Some(Widget::Switch));
+    assert_eq!(rt.system_controls().widget(6), None);
+    let frame = rt.draw_hosted(NOW, DrawOptions::default());
+    let selected = Rect::new(120., 93., 60., 24.);
+    assert!(frame.commands().iter().any(|cmd| matches!(cmd,
+        Command::Quad(q) if q.bounds == selected && q.fill == palette.selection.opacity(0.44)
+    )));
+    assert!(frame.commands().iter().any(|cmd| matches!(cmd,
+        Command::Text(t) if t.text == "6" && t.bounds == selected && t.clip.bottom() == 105.
+            && t.size == palette.body && t.align == Align::Center
+            && t.color == palette.selected_text.opacity(0.44)
+    )));
+    assert!(
+        !rt.input(NOW, Event::Input(Input::Press { x: 90., y: 110. }))
+            .handled
+    );
+    assert_eq!(rt.focused(), None);
 }
 
 fn tab(rt: &mut Runtime<Form>, reverse: bool, expected: u32) {
@@ -216,8 +278,9 @@ fn portable_and_clipped_choices_skip_disabled_options_until_the_group_mounts() {
         rt.set_system_style(appearance);
         assert_eq!(rt.system_controls().widget(4), None);
         let frame = rt.draw_hosted(NOW, DrawOptions::default());
+        let label = if appearance.is_some() { "6" } else { "✓ 6" };
         assert!(frame.commands().iter().any(|cmd| {
-            matches!(cmd, Command::Text(t) if t.text == "✓ 6" && t.color.a == 0.44)
+            matches!(cmd, Command::Text(t) if t.text == label && t.color.a == 0.44)
         }));
         for id in [3, 5, 7] {
             tab(&mut rt, false, id);
