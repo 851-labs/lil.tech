@@ -19,6 +19,7 @@ def main():
             ("lil-calculator",),
             ("lil-settings",),
             ("lil-settings", "--size", "400", "500"),
+            ("lil-files",),
             ("lil-notes",),
             ("lil-playground",),
         ):

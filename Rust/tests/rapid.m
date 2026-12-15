@@ -116,6 +116,48 @@ static void wideSettings(NSWindow *w) {
     [editor(w) interpretKeyEvents:@[key(w, 48, @"\t", 0)]];
 }
 
+static void files(NSWindow *w) {
+    // The default folder is generated in memory. Filtering hides its selection.
+    NSButton *back = button(w, 2), *pin = button(w, 16), *open = button(w, 17);
+    id original = child(w, @"lil.choice.100");
+    assert(!back.enabled && pin.enabled && open.enabled && [original isAccessibilitySelected]);
+    NSSearchField *search = child(w, @"lil.field.3");
+    assert([search isKindOfClass:NSSearchField.class] && [w makeFirstResponder:search]);
+    NSTextView *field = editor(w);
+    assert(field.isFieldEditor && field == search.currentEditor);
+    assert(w.contentView.accessibilityFocusedUIElement == search);
+    [field insertText:@"Photography" replacementRange:NSMakeRange(0, 0)];
+    [field interpretKeyEvents:@[key(w, 48, @"\t", 0)]];
+    NSButton *reveal = button(w, 15);
+    assert(reveal.enabled && !pin.enabled && !open.enabled);
+    assert(![original accessibilityPerformPress] && !search.currentEditor);
+    id match = child(w, @"lil.choice.102");
+    assert(![match isAccessibilitySelected]);
+
+    // Return selects the only match, retiring Reveal before another click.
+    assert([w.contentView handleKey:key(w, 48, @"\x19", NSEventModifierFlagShift)]);
+    assert(search.currentEditor == editor(w) && [editor(w).string isEqual:@"Photography"]);
+    [editor(w) interpretKeyEvents:@[key(w, 36, @"\r", 0)]];
+    assert([match isAccessibilitySelected] && w.contentView.accessibilityFocusedUIElement == match);
+    assert(!reveal.window && !reveal.action && !reveal.target && pin.enabled && open.enabled);
+    NSMenu *menu = menuForRow(w, match);
+    assert([menu itemWithTag:16].enabled && [menu itemWithTag:17].enabled);
+    activate(open);
+    assert(back.enabled && !open.enabled && !search.stringValue.length);
+    assert(![match accessibilityPerformPress]);
+    // Both first rows offer Pin with the same tag, title and bounds.
+    // An outstanding menu for the parent must not pin a file in the child.
+    [menu performActionForItemAtIndex:[menu indexOfItemWithTag:16]];
+    assert([pin.accessibilityLabel isEqual:@"Pin"]);
+    activate(back);
+    assert(!back.enabled && open.enabled && [search.stringValue isEqual:@"Photography"]);
+    id restored = child(w, @"lil.choice.102");
+    assert([restored isAccessibilitySelected]);
+    menu = menuForRow(w, restored);
+    [menu performActionForItemAtIndex:[menu indexOfItemWithTag:16]];
+    assert([pin.accessibilityLabel isEqual:@"Unpin"]);
+}
+
 static void notes(NSWindow *w) {
     NSEventModifierFlags cmd = NSEventModifierFlagCommand;
     // The native Pin button takes focus without replacing the document.
@@ -196,6 +238,7 @@ static void check(void) {
         void (*run)(NSWindow *);
         if ([w.title isEqual:@"Calculator"]) run = calculator;
         else if ([w.title isEqual:@"Settings"]) run = NSWidth(w.contentView.bounds) < 620 ? settings : wideSettings;
+        else if ([w.title isEqual:@"Files"]) run = files;
         else if ([w.title isEqual:@"Notes"]) run = notes;
         else if ([w.title isEqual:@"Spring playground"]) run = playground;
         else continue;

@@ -7,19 +7,38 @@ use lil_ui::layout::{
 };
 use lil_ui::{
     Align::{Center, Left, Right},
-    ButtonStyle, Color, Control, Icon, Rect, Ui,
+    ButtonFace, Color, Control, Icon, Rect, Symbol, SystemStyle, Ui,
 };
 
+const BACK: u32 = 2;
 pub const SEARCH: u32 = 3;
-const TEXT: Color = Color::rgb(0xf2f5fa);
-const MUTED: Color = Color::rgb(0x9ba9bb);
-const ACCENT: Color = Color::rgb(0x79baff);
-const GOLD: Color = Color::rgb(0xffcb68);
-const SURFACE: Color = Color::rgb(0x171c24);
-const PANEL: Color = Color::rgb(0x202631);
-const LINE: Color = Color::rgb(0x303845);
-const ACTIVE: Color = Color::rgb(0x274976);
+const REVEAL: u32 = 15;
+const PIN: u32 = 16;
+const OPEN: u32 = 17;
 const PIN_SIZE: f32 = 12.;
+
+fn portable_style() -> SystemStyle {
+    SystemStyle {
+        window: Color::rgb(0x202631),
+        content: Color::rgb(0x171c24),
+        text: Color::rgb(0xf2f5fa),
+        secondary: Color::rgb(0x9ba9bb),
+        separator: Color::rgb(0x303845),
+        accent: Color::rgb(0x79baff),
+        selection: Color::rgb(0x274976),
+        selected_text: Color::rgb(0xffffff),
+        blue: Color::rgb(0x79baff),
+        green: Color::rgb(0x7bdbbb),
+        orange: Color::rgb(0xffb05e),
+        purple: Color::rgb(0xc0a4ff),
+        red: Color::rgb(0xff8987),
+        focus: Color::rgb(0x79baff),
+        body: 13.,
+        caption: 11.,
+        dark: true,
+        ..SystemStyle::default()
+    }
+}
 
 pub struct Layout {
     side: Rect,
@@ -40,19 +59,35 @@ impl Layout {
         let [side, main] = row(
             bounds,
             0.,
-            [Fixed((bounds.w * 0.22).clamp(160., 222.)), Weight(1.)],
+            [
+                Fixed((bounds.w * 0.22).round().clamp(168., 236.)),
+                Weight(1.),
+            ],
         );
-        let [_, title, headings, body, footer] = column(
-            pad(main, 12.),
+        // Fit eight complete rows at minimum height and thirteen at launch.
+        let (bar, gap, actions) = if bounds.h < 500. {
+            (60., 4., 52.)
+        } else {
+            (66., 8., 64.)
+        };
+        let [title, headings, _, body, _, footer] = column(
+            main,
             0.,
-            [Fixed(34.), Fixed(60.), Fixed(34.), Weight(1.), Fixed(50.)],
+            [
+                Fixed(bar),
+                Fixed(32.),
+                Fixed(gap),
+                Weight(1.),
+                Fixed(gap),
+                Fixed(actions),
+            ],
         );
-        let [list, rail] = row(body, 0., [Weight(1.), Fixed(10.)]);
+        let [_, list, rail] = row(body, 0., [Fixed(12.), Weight(1.), Fixed(12.)]);
         let pins = Rect::new(
-            side.x + 12.,
-            side.y + 192.,
-            side.w - 24.,
-            (side.h - 238.).clamp(0., 192.),
+            side.x + 10.,
+            side.y + 170.,
+            side.w - 20.,
+            (side.h - 240.).clamp(0., 180.),
         );
         Self {
             side,
@@ -73,33 +108,42 @@ impl Layout {
         let r = self.rail;
         let height = (r.h * r.h / (max as f32 + r.h)).clamp(26_f32.min(r.h), r.h);
         let y = r.y + (r.h - height) * (b.list.offset() / max) as f32;
-        Some(Rect::new(r.x + 4., y, 5., height))
-    }
-}
-
-fn style(fill: Color, text: Color) -> ButtonStyle {
-    ButtonStyle {
-        fill,
-        text,
-        focus: ACCENT,
-        size: 13.,
-        radius: 7.,
-        bold: true,
+        Some(Rect::new(r.x + 3., y, 6., height))
     }
 }
 
 // Keep the interactive background live between layout passes. Each caller
 // draws its own icons and text over it using the same layout as the list.
-fn control(ui: &mut Ui<Command>, id: u32, r: Rect, control: Control<Command>, fill: Color) {
+fn control(
+    ui: &mut Ui<Command>,
+    id: u32,
+    r: Rect,
+    control: Control<Command>,
+    fill: Color,
+    s: &SystemStyle,
+) {
+    let focus = if fill == s.selection {
+        s.selected_text.opacity(0.75)
+    } else {
+        s.focus
+    };
+    let light = !s.dark;
+    let ink = s.text;
     ui.custom(id, r, control, move |scene, state| {
         let border = if state.input.focused { 2. } else { 0. };
-        scene.quad(state.rect, state.background(fill), 7., border, ACCENT);
+        let background = if light && state.highlight > 0. {
+            fill.mix(ink, state.highlight * 0.55)
+        } else {
+            state.background(fill)
+        };
+        scene.quad(state.rect, background, 7., border, focus);
     });
 }
 
 fn columns(r: Rect) -> [Rect; 3] {
     // The active sort and its direction stay visible even at minimum width.
-    let (kind, size) = if r.w > 500. { (90., 86.) } else { (62., 70.) };
+    let kind = (r.w * 0.2).round().clamp(80., 200.);
+    let size = (r.w * 0.16).round().clamp(84., 136.);
     row(pad(r, 12.), 0., [Weight(1.), Fixed(kind), Fixed(size)])
 }
 
@@ -158,92 +202,150 @@ fn pin_name(folder: &Folder, name: &str, width: f32) -> String {
     label
 }
 
-fn item_icon(ui: &mut Ui<Command>, r: Rect, entry: &Entry) -> Rect {
-    let color = match entry.kind {
-        "Folder" => ACCENT,
-        "PDF" => Color::rgb(0xff8987),
-        "Table" => Color::rgb(0x7bdbbb),
-        "Image" => Color::rgb(0xc0a4ff),
-        "Audio" => GOLD,
-        "Video" => Color::rgb(0xf29bc5),
-        _ => MUTED,
+fn item_icon(
+    ui: &mut Ui<Command>,
+    r: Rect,
+    entry: &Entry,
+    selected: bool,
+    s: &SystemStyle,
+) -> Rect {
+    let (symbol, color) = match entry.kind {
+        "Folder" => ("folder.fill", s.blue),
+        "PDF" => ("doc.richtext", s.red),
+        "Table" => ("tablecells", s.green),
+        "Image" => ("photo.fill", s.purple),
+        "Audio" => ("waveform", s.orange),
+        "Video" => ("film", s.purple),
+        "Text" => ("doc.text", s.secondary),
+        "Archive" => ("archivebox.fill", s.orange),
+        "Link" => ("link", s.blue),
+        _ => ("doc", s.secondary),
+    };
+    let fallback = if entry.folder() {
+        Icon::Folder
+    } else {
+        Icon::File
     };
     let [icon, name] = row(r, 9., [Fixed(19.), Weight(1.)]);
-    ui.icon(
-        if entry.folder() {
-            Icon::Folder
-        } else {
-            Icon::File
-        },
+    ui.symbol(
+        Symbol::new(symbol).fallback(fallback),
         icon,
-        color,
+        if selected { s.selected_text } else { color },
     );
     name
 }
 
-fn item(ui: &mut Ui<Command>, r: Rect, entry: &Entry, bold: bool) {
-    let name = item_icon(ui, r, entry);
-    ui.ellipsized_text(name, &entry.name, 13., TEXT, bold, Left);
+fn item(ui: &mut Ui<Command>, r: Rect, entry: &Entry, selected: bool, s: &SystemStyle) {
+    let name = item_icon(ui, r, entry, selected, s);
+    let text = if selected { s.selected_text } else { s.text };
+    ui.ellipsized_text(name, &entry.name, s.body, text, false, Left);
 }
 
-fn sidebar(ui: &mut Ui<Command>, b: &Browser, p: &Layout) {
+fn sidebar(ui: &mut Ui<Command>, b: &Browser, p: &Layout, s: &SystemStyle) {
     let f = &b.folder;
-    ui.fill(p.side, PANEL, 0.);
-    let [_, brand, all, folders, _] = column(
-        pad(p.side, 12.),
-        6.,
-        [Fixed(30.), Fixed(52.), Fixed(34.), Fixed(34.), Weight(1.)],
+    let surface = s.window.mix(s.text, 0.04);
+    ui.fill(p.side, surface, 0.);
+    ui.fill(
+        Rect::new(p.side.right() - 1., p.side.y, 1., p.side.h),
+        s.separator,
+        0.,
     );
-    let [logo, title] = row(pad(brand, 10.), 9., [Fixed(24.), Weight(1.)]);
-    ui.icon(Icon::Folder, logo, ACCENT);
-    ui.label(1, title, "Files", 20., TEXT, true, Left);
-    for (id, r, label, action, on) in [
-        (7, all, "All items", Command::ShowAll, !f.folders_only),
-        (8, folders, "Folders", Command::Folders, f.folders_only),
+    // Leave the top of the source list clear for the system window buttons.
+    let [_, heading, all, folders] = column(
+        pad(p.side, 10.),
+        2.,
+        [Fixed(46.), Fixed(28.), Fixed(34.), Fixed(34.)],
+    );
+    ui.label(
+        1,
+        pad(heading, 10.),
+        "Browse",
+        s.caption,
+        s.secondary,
+        true,
+        Left,
+    );
+    let highlight = surface.mix(s.text, if s.dark { 0.15 } else { 0.08 });
+    for (id, r, label, icon, action, on) in [
+        (
+            7,
+            all,
+            "All items",
+            Symbol::new("square.stack.3d.up").fallback(Icon::File),
+            Command::ShowAll,
+            !f.folders_only,
+        ),
+        (
+            8,
+            folders,
+            "Folders",
+            Symbol::new("folder").fallback(Icon::Folder),
+            Command::Folders,
+            f.folders_only,
+        ),
     ] {
         control(
             ui,
             id,
             r,
             Control::choice(label, on, action),
-            if on { ACTIVE } else { PANEL },
+            if on { highlight } else { surface },
+            s,
         );
-        ui.text(
-            pad(r, 13.),
-            label,
-            13.,
-            if on { TEXT } else { MUTED },
-            on,
-            Left,
-        );
+        let [glyph, name] = row(pad(r, 10.), 9., [Fixed(18.), Weight(1.)]);
+        ui.symbol(icon, glyph, s.accent);
+        ui.text(name, label, s.body, s.text, on && s.increase_contrast, Left);
     }
 
-    let dropping = b.drag.dragging() && f.pins.len() < PIN_LIMIT;
-    ui.quad(
-        p.pins,
-        if dropping { ACTIVE } else { SURFACE },
-        10.,
-        1.,
-        if dropping { ACCENT } else { LINE },
+    pins(ui, b, p.pins, surface, s);
+    let (source, symbol) = if b.is_sample() {
+        ("Sample library", "books.vertical")
+    } else {
+        ("Read only", "lock")
+    };
+    let source_rect = Rect::new(p.side.x + 20., p.footer.y, p.side.w - 32., p.footer.h);
+    let [icon, text] = row(source_rect, 9., [Fixed(17.), Weight(1.)]);
+    ui.symbol(
+        Symbol::new(symbol).fallback(Icon::Folder),
+        icon,
+        s.secondary,
     );
-    let [head, slots, _] = column(pad(p.pins, 6.), 0., [Fixed(40.), Fixed(136.), Weight(1.)]);
-    let [star, label] = row(pad(head, 7.), 7., [Fixed(16.), Weight(1.)]);
-    ui.icon(Icon::Star, star, GOLD);
+    ui.label(10, text, source, s.caption + 1., s.secondary, false, Left);
+}
+
+fn pins(ui: &mut Ui<Command>, b: &Browser, area: Rect, surface: Color, s: &SystemStyle) {
+    let f = &b.folder;
+    let full = f.pins.len() == PIN_LIMIT;
+    let dropping = b.drag.dragging() && !full && b.held.is_some_and(|id| !f.pins.contains(&id));
+    let background = if dropping {
+        let tint = surface.mix(s.accent, 0.1);
+        ui.quad(area, tint, 9., 1., s.accent);
+        tint
+    } else {
+        surface
+    };
+    let [head, slots] = column(area, 0., [Fixed(30.), Fixed(34. * PIN_LIMIT as f32)]);
+    let title = if dropping {
+        "Drop to pin"
+    } else if full {
+        "Pinned here (full)"
+    } else {
+        "Pinned here"
+    };
     ui.label(
         9,
-        label,
-        if dropping {
-            "Drop to pin"
-        } else {
-            "Pinned here"
-        },
-        12.,
-        TEXT,
+        pad(head, 10.),
+        title,
+        s.caption,
+        if dropping { s.accent } else { s.secondary },
         true,
         Left,
     );
     if f.pins.is_empty() {
-        ui.text(slots, "Drag items here", 12., MUTED, false, Center);
+        let [first] = column(slots, 0., [Fixed(34.)]);
+        let [icon, hint] = row(pad(first, 10.), 9., [Fixed(18.), Weight(1.)]);
+        ui.symbol(Symbol::new("pin").fallback(Icon::Star), icon, s.secondary);
+        ui.text(hint, "Drag items here", PIN_SIZE, s.secondary, false, Left);
     }
     for (&id, r) in f
         .pins
@@ -256,60 +358,42 @@ fn sidebar(ui: &mut Ui<Command>, b: &Browser, p: &Layout) {
             id | (1 << 31),
             r,
             Control::button(&file.name, Command::Jump(id)),
-            SURFACE,
+            background,
+            s,
         );
-        let name = item_icon(ui, pad(r, 6.), file);
+        let name = item_icon(ui, pad(r, 10.), file, false, s);
         ui.ellipsized_text(
             name,
             pin_name(f, &file.name, name.w),
             PIN_SIZE,
-            TEXT,
+            s.text,
             false,
             Left,
         );
     }
-    let source = if b.is_sample() {
-        "Sample library"
-    } else {
-        "Read only"
-    };
-    ui.label(
-        10,
-        Rect::new(22., p.side.bottom() - 42., p.side.w - 30., 36.),
-        source,
-        12.,
-        MUTED,
-        false,
-        Left,
-    );
 }
 
-fn toolbar(ui: &mut Ui<Command>, b: &Browser, p: &Layout) {
+fn toolbar(ui: &mut Ui<Command>, b: &Browser, p: &Layout, s: &SystemStyle) {
     let f = &b.folder;
     let [back, title, search] = row(
-        p.title.inset(12.),
-        10.,
-        [Fixed(32.), Weight(1.), Fixed((p.title.w * 0.36).min(240.))],
+        p.title.inset(16.),
+        12.,
+        [
+            Fixed(36.),
+            Weight(1.),
+            Fixed((p.title.w * 0.36).round().clamp(180., 240.)),
+        ],
     );
-    control(
-        ui,
-        2,
+    ui.system_button(
+        BACK,
         back,
         Control::button("Back", Command::Back).enabled(b.can_go_back()),
-        LINE,
+        ButtonFace::Symbol("chevron.left"),
     );
-    ui.icon(
-        Icon::ChevronLeft,
-        back.inset(8.),
-        if b.can_go_back() {
-            TEXT
-        } else {
-            MUTED.opacity(0.45)
-        },
-    );
-    ui.ellipsized_label(4, title, &f.title, 20., TEXT, true, Left);
-    ui.field(SEARCH, search, &f.query, "Search this folder");
+    ui.ellipsized_label(4, title, &f.title, s.body + 5., s.text, true, Left);
+    ui.search(SEARCH, search, &f.query, "Search this folder");
     let [name, kind, size] = columns(Rect {
+        x: p.list.x,
         w: p.list.w,
         ..p.headings
     });
@@ -326,11 +410,9 @@ fn toolbar(ui: &mut Ui<Command>, b: &Browser, p: &Layout) {
         } else {
             (" ↑", ", ascending")
         };
-        // Leave space around each heading for its focus ring. The final
-        // column uses the right margin to keep the size values aligned.
-        let mut hit = r.translated(-6., 0.);
+        let mut hit = r.translated(-8., 0.);
         if align == Right {
-            hit.w += 12.;
+            hit.w += 16.;
         }
         control(
             ui,
@@ -341,18 +423,43 @@ fn toolbar(ui: &mut Ui<Command>, b: &Browser, p: &Layout) {
                 selected,
                 Command::Sort(key),
             ),
-            SURFACE,
+            s.content,
+            s,
         );
-        ui.text(
-            pad(hit, 6.),
-            format!("{text}{arrow}"),
-            12.,
-            if selected { ACCENT } else { MUTED },
-            true,
-            align,
-        );
+        if key != Sort::Name {
+            ui.fill(
+                Rect::new(hit.x, hit.y + 8., 1., hit.h - 16.),
+                s.separator,
+                0.,
+            );
+        }
+        let ink = if selected { s.text } else { s.secondary };
+        let caption = s.caption + 1.;
+        if selected && ui.system_style().is_some() {
+            let [label, indicator] = row(pad(hit, 8.), 4., [Weight(1.), Fixed(11.)]);
+            let symbol = if f.descending {
+                "chevron.down"
+            } else {
+                "chevron.up"
+            };
+            ui.symbol(Symbol::new(symbol), indicator, ink);
+            ui.text(label, text, caption, ink, true, align);
+        } else {
+            ui.text(
+                pad(hit, 8.),
+                format!("{text}{arrow}"),
+                caption,
+                ink,
+                true,
+                align,
+            );
+        }
     }
-    ui.fill(Rect::new(p.list.x, p.list.y - 1., p.list.w, 1.), LINE, 0.);
+    ui.fill(
+        Rect::new(p.headings.x, p.headings.bottom() - 1., p.headings.w, 1.),
+        s.separator,
+        0.,
+    );
 }
 
 fn size(bytes: u64) -> String {
@@ -361,113 +468,162 @@ fn size(bytes: u64) -> String {
         0..=999 => format!("{bytes} B"),
         1_000..=999_999 => format!("{:.0} KB", n / 1e3),
         1_000_000..=999_999_999 => format!("{:.1} MB", n / 1e6),
-        _ => format!("{:.1} GB", n / 1e9),
+        _ if n < 1e12 => format!("{:.1} GB", n / 1e9),
+        _ if n < 1e15 => format!("{:.1} TB", n / 1e12),
+        _ if n < 1e18 => format!("{:.1} PB", n / 1e15),
+        _ => format!("{:.1} EB", n / 1e18),
     }
 }
 
-fn footer(ui: &mut Ui<Command>, b: &Browser, p: &Layout) {
+fn footer(ui: &mut Ui<Command>, b: &Browser, p: &Layout, s: &SystemStyle) {
     let f = &b.folder;
-    ui.fill(Rect { h: 1., ..p.footer }, LINE, 0.);
+    ui.fill(Rect { h: 1., ..p.footer }, s.separator, 0.);
+    let [_, actions, _] = column(pad(p.footer, 16.), 0., [Weight(1.), Fixed(32.), Weight(1.)]);
     let [count, reveal, pin, open] = row(
-        p.footer.inset(9.),
-        7.,
-        [Weight(1.), Fixed(76.), Fixed(70.), Fixed(75.)],
+        actions,
+        8.,
+        [Weight(1.), Fixed(76.), Fixed(68.), Fixed(76.)],
     );
-    let total = if f.len() >= 1000 {
-        format!("{},{:03}", f.len() / 1000, f.len() % 1000)
-    } else {
-        f.len().to_string()
-    };
-    ui.label(
-        14,
-        count,
-        format!("{total} {}", if f.len() == 1 { "item" } else { "items" }),
-        12.,
-        MUTED,
-        false,
-        Left,
-    );
-    let visible = f
-        .selected_row()
-        .is_some_and(|i| b.list.visible(0).contains(&i));
-    if !visible && f.selected.is_some() {
-        ui.button(15, reveal, "Reveal", Command::Reveal, style(PANEL, ACCENT));
+    let mut total = f.len().to_string();
+    let mut end = total.len();
+    while end > 3 {
+        end -= 3;
+        total.insert(end, ',');
+    }
+    total.push_str(if f.len() == 1 { " item" } else { " items" });
+    let hidden = f
+        .selected
+        .filter(|&id| f.row(id).is_none_or(|i| !b.list.visible(0).contains(&i)));
+    if hidden.is_some() {
+        total.push_str(if f.active().is_some() {
+            " · 1 selected"
+        } else {
+            " · Selection hidden"
+        });
+    }
+    ui.ellipsized_label(14, count, total, s.caption + 1., s.secondary, false, Left);
+    if let Some(id) = hidden {
+        ui.system_button(
+            REVEAL,
+            reveal,
+            Control::button("Reveal", Command::Reveal),
+            ButtonFace::Push,
+        );
+        ui.context_item_for(id, p.list, REVEAL, Some("scope"));
     }
     let pinned = f.active().is_some_and(|id| f.pins.contains(&id));
     let can_pin = f.active().is_some() && (pinned || f.pins.len() < PIN_LIMIT);
-    ui.button_enabled(
-        16,
+    ui.system_button(
+        PIN,
         pin,
-        if pinned { "Unpin" } else { "Pin" },
-        Command::Pin,
-        style(LINE, TEXT),
-        can_pin,
+        Control::button(if pinned { "Unpin" } else { "Pin" }, Command::Pin).enabled(can_pin),
+        ButtonFace::Push,
     );
-    ui.button_enabled(
-        17,
+    ui.system_button(
+        OPEN,
         open,
-        "Open",
-        Command::Open,
-        style(Color::rgb(0x2a60ab), TEXT),
-        b.can_open(),
+        Control::button("Open", Command::Open).enabled(b.can_open()),
+        ButtonFace::Prominent,
     );
+}
+
+fn list(ui: &mut Ui<Command>, b: &Browser, p: &Layout, s: &SystemStyle) {
+    let f = &b.folder;
+    if f.len() == 0 {
+        let (symbol, message) = if f.count() == 0 {
+            (Symbol::new("folder").fallback(Icon::Folder), "Empty folder")
+        } else {
+            (
+                Symbol::new("magnifyingglass").fallback(Icon::Search),
+                "No matching items",
+            )
+        };
+        let [_, icon, text, _] =
+            column(p.list, 6., [Weight(1.), Fixed(34.), Fixed(26.), Weight(1.)]);
+        ui.symbol(symbol, icon, s.secondary);
+        ui.label(18, text, message, s.body + 1., s.secondary, true, Center);
+    }
+    let stripe = s.content.mix(s.text, if s.dark { 0.06 } else { 0.035 });
+    for (id, r) in b.rows() {
+        let entry = f.entry(id).unwrap();
+        let chosen = f.selected == Some(id);
+        let pinned = f.pins.contains(&id);
+        let file_size = (!entry.folder()).then(|| size(entry.bytes));
+        let mut description = format!("{}, {}", entry.name, entry.kind);
+        if let Some(size) = &file_size {
+            description.push_str(", ");
+            description.push_str(size);
+        }
+        if pinned {
+            description.push_str(", pinned");
+        }
+        let fill = if chosen {
+            // The menu acts on the selection. Constrain it to the visible
+            // part of that row, including while the list is scrolling.
+            ui.context_item_for(id, r, OPEN, Some("folder"));
+            ui.context_item_for(id, r, PIN, Some(if pinned { "pin.slash" } else { "pin" }));
+            s.selection
+        } else if f.row(id).is_some_and(|i| i % 2 != 0) {
+            stripe
+        } else {
+            s.content
+        };
+        control(
+            ui,
+            id,
+            r,
+            Control::choice(description, chosen, Command::Select(id)),
+            fill,
+            s,
+        );
+        let [mut name, kind, bytes] = columns(r);
+        name.w -= 12.;
+        if pinned {
+            name.w -= 22.;
+            let pin = Rect::new(name.right() + 4., r.y, 14., r.h);
+            ui.symbol(
+                Symbol::new("pin.fill").fallback(Icon::Star),
+                pin,
+                if chosen { s.selected_text } else { s.accent },
+            );
+        }
+        item(ui, name, entry, chosen, s);
+        let meta = if chosen { s.selected_text } else { s.secondary };
+        ui.text(kind, entry.kind, s.body, meta, false, Left);
+        if let Some(size) = file_size {
+            ui.text(bytes, size, s.body, meta, false, Right);
+        } else {
+            ui.symbol(
+                Symbol::new("chevron.right").fallback(Icon::ChevronRight),
+                Rect::new(bytes.right() - 10., r.y, 10., r.h),
+                meta,
+            );
+        }
+    }
 }
 
 pub fn draw(ui: &mut Ui<Command>, b: &Browser) {
     let p = Layout::new(ui.bounds());
-    let f = &b.folder;
-    ui.fill(ui.bounds(), SURFACE, 0.);
-    sidebar(ui, b, &p);
-    toolbar(ui, b, &p);
-    ui.with_clip(p.list, |ui| {
-        if f.len() == 0 {
-            let message = if f.count() == 0 {
-                "Empty folder"
-            } else {
-                "No matching items"
-            };
-            ui.label(18, p.list, message, 15., MUTED, false, Center);
-        }
-        for (id, r) in b.rows() {
-            let entry = f.entry(id).unwrap();
-            let chosen = f.selected == Some(id);
-            let description = format!("{}, {}", entry.name, entry.kind);
-            control(
-                ui,
-                id,
-                r,
-                Control::choice(description, chosen, Command::Select(id)),
-                if chosen { ACTIVE } else { SURFACE },
-            );
-            let [mut name, kind, bytes] = columns(r);
-            if f.pins.contains(&id) {
-                name.w -= 24.;
-                ui.icon(Icon::Star, Rect::new(name.right(), r.y, 15., r.h), GOLD);
-            }
-            item(ui, name, entry, chosen);
-            let meta = if chosen { TEXT } else { MUTED };
-            ui.text(kind, entry.kind, 12., meta, false, Left);
-            if entry.folder() {
-                ui.icon(
-                    Icon::ChevronRight,
-                    Rect::new(bytes.right() - 14., r.y, 14., r.h),
-                    meta,
-                );
-            } else {
-                ui.text(bytes, size(entry.bytes), 12., meta, false, Right);
-            }
-        }
-    });
-    if let Some(thumb) = p.thumb(b) {
-        ui.fill(thumb, MUTED.opacity(0.6), 2.5);
+    let mut s = ui.system_style().unwrap_or_else(portable_style);
+    s.caption = s.caption.max(11.);
+    if s.increase_contrast {
+        s.secondary = s.text;
+        s.separator = s.text.opacity(0.55);
     }
-    footer(ui, b, &p);
+    ui.fill(ui.bounds(), s.content, 0.);
+    sidebar(ui, b, &p, &s);
+    toolbar(ui, b, &p, &s);
+    ui.with_clip(p.list, |ui| list(ui, b, &p, &s));
+    if let Some(thumb) = p.thumb(b) {
+        ui.fill(thumb, s.secondary.opacity(0.7), 3.);
+    }
+    footer(ui, b, &p, &s);
     if let Some(sample) = b.drag.sample().filter(|s| s.dragging)
-        && let Some(entry) = b.held.and_then(|id| f.entry(id))
+        && let Some(entry) = b.held.and_then(|id| b.folder.entry(id))
     {
         let [x, y] = sample.position;
         let ghost = Rect::new(x, y, 194., ROW);
-        ui.quad(ghost, PANEL, 8., 1., ACCENT);
-        item(ui, pad(ghost, 9.), entry, true);
+        ui.quad(ghost, s.window, 8., 1., s.accent);
+        item(ui, pad(ghost, 9.), entry, false, &s);
     }
 }

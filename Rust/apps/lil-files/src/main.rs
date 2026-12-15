@@ -116,6 +116,16 @@ impl App for Browser {
             Event::Edit { id: SEARCH, text } => self.filter(text.clone(), self.folder.folders_only),
             Event::Submit(SEARCH) => return self.apply(First).is_ok(),
             Event::Key(key)
+                if key.key == Key::Char('f')
+                    && key.command
+                    && !key.shift
+                    && !key.control
+                    && !key.alt
+                    && !key.repeated =>
+            {
+                self.focus = Some(SEARCH);
+            }
+            Event::Key(key)
                 if key.key == Key::Escape
                     && (self.drag.captured() || self.thumb_grab.is_some()) =>
             {
@@ -150,6 +160,12 @@ impl Browser {
     fn pointer(&mut self, input: Input, cx: Context) -> bool {
         let p = Layout::new(cx.bounds);
         match input {
+            Input::Activate(_) => {
+                // Native buttons and the search field bypass canvas presses.
+                // Their clicks still interrupt a pending row double-click.
+                self.last_click = None;
+                false
+            }
             Input::Press { x, y } => {
                 self.drag.cancel();
                 self.held = self.hit(x, y);
@@ -245,6 +261,7 @@ fn main() -> Result<(), String> {
         .map(|arg| arg.into_string().map_err(|_| "Invalid option"))
         .collect::<Result<Vec<_>, _>>()?;
     Window::new("Files", 960., 646.)
+        .unified_titlebar()
         .min_size(640., 440.)
         .run_with(Browser::new(path)?, options)
 }

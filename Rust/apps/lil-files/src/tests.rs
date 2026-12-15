@@ -1,10 +1,118 @@
 use super::*;
-use lil_ui::{Rect, Role, Runtime, scene};
+use lil_ui::{ButtonFace, Color, Icon, Rect, Role, Runtime, SystemStyle, Widget, scene};
 
 const NOW: Duration = Duration::ZERO;
 
 fn runtime() -> Runtime<Browser> {
     Runtime::new(Browser::new(None).unwrap(), 960., 628.)
+}
+
+#[test]
+fn system_search_and_menu_actions_follow_the_folder_selection() {
+    let mut rt = Runtime::new(Browser::new(None).unwrap(), 640., 440.);
+    assert!(rt.system_controls().menu().is_empty());
+    assert!(rt.system_controls().widget(SEARCH).is_none());
+    rt.set_system_style(Some(SystemStyle::default()));
+    let controls = rt.system_controls();
+    assert_eq!(controls.widget(SEARCH), Some(Widget::Search));
+    assert_eq!(
+        controls.widget(17),
+        Some(Widget::Button(ButtonFace::Prominent))
+    );
+    assert_eq!(controls.widget(FIRST_ID), None);
+    assert_eq!(rt.model().list.visible(0), 0..8);
+
+    let find = KeyPress {
+        command: true,
+        ..KeyPress::new(Key::Char('f'))
+    };
+    rt.input(NOW, Event::Key(find));
+    assert_eq!(rt.focused(), Some(SEARCH));
+    rt.invoke(NOW, "filter", Some("Photography")).unwrap();
+    assert_eq!(rt.field_value(SEARCH), Some("Photography"));
+    assert_eq!(rt.focused(), Some(SEARCH));
+    let [reveal] = rt.system_controls().menu() else {
+        panic!("only Reveal is available")
+    };
+    assert_eq!((reveal.owner, reveal.target), (FIRST_ID, 15));
+    assert_eq!(
+        rt.system_controls().widget(15),
+        Some(Widget::Button(ButtonFace::Push))
+    );
+    rt.input(NOW, Event::Submit(SEARCH));
+    assert_eq!(rt.system_controls().widget(15), None);
+    let [open, pin] = rt.system_controls().menu() else {
+        panic!("expected Open and Pin")
+    };
+    let owner = FIRST_ID + 2;
+    assert_eq!((open.owner, open.target), (owner, 17));
+    assert_eq!((pin.owner, pin.target), (owner, 16));
+    let previous = *pin;
+
+    // A menu over the first row in the child can have the same title, target
+    // and frame as its parent's. Its distinct owner invalidates the old menu.
+    rt.input(NOW, Event::Input(Input::Activate(17)));
+    let child = rt.system_controls().menu()[1];
+    assert_eq!(child.bounds, previous.bounds);
+    assert_eq!(child.target, previous.target);
+    assert_ne!(child.owner, previous.owner);
+    assert_eq!(rt.field_value(SEARCH), Some(""));
+    rt.input(NOW, Event::Input(Input::Activate(2)));
+    assert_eq!(rt.system_controls().menu()[1], previous);
+    assert_eq!(rt.field_value(SEARCH), Some("Photography"));
+    rt.input(NOW, Event::Input(Input::Activate(16)));
+    assert_eq!(rt.system_controls().menu()[1].symbol, Some("pin.slash"));
+}
+
+#[test]
+fn selected_symbol_and_context_menu_share_the_scrolled_row_clip() {
+    let mut rt = runtime();
+    let row = rt.bounds(FIRST_ID).unwrap();
+    rt.input(
+        NOW,
+        Event::Scroll {
+            x: row.x + 1.,
+            y: row.y + 1.,
+            delta: ROW / 2.,
+        },
+    );
+    let clipped = rt.bounds(FIRST_ID).unwrap();
+    assert_eq!(clipped.h, ROW / 2.);
+    for dark in [false, true] {
+        let ink = if dark {
+            Color::rgb(0xffffff)
+        } else {
+            Color::rgb(0x112233)
+        };
+        rt.set_system_style(Some(SystemStyle {
+            dark,
+            selected_text: ink,
+            selection: Color::rgb(0x3366aa),
+            ..SystemStyle::default()
+        }));
+        assert_eq!(rt.bounds(FIRST_ID), Some(clipped));
+        let menu = rt.system_controls().menu();
+        assert_eq!(menu.len(), 2);
+        assert!(
+            menu.iter()
+                .all(|m| m.bounds == clipped && m.owner == FIRST_ID)
+        );
+        let slot = rt
+            .draw(NOW)
+            .commands()
+            .iter()
+            .find_map(|c| match c {
+                scene::Command::Symbol { symbol, slot } if symbol.name == "folder.fill" => {
+                    Some(*slot)
+                }
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(slot.icon, Some(Icon::Folder));
+        assert_eq!(slot.fill, ink);
+        assert_eq!(slot.bounds.intersection(clipped), Some(slot.clip));
+        assert!(slot.clip.h < slot.bounds.h);
+    }
 }
 
 #[test]
@@ -339,8 +447,16 @@ fn a_click_elsewhere_interrupts_a_folder_double_click() {
     }
     assert!(!rt.model().can_go_back());
     let (x, y) = at;
+    rt.input(
+        Duration::from_millis(260),
+        Event::Input(Input::Activate(16)),
+    );
     for input in [Input::Press { x, y }, Input::Release { x, y }] {
         rt.input(Duration::from_millis(310), Event::Input(input));
+    }
+    assert!(!rt.model().can_go_back());
+    for input in [Input::Press { x, y }, Input::Release { x, y }] {
+        rt.input(Duration::from_millis(380), Event::Input(input));
     }
     assert!(rt.model().can_go_back());
 }
