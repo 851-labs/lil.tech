@@ -1,16 +1,18 @@
-name: main
+name: deploy site
 
-# Everything GitHub runs for a merge to main. pr.yml runs what happens before one.
-# - changes: whether the merge touches the site (`.github/actions/changes`).
+# The local Git hook checks code. GitHub handles site deployments.
+# - changes: whether the push touches the site (`.github/actions/changes`).
 # - deploy: the site (`Web/site`) to staging (staging.lil.tech), then prod (lil.tech), checking
-#   each serves the merge (`.github/actions/check-deploy`).
+#   each serves the pushed commit (`.github/actions/check-deploy`).
 #
-# Nothing here is ever cancelled, so every merge is deployed: deploys queue in the order of the
-# merges (`queue: max` keeps up to 100 waiting, where the default keeps one and cancels the rest).
+# Deployments queue in push order, including direct pushes to main.
 
 on:
   push:
     branches: [main]
+    # Skip the runner entirely for engine, hook and documentation checkpoints.
+    # The changes action still checks the full diff for mixed pushes.
+    paths-ignore: ['Rust/**', 'docs/**', '.githooks/**', '*.md']
   # Deploys main again, whatever changed.
   workflow_dispatch:
 
@@ -53,7 +55,7 @@ jobs:
     name: deploy staging and prod
     needs: changes
     if: needs.changes.outputs.site == 'true'
-    # One deploy at a time, in the order of the merges.
+    # One deploy at a time, in the order of the pushes.
     concurrency:
       group: main-deploy
       cancel-in-progress: false
