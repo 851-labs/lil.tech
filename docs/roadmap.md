@@ -2,7 +2,7 @@
 
 # Building lil.tech
 
-The first thing we want to run is the current tab and pane demo in a native window with **zero third-party dependencies**. The engine can use our Rust crates, the standard library and APIs shipped with the OS. The multiplexer is its first app. A second app should be able to draw a window without knowing what a tab is.
+The [desktop](README.md#lil-desktop) is the first program built with [lil cargos](README.md#lil-cargos). It runs on our Rust crates, the standard library and APIs shipped with the OS. An app that draws its own window should be able to use those same crates without knowing what a tab is.
 
 ## 1. Make input predictable
 

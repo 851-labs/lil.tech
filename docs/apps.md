@@ -2,7 +2,9 @@
 
 # Apps and agents
 
-The proposed host manages tabs, panes and the lifetime of each app. The store ships an editable copy of the app’s source. An agent can use an app as it is, or edit the app when the operation you need doesn’t exist yet.
+The [lil desktop](README.md#lil-desktop) manages tabs and panes. An app owns its data and decides what you can do with it. If a mail app already has an archive command, an agent can call it. If you want a new way to filter your inbox, the agent needs access to the code.
+
+We want to support both compiled apps and apps that ship with editable source. Today the [sample inbox](experiments/mail-filter.md) can reload one trusted Rust file. Distributing whole apps through a store is still a proposal.
 
 **On this page**
 

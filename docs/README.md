@@ -1,10 +1,26 @@
-# lil.tech UI engine
+# lil.tech
 
-The prototype is a window manager. Open a tab, split a pane, then close it before it finishes opening. Focus changes immediately and the panes keep moving. We want that behavior to hold when each pane contains a real app.
+## lil cargos
+
+These are the Rust crates you can use to build a native app. You can use [a spring](../Rust/crates/lil-motion/src/lib.rs) on its own or draw a whole window with [lil-scene](../Rust/crates/lil-scene/src/lib.rs) and [lil-macos](../Rust/crates/lil-macos/src/lib.rs). The plan is to provide a standard set of controls and let you draw your own with the same primitives. Someone adding support for another OS should be able to write a backend without changing the app.
+
+## lil apps
+
+Apps can ship as binaries. We also want you to have the source so you or your agent can change how an app works while you use it. In the [sample inbox](experiments/mail-filter.md), you can edit the filter while writing a reply. The list updates and your draft stays put.
+
+## lil desktop
+
+`lil` is the desktop multiplexer. It runs apps in panes, groups panes into tabs and gives you and your agents the same [workspace commands](commands.md). Try closing a pane before it finishes opening. Focus moves immediately and the panes keep moving.
+
+## lilOS
+
+We haven’t decided what lilOS will be yet.
+
+## What runs today
 
 The Rust workspace builds **offline with zero third-party dependencies**. [lil-session](../Rust/crates/lil-session/src/lib.rs) handles workspace actions and time, [lil-layout](../Rust/crates/lil-layout/src/workspace.rs) calculates pane geometry and [lil-motion](../Rust/crates/lil-motion/src/lib.rs) moves the springs. All three run headless.
 
-On macOS, [lil-macos](../Rust/crates/lil-macos/src/lib.rs) opens the window with [AppKit](research/appkit.md), draws text with Core Text and presents each frame with Metal. We [compared the output](experiments/native-rendering.md#comparison-with-the-prototype) with the original [GPUI prototype](research/gpui.md).
+On macOS, [AppKit](research/appkit.md) opens the window, Core Text lays out text and Metal draws the frame. We [compared the output](experiments/native-rendering.md#comparison-with-the-prototype) with the original [GPUI prototype](research/gpui.md). The inbox is a local example. We haven’t built the app store yet.
 
 ## Start here
 
