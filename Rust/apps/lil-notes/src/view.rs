@@ -4,7 +4,7 @@ use lil_ui::layout::{
     Track::{Fixed, Weight},
     column, row,
 };
-use lil_ui::{Align, ButtonStyle, Color, Rect, Ui};
+use lil_ui::{Align, ButtonStyle, Color, Control, Rect, Ui};
 
 const PAPER: Color = Color::rgb(0x17181f);
 const SIDEBAR: Color = Color::rgb(0x202125);
@@ -185,22 +185,20 @@ fn note_row(ui: &mut Ui<Cmd>, rect: Rect, entry: &Entry, selected: bool) {
     let subtitle = lines.next().unwrap_or("No additional text");
     let background = if selected { SELECTED } else { SIDEBAR };
     // Inspection exposes control names. Keep the title and preview in the drawing only.
-    let state = if selected {
-        "Selected note"
-    } else {
-        "Open note"
-    };
     let pinned = if entry.pinned { ", pinned" } else { "" };
-    ui.button(
-        entry.editor_id() + 1,
-        rect,
-        format!("{state} {}{pinned}", entry.id),
+    let choice = Control::choice(
+        format!("Note {}{pinned}", entry.id),
+        selected,
         Cmd::Select(entry.id),
-        style(background, Color::TRANSPARENT),
     );
-    if selected {
-        ui.fill(Rect::new(rect.x, rect.y + 13., 3., rect.h - 26.), GOLD, 1.5);
-    }
+    ui.custom(entry.editor_id() + 1, rect, choice, move |scene, state| {
+        let border = if state.input.focused { 2. } else { 0. };
+        scene.quad(rect, state.background(background), 8., border, GOLD);
+        if selected {
+            let bar = Rect::new(rect.x, rect.y + 13., 3., rect.h - 26.);
+            scene.quad(bar, GOLD, 1.5, 0., Color::TRANSPARENT);
+        }
+    });
     let inner = inset_x(rect, 14.);
     let [_, top, lower, _] = column(inner, 0., [Fixed(7.), Weight(1.), Weight(1.), Fixed(7.)]);
     let [title_rect, star] = row(

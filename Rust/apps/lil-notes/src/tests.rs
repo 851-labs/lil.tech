@@ -1,6 +1,6 @@
 use super::*;
 use crate::view::{NEW, NEXT, PIN, PREVIOUS};
-use lil_ui::{Input, Rect, Runtime};
+use lil_ui::{Input, Rect, Role, Runtime};
 use std::time::Duration;
 
 const NOW: Duration = Duration::ZERO;
@@ -34,6 +34,24 @@ fn controls_and_editor_fit_at_minimum_and_wide_sizes() {
         }
         let editor = runtime.bounds(102).unwrap();
         assert!(editor.w > 290. && editor.h > 220.);
+    }
+}
+
+#[test]
+fn the_sidebar_exposes_the_selection_without_disclosing_note_previews() {
+    let mut rt = Runtime::new(Notes::default(), 824., 544.);
+    rt.invoke(NOW, "replace-note", Some("1 0 Private title\nPrivate body"))
+        .unwrap();
+    for (id, label) in [(105, "Note 2"), (103, "Note 1")] {
+        assert!(rt.input(NOW, Event::Input(Input::Activate(id))).handled);
+        assert!(!rt.inspect().contains("Private"));
+        let selected: Vec<_> = rt
+            .elements()
+            .iter()
+            .filter(|el| el.role == Role::Choice { selected: true })
+            .map(|el| (el.id, el.label.as_str()))
+            .collect();
+        assert_eq!(selected, [(id, label)]);
     }
 }
 
