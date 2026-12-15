@@ -15,8 +15,9 @@ enum {
     LilColumnCursor = 16, LilRowCursor = 32,
 };
 
-// All coordinates are points from the top left. Both callbacks receive
-// monotonic seconds at delivery. A mouse move to (-1, -1) means exit.
+// All coordinates are points from the top left. A move to (-1, -1) means exit.
+// Both callbacks use uptime in seconds. Queued input can predate a previous
+// callback. Events without a valid timestamp use their delivery time.
 typedef struct {
     double time;
     uint32_t kind, key, modifiers, repeat;

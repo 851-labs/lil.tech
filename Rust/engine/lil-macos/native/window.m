@@ -74,6 +74,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
                     NSEvent *key = NSApp.currentEvent;
                     LilEvent tab = {
                         .kind = LilKeyDown, .key = NSTabCharacter,
+                        .time = key.type == NSEventTypeKeyDown ? key.timestamp : 0,
                         .modifiers = reverse ? LilShift : 0,
                         .repeat = key.type == NSEventTypeKeyDown && key.isARepeat,
                     };
@@ -208,6 +209,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 - (uint32_t)send:(uint32_t)kind event:(NSEvent *)event key:(uint32_t)key
            field:(uint32_t)field text:(NSString *)text {
     LilEvent e = {
+        .time = event.timestamp,
         .kind = kind, .key = key, .field_id = kind == LilEdit ? (field ?: _fieldID) : 0,
         .text = text.UTF8String, .text_len = [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding],
     };
@@ -237,7 +239,10 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 
 - (uint32_t)deliver:(LilEvent)e {
     if (self != activeView) return 0;
-    e.time = CACurrentMediaTime();
+    // NSEvent and Core Animation use uptime in seconds. Preserve the gaps
+    // between queued pointer samples so a delayed drag keeps its velocity.
+    double now = CACurrentMediaTime();
+    if (!isfinite(e.time) || e.time <= 0 || e.time > now) e.time = now;
     e.width = self.bounds.size.width;
     e.height = self.bounds.size.height;
     e.scale = _surface.contentsScale;

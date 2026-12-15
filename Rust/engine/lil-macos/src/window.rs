@@ -285,8 +285,10 @@ impl Response {
 }
 
 /// Main-thread callbacks for the lifetime of a [`WindowOptions::run`] call.
-/// Both receive `at` from the same monotonic clock at delivery. Subtract the
-/// first timestamp to measure time since the app started receiving events.
+/// Both receive `at` on the same uptime clock. AppKit events keep their
+/// original timestamps, so queued input can predate a previous callback.
+/// Frames and events with missing, nonpositive, nonfinite or future timestamps
+/// use delivery time. Use [Duration::saturating_sub] to measure elapsed time.
 pub trait Window {
     /// Handle one event with the current system Reduce Motion preference.
     /// Set [`Response::redraw`] to `true` when the scene needs updating.

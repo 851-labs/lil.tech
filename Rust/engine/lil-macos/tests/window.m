@@ -17,7 +17,7 @@ static NSString *query;
 
 static uint32_t input(void *context, const LilEvent *event) {
     assert(NSThread.isMainThread && !NSApp.active && !NSApp.keyWindow);
-    assert(event->time >= last.time);
+    assert(event->time > 0 && event->time <= CACurrentMediaTime());
     last = *event;
     if (event->kind == LilEdit)
         query = [[NSString alloc] initWithBytes:event->text length:event->text_len encoding:NSUTF8StringEncoding];
@@ -43,11 +43,11 @@ static void key(unsigned short code, NSString *value, NSEventModifierFlags flags
     assert(last.repeat && last.key == expected && last.modifiers == modifiers);
 }
 
-static void pointer(NSEventType type, float x, float y) {
+static void pointer(NSEventType type, float x, float y, double timestamp) {
     NSWindow *window = activeView.window;
     NSPoint p = NSMakePoint(x, activeView.bounds.size.height - y);
     NSEvent *event = [NSEvent mouseEventWithType:type location:p modifierFlags:NSEventModifierFlagShift
-        timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:0.5];
+        timestamp:timestamp windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:0.5];
     if (type == NSEventTypeLeftMouseDown) [activeView mouseDown:event];
     else if (type == NSEventTypeLeftMouseDragged) [activeView mouseDragged:event];
     else [activeView mouseUp:event];
@@ -240,12 +240,24 @@ static void events(void) {
     key(125, @"\uf701", cmd | alt, NSDownArrowFunctionKey, LilCommand | LilOption);
     key(126, @"\uf700", cmd | ctrl, NSUpArrowFunctionKey, LilCommand | LilControl);
 
-    pointer(NSEventTypeLeftMouseDown, 140, 12);
-    assert(last.kind == LilMouseDown);
-    pointer(NSEventTypeLeftMouseDragged, -200, 701);
-    assert(last.kind == LilMouseDragged);
-    pointer(NSEventTypeLeftMouseUp, -200, 701);
-    assert(last.kind == LilMouseUp);
+    // Deliver a queued gesture in one turn. Preserve both the 100 ms drag
+    // and the final 5 ms at rest, even after a more recent key callback.
+    double start = CACurrentMediaTime() - 0.125;
+    pointer(NSEventTypeLeftMouseDown, 140, 12, start);
+    assert(last.kind == LilMouseDown && fabs(last.time - start) < 1e-6);
+    pointer(NSEventTypeLeftMouseDragged, -200, 701, start + 0.100);
+    assert(last.kind == LilMouseDragged && fabs(last.time - start - 0.100) < 1e-6);
+    pointer(NSEventTypeLeftMouseUp, -200, 701, start + 0.105);
+    assert(last.kind == LilMouseUp && fabs(last.time - start - 0.105) < 1e-6);
+
+    // Synthetic events can lack a usable timestamp. A future event must
+    // never advance the app's clock past the next real pointer sample.
+    double invalid[] = {0, -1, NAN, INFINITY, CACurrentMediaTime() + 60};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
+        double before = CACurrentMediaTime();
+        [activeView deliver:(LilEvent){.kind = LilMouseMoved, .time = invalid[i]}];
+        assert(last.time >= before && last.time <= CACurrentMediaTime());
+    }
     [activeView windowDidResignKey:[NSNotification notificationWithName:NSWindowDidResignKeyNotification object:activeView.window]];
     assert(last.kind == LilCancel);
     BOOL current = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
