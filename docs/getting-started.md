@@ -110,4 +110,4 @@ Run each command from `Rust/`. The examples keep changes in memory. Closing Note
 
 Files starts with 100,000 generated entries. To browse a real folder read-only, use `cargo run --offline -p lil-files -- --directory ./engine`. Pinning only changes the current session.
 
-Use `-- --help` after any of the five commands for run modes. The [verification guide](experiments/standalone.md) covers snapshots, replay and native checks. To browse the public API locally, run `cargo doc --offline --no-deps -p lil-ui --open`.
+Use `-- --help` after any of the five commands for run modes. The [verification guide](experiments/standalone.md) covers snapshots, replay and native checks. To browse the public API locally, run `cargo doc --offline -p lil-ui --open`.

@@ -24,6 +24,6 @@ lil-ui = { path = "../lil-engine/engine/lil-ui" }
 
 Copy `main.rs` and `tests.rs` from `engine/lil-ui/examples/counter/` into your project’s `src/` directory. To skip AppKit and Metal even on a Mac, add `default-features = false` to the dependency.
 
-Run `cargo doc --locked --offline --no-deps -p lil-ui --open` in the extracted directory to read the API. The [tutorial](https://github.com/851-labs/lil.tech/blob/main/docs/getting-started.md) shows how to draw a custom button. The [architecture notes](https://github.com/851-labs/lil.tech/blob/main/docs/architecture.md) explain where input, layout and drawing happen.
+Run `cargo doc --locked --offline -p lil-ui --open` in the extracted directory to read the API. The [tutorial](https://github.com/851-labs/lil.tech/blob/main/docs/getting-started.md) shows how to draw a custom button. The [architecture notes](https://github.com/851-labs/lil.tech/blob/main/docs/architecture.md) explain where input, layout and drawing happen.
 
 The sample apps and desktop live in the full repository. This source snapshot uses local paths. The APIs can still change and the crates are unpublished.

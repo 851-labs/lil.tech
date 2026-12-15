@@ -6,7 +6,7 @@ The eight libraries are still at `0.0.0` and the [workspace](../Rust/Cargo.toml)
 
 ## Read the docs locally
 
-Run `cargo doc --locked --offline --no-deps -p lil-ui --open` from `Rust/` to start with the app API. For the whole engine, run the following on a Mac. It checks every code example marked as a doctest and fails if a public item has no documentation.
+Run `cargo doc --locked --offline -p lil-ui --open` from `Rust/` to start with the app API. For the whole engine, run the following on a Mac. It checks every code example marked as a doctest and fails if a public item has no documentation.
 
 ```sh
 (
