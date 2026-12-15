@@ -102,7 +102,9 @@ def main(calculator, settings, files, notes, playground):
         "status", "theme-plum", "toggle-contrast", "filter High contrast",
         "filter", "status", "filter ", "reset-defaults",
         "theme-pine", "theme-ocean", "toggle-compact", "toggle-descriptions",
-        "toggle-sort", "filter compact", "clear-filter", "changed-only",
+        "toggle-sort", "filter compact", "clear-filter", "find", "about", "back", "forward",
+        "appearance", "accessibility", "layout", "organization", "changes", "general", "all-settings",
+        "changed-only",
     ], rejected={"filter": "invalid_arguments"})
     initial, themed, toggled, filtered, _, current, cleared, restored = prefs[:8]
     assert "theme=Plum" in themed and "contrast=true" in toggled

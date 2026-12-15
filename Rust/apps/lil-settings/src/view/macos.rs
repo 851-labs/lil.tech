@@ -1,21 +1,16 @@
 //! The form shares its preferences, filter and control IDs with the portable layout.
 use super::*;
 use lil_ui::{ButtonFace, Control, SystemStyle};
+mod navigation;
 
 pub(super) fn draw(app: &Settings, ui: &mut Ui<Command>, s: SystemStyle) {
     let b = ui.bounds();
-    let prefs = app.prefs;
-    let strong = prefs.contrast || s.increase_contrast;
-    let tint = match prefs.theme {
-        Theme::Ocean => s.blue,
-        Theme::Pine => s.green,
-        Theme::Plum => s.purple,
-    };
-    let text = if strong { s.text } else { s.secondary };
-    let rule = if strong { s.secondary } else { s.separator };
+    if b.w >= 620. {
+        return navigation::draw(app, ui, s);
+    }
     ui.fill(b, s.window, 0.);
-    let w = (b.w - 40.).min(580.);
-    let area = Rect::new((b.w - w).floor() / 2., 14., w, b.h - 28.);
+    let w = b.w - 40.;
+    let area = Rect::new(20., 48., w, b.h - 62.);
     let [tools, body, footer] = column(area, 14., [Fixed(32.), Weight(1.), Fixed(32.)]);
     let [find, changed] = row(tools, 18., [Weight(1.), Fixed(154.)]);
     ui.search(SEARCH, find, &app.search, "Search settings");
@@ -26,9 +21,29 @@ pub(super) fn draw(app: &Settings, ui: &mut Ui<Command>, s: SystemStyle) {
         app.changed_only,
         Command::ChangedOnly,
     );
-    let rows = app.visible();
+    form(app, ui, s, body, footer, app.visible());
+}
+
+fn form(
+    app: &Settings,
+    ui: &mut Ui<Command>,
+    s: SystemStyle,
+    body: Rect,
+    footer: Rect,
+    rows: Vec<Item>,
+) {
+    let prefs = app.prefs;
+    let strong = prefs.contrast || s.increase_contrast;
+    let tint = match prefs.theme {
+        Theme::Ocean => s.blue,
+        Theme::Pine => s.green,
+        Theme::Plum => s.purple,
+    };
+    let text = if strong { s.text } else { s.secondary };
+    let rule = if strong { s.secondary } else { s.separator };
     let count = rows.len();
-    let unit = ((body.h - 10.) / 5.).floor().min(78.) - if prefs.compact { 10. } else { 0. };
+    let unit = ((body.h - 10.) / count.max(1) as f32).floor().min(78.)
+        - if prefs.compact { 10. } else { 0. };
     let height = |row: &Item| match row {
         Item::Theme => unit + 10.,
         Item::Switch(_) if !prefs.descriptions => unit - 16.,

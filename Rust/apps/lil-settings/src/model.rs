@@ -74,12 +74,56 @@ impl Item {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
+    Open(Page),
+    Back,
+    Forward,
+    Find,
     Filter,
     ClearFilter,
     ChangedOnly,
     Reset,
     Theme(Theme),
     Toggle(Switch),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Page {
+    #[default]
+    General,
+    Accessibility,
+    Appearance,
+    Layout,
+    Organization,
+    All,
+    Changes,
+    About,
+}
+
+impl Page {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::General => "General",
+            Self::Accessibility => "Accessibility",
+            Self::Appearance => "Appearance",
+            Self::Layout => "Layout",
+            Self::Organization => "Organization",
+            Self::All => "All Settings",
+            Self::Changes => "Changed Settings",
+            Self::About => "About",
+        }
+    }
+
+    pub fn includes(self, item: Item) -> bool {
+        use Switch::*;
+        matches!(
+            (self, item),
+            (Self::All | Self::Changes, _)
+                | (Self::Appearance, Item::Theme)
+                | (Self::Accessibility, Item::Switch(Contrast))
+                | (Self::Layout, Item::Switch(Compact | Descriptions))
+                | (Self::Organization, Item::Switch(Alphabetical))
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,9 +171,29 @@ pub struct Settings {
     pub prefs: Preferences,
     pub search: String,
     pub changed_only: bool,
+    pub page: Page,
+    pub back: Vec<Page>,
+    pub forward: Vec<Page>,
+    pub focus_search: bool,
 }
 
 impl Settings {
+    pub fn current(&self) -> Page {
+        if self.changed_only {
+            Page::Changes
+        } else if !self.search.is_empty() {
+            Page::All
+        } else {
+            self.page
+        }
+    }
+
+    fn visit(&mut self, page: Page) {
+        self.search.clear();
+        self.changed_only = page == Page::Changes;
+        self.page = if self.changed_only { Page::All } else { page };
+    }
+
     pub fn filtered(&self) -> bool {
         self.changed_only || !self.search.is_empty()
     }
@@ -166,6 +230,25 @@ impl Settings {
         use Command::*;
         let prefs = &mut self.prefs;
         match command {
+            Find => self.focus_search = true,
+            Open(page) => {
+                let previous = self.current();
+                if previous != page {
+                    self.back.push(previous);
+                    self.forward.clear();
+                }
+                self.visit(page);
+            }
+            Back => {
+                let page = self.back.pop().ok_or("No previous page.")?;
+                self.forward.push(self.current());
+                self.visit(page);
+            }
+            Forward => {
+                let page = self.forward.pop().ok_or("No next page.")?;
+                self.back.push(self.current());
+                self.visit(page);
+            }
             Filter => return Err("Supply search text with filter.".into()),
             ClearFilter => {
                 self.search.clear();

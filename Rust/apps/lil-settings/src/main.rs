@@ -6,11 +6,42 @@ mod tests;
 mod view;
 
 use lil_ui::{Action, App, Context, Event, Key, KeyPress, Ui, Window};
-use model::{Command, Settings, Switch, Theme};
+use model::{Command, Page, Settings, Switch, Theme};
 
 impl App for Settings {
     type Action = Command;
     const ACTIONS: &'static [Action<Command>] = &[
+        Action::new("general", "Open General.", Command::Open(Page::General)),
+        Action::new(
+            "accessibility",
+            "Open Accessibility.",
+            Command::Open(Page::Accessibility),
+        ),
+        Action::new(
+            "appearance",
+            "Open Appearance.",
+            Command::Open(Page::Appearance),
+        ),
+        Action::new("layout", "Open Layout.", Command::Open(Page::Layout)),
+        Action::new(
+            "organization",
+            "Open Organization.",
+            Command::Open(Page::Organization),
+        ),
+        Action::new(
+            "all-settings",
+            "Open All Settings.",
+            Command::Open(Page::All),
+        ),
+        Action::new(
+            "changes",
+            "Review changed settings.",
+            Command::Open(Page::Changes),
+        ),
+        Action::new("about", "About this demo.", Command::Open(Page::About)),
+        Action::new("back", "Return to the previous page.", Command::Back),
+        Action::new("forward", "Return to the next page.", Command::Forward),
+        Action::new("find", "Focus search.", Command::Find),
         Action::text(
             "filter",
             "Search settings by name or description.",
@@ -89,7 +120,8 @@ impl App for Settings {
             .map(|row| row.label())
             .collect::<Vec<_>>();
         format!(
-            "theme={} contrast={} compact={} descriptions={} alphabetical={} changed_only={} visible=[{}]",
+            "page={} theme={} contrast={} compact={} descriptions={} alphabetical={} changed_only={} visible=[{}]",
+            self.current().name(),
             p.theme.name(),
             p.contrast,
             p.compact,
@@ -112,13 +144,25 @@ impl App for Settings {
     }
 
     fn shortcut(&self, key: KeyPress) -> Option<Command> {
+        if key.command && !(key.control || key.alt || key.shift || key.repeated) {
+            return match key.key {
+                Key::Char('f') => Some(Command::Find),
+                Key::Char('[') if !self.back.is_empty() => Some(Command::Back),
+                Key::Char(']') if !self.forward.is_empty() => Some(Command::Forward),
+                _ => None,
+            };
+        }
         (key == KeyPress::new(Key::Escape) && self.filtered()).then_some(Command::ClearFilter)
+    }
+
+    fn take_focus(&mut self) -> Option<u32> {
+        std::mem::take(&mut self.focus_search).then_some(view::SEARCH)
     }
 }
 
 fn main() -> Result<(), String> {
-    Window::new("Settings", 504., 552.)
-        .system_style()
+    Window::new("Settings", 740., 552.)
+        .unified_titlebar()
         .min_size(400., 500.)
         .run(Settings::default())
 }

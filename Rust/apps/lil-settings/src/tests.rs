@@ -197,3 +197,61 @@ fn mac_form_tracks_filtered_switches_and_scripted_theme_changes() {
             .handled
     );
 }
+
+#[test]
+fn general_links_sidebar_and_history_share_one_page() {
+    let mut rt = Runtime::new(Settings::default(), 740., 552.);
+    rt.set_system_style(Some(lil_ui::SystemStyle::default()));
+    assert_eq!(rt.model().current(), Page::General);
+    let click = |rt: &mut Runtime<Settings>, name: &str, role| {
+        let target = rt
+            .elements()
+            .iter()
+            .find(|e| e.label == name && e.role == role)
+            .unwrap()
+            .id;
+        assert!(rt.input(NOW, Event::Input(Input::Activate(target))).handled);
+    };
+    click(&mut rt, "Appearance", Role::Button);
+    assert_eq!(rt.model().current(), Page::Appearance);
+    click(&mut rt, "Pine", Role::Choice { selected: false });
+    rt.command(NOW, "back").unwrap();
+    assert_eq!(rt.model().current(), Page::General);
+    rt.command(NOW, "forward").unwrap();
+    assert_eq!(rt.model().current(), Page::Appearance);
+    rt.command(NOW, "back").unwrap();
+    click(
+        &mut rt,
+        "Changed Settings",
+        Role::Choice { selected: false },
+    );
+    assert_eq!(rt.model().visible(), vec![crate::model::Item::Theme]);
+    assert!(rt.command(NOW, "forward").is_err());
+    rt.command(NOW, "reset-defaults").unwrap();
+    assert_eq!(rt.model().prefs.theme, Theme::Ocean);
+}
+
+#[test]
+fn searching_across_sections_preserves_the_editor_across_resize() {
+    let mut rt = Runtime::new(Settings::default(), 620., 500.);
+    rt.set_system_style(Some(lil_ui::SystemStyle::default()));
+    rt.command(NOW, "layout").unwrap();
+    rt.command(NOW, "find").unwrap();
+    rt.invoke(NOW, "filter", Some("contrast")).unwrap();
+    for width in [620., 400., 740.] {
+        rt.input(
+            NOW,
+            Event::Resize {
+                width,
+                height: 500.,
+            },
+        );
+        assert_eq!(rt.focused(), Some(view::SEARCH));
+        assert_eq!(rt.field_value(view::SEARCH), Some("contrast"));
+        assert!(rt.bounds(Switch::Contrast.id()).is_some());
+        assert!(rt.bounds(Switch::Compact.id()).is_none());
+    }
+    key(&mut rt, Key::Escape);
+    assert_eq!(rt.model().current(), Page::Layout);
+    assert!(rt.bounds(Switch::Compact.id()).is_some());
+}
