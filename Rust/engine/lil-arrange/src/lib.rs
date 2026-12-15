@@ -24,7 +24,10 @@
 
 #![forbid(unsafe_code)]
 
+pub mod list;
+
 pub use lil_geometry::Rect;
+pub use list::VirtualList;
 use std::ops::Range;
 
 /// A column width or row height.
@@ -176,6 +179,12 @@ fn rect(x: Range<f64>, y: Range<f64>) -> Rect {
     // can otherwise let x + width reach into the following track.
     let extent = |a: Range<f64>| {
         let (start, end) = (a.start as f32, a.end as f32);
+        // Preserve an exact extent when subtracting rounded endpoints would
+        // change it. Moving the viewport must not change its row count.
+        let requested = (a.end - a.start).max(0.) as f32;
+        if start + requested == end {
+            return requested;
+        }
         let len = (end - start).max(0.);
         if start + len > end {
             len.next_down()
