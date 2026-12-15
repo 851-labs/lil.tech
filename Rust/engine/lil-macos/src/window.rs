@@ -1,5 +1,9 @@
-//! One AppKit event loop and an on-demand Metal display link. All callbacks
-//! run synchronously on the main thread. Workers may only call [wake].
+//! Run a single AppKit window with [`run`] or [`WindowOptions::run`].
+//!
+//! Both [`Window`] callbacks run synchronously on the main thread. Workers can
+//! queue work for the app and call [`wake`]. Coordinates are in points measured
+//! right and down from the top-left corner of the content area, including the
+//! transparent title bar.
 
 use std::cell::RefCell;
 use std::ffi::{CString, c_char, c_int, c_void};
@@ -11,72 +15,125 @@ use std::time::Duration;
 use crate::Renderer;
 use lil_scene::{Rect, Scene};
 
+/// An event delivered to [`Window::input`]. Pointer coordinates can fall
+/// outside the window during a drag.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Input {
+    /// A key press or repeat offered to the app. Native text entry produces
+    /// [`Input::Edit`] events.
     Key {
+        /// The unmodified, lowercased UTF-16 code unit or AppKit function key.
+        /// Zero means the key has no single-unit representation.
         key: u32,
+        /// Modifier bits. Command is 1, Shift is 2, Option is 4 and Control is 8.
         modifiers: u32,
+        /// True for automatic repeats while the key stays down.
         repeated: bool,
     },
+    /// The primary mouse button went down.
     Press {
+        /// Points from the left edge.
         x: f32,
+        /// Points from the top edge.
         y: f32,
     },
+    /// Pointer movement or a drag. A move to `(-1, -1)` signals pointer exit.
     Move {
+        /// Points from the left edge.
         x: f32,
+        /// Points from the top edge.
         y: f32,
+        /// True during a primary-button drag.
         pressed: bool,
     },
+    /// The primary mouse button went up.
     Release {
+        /// Points from the left edge.
         x: f32,
+        /// Points from the top edge.
         y: f32,
     },
+    /// The window lost keyboard focus. Clear any pending press or drag.
     Cancel,
+    /// Initial content size or a change in size or backing scale.
     Resize {
+        /// Content width in points.
         width: f32,
+        /// Content height in points, including the title bar.
         height: f32,
     },
+    /// Reduce Motion changed. Read `reduce_motion` in [`Window::input`].
     MotionPreference,
+    /// A [`wake`] request reached the main thread. Check the app's work queue.
     Wake,
+    /// The file at the [`watch`] path may have changed or disappeared.
     FileChanged,
+    /// Accessibility requested activation of this tab ID.
     ActivateTab(u32),
+    /// Accessibility requested focus for this pane ID.
     FocusPane(u32),
+    /// Accessibility requested activation of this modal option ID.
     ActivateOption(u32),
+    /// Accessibility activated a control, or the user clicked the multiline
+    /// editor with [`WindowOptions::managed_focus`] enabled. Carries its ID.
     ActivateControl(u32),
+    /// Vertical scrolling at the pointer position.
     Scroll {
+        /// Points from the left edge.
         x: f32,
+        /// Points from the top edge.
         y: f32,
+        /// Points to scroll, positive down. One coarse wheel unit is 32 points.
         delta: f32,
     },
+    /// A native text editor reported a committed change or a command.
     Edit {
+        /// The [`TextField::id`] or [`TextEditor::id`] that sent the event.
         field: u32,
+        /// The edit or command to apply.
         action: Edit,
+        /// An owned snapshot of the entire text at the time of the event.
         text: String,
     },
 }
 
+/// Both editors report [`Edit::Changed`]. Only a single-line field sends commands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edit {
+    /// The text changed. The input method has finished composing any marked text.
     Changed,
+    /// Return requested submission of the current value.
     Submit,
+    /// Escape requested cancellation. The app can clear or close the field.
     Cancel,
+    /// Move up, for example to the previous search result.
     Up,
+    /// Move down, for example to the next search result.
     Down,
 }
 
-/// AppKit owns editing, selection, marked text and undo while this ID is active.
+/// A single-line field. AppKit manages the selection, composition and undo
+/// history. [`set_field`] copies the strings it uses before returning.
 pub struct TextField<'a> {
+    /// Stable control ID. Use a different ID to start a new editing session.
     pub id: std::num::NonZeroU32,
+    /// Finite bounds in window points with positive width and height.
     pub bounds: Rect,
+    /// Starting text, or the current value with managed focus. An embedded
+    /// NUL makes the entire value empty.
     pub initial: &'a str,
+    /// Hint and accessible name at creation. An embedded NUL clears both.
     pub placeholder: &'a str,
 }
 
-/// A new ID initializes the text. By default, subsequent calls only move
-/// the field. With [WindowOptions::managed_focus], pass the current model
-/// in `initial` each frame. Changes apply without echoing [Input::Edit] or
-/// interrupting marked text. If [editor_is_composing] is true in managed
-/// mode, retry switching or dismissing the field after composition ends.
+/// Show and focus a new field, update the existing one, or dismiss it with `None`.
+/// Calls outside the active window or off the main thread have no effect.
+///
+/// Reusing the ID normally updates only the bounds. With
+/// [`WindowOptions::managed_focus`], pass the current model value in
+/// [`TextField::initial`] on each update. Model changes produce no [`Input::Edit`].
+/// While [`editor_is_composing`] is true, managed mode ignores attempts to
+/// switch or dismiss the field. Retry after composition ends.
 pub fn set_field(field: Option<TextField<'_>>) {
     let Some(field) = field else {
         // SAFETY: Closing the editor ignores both strings.
@@ -90,21 +147,31 @@ pub fn set_field(field: Option<TextField<'_>>) {
     unsafe { lil_window_field(field.id.get(), x, y, w, h, value.as_ptr(), hint.as_ptr()) }
 }
 
-/// A scrollable plain-text document. Committed edits arrive as
-/// [Input::Edit] with this field ID and [Edit::Changed].
+/// A scrollable, plain-text document. [`set_editor`] borrows the text only
+/// for the call. Committed changes arrive as [`Input::Edit`].
 pub struct TextEditor<'a> {
+    /// Stable document ID. Switching IDs starts a fresh undo history.
     pub id: std::num::NonZeroU32,
+    /// Visible editor bounds in window points, including the scroll area.
     pub bounds: Rect,
+    /// Full UTF-8 content to load when the ID or revision changes.
     pub text: &'a str,
-    /// Change this for deliberate model edits. Typing needs no increment.
+    /// Change this for a model replacement. Keep it stable for native typing.
     pub revision: u64,
 }
 
-/// Mount a document, update its frame, or close it with `None`. Reusing
-/// the ID and revision preserves selection, undo history and composition.
-/// A new revision replaces the text as an undoable edit without echoing it.
-/// Returns false outside a window, for invalid bounds, or when composition
-/// prevents changing the document. Check [editor_is_composing] before writes.
+/// Mount the multiline editor, update it, or close it with `None`. A new
+/// document takes keyboard focus by default. With [`WindowOptions::managed_focus`],
+/// call [`focus_editor`] to give it focus.
+///
+/// Reusing the ID and revision updates only the bounds. Selection, undo and
+/// marked text survive layout changes. A different revision for the same ID
+/// applies changed text as an undoable edit without echoing [`Input::Edit`].
+///
+/// Returns `false` off the main thread, without a window, for nonfinite bounds
+/// or nonpositive dimensions, or if AppKit rejects the edit. Document changes
+/// also return `false` while [`editor_is_composing`] is true. A resize for the
+/// current ID can still take effect when a text replacement fails.
 pub fn set_editor(editor: Option<TextEditor<'_>>) -> bool {
     let Some(editor) = editor else {
         // SAFETY: ID zero closes the editor without reading any bytes.
@@ -129,17 +196,23 @@ pub fn set_editor(editor: Option<TextEditor<'_>>) -> bool {
     }
 }
 
-/// Give the mounted multiline editor keyboard focus or return it to the
-/// window. Moving focus preserves selection and undo. Returns false if the
-/// editor is absent or an input method is still composing text.
+/// Give the multiline editor keyboard focus, or return focus to the window
+/// if the editor currently has it. Passing `false` leaves a focused single-line
+/// field alone. Moving focus preserves the document's selection and undo history.
+///
+/// Returns `true` if the editor has the requested focus state. Returns `false`
+/// off the main thread, without a mounted editor, or if composition or AppKit
+/// prevents the focus change.
 pub fn focus_editor(focused: bool) -> bool {
     // SAFETY: The bridge checks thread affinity and the active window.
     unsafe { lil_window_focus_editor(focused) }
 }
 
-/// Name the mounted multiline editor for accessibility. Call after [set_editor].
-/// Returns false outside a window, off the main thread, without a mounted
-/// editor, or if the label contains a NUL character.
+/// Set the accessible name of the mounted multiline editor after [`set_editor`].
+/// AppKit copies the label. The accessibility identifier is `lil.editor.<id>`.
+///
+/// Returns `false` off the main thread, without a mounted editor, or if the label
+/// contains a NUL character.
 pub fn set_editor_label(label: &str) -> bool {
     let Ok(label) = CString::new(label) else {
         return false;
@@ -148,26 +221,37 @@ pub fn set_editor_label(label: &str) -> bool {
     unsafe { lil_window_set_editor_label(label.as_ptr()) }
 }
 
-/// On the main thread, reports whether either native editor has marked text.
-/// Check before changing focus, switching documents, or applying model edits.
+/// Whether an input method holds uncommitted text in either native editor.
+/// Check before moving focus, switching documents or applying model edits.
+/// Returns `false` off the main thread or without an active window.
 pub fn editor_is_composing() -> bool {
     // SAFETY: The bridge checks thread affinity and the active window.
     unsafe { lil_window_editor_is_composing() }
 }
 
+/// Pointer shape to show over the app's content.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Cursor {
+    /// Standard arrow.
     #[default]
     Arrow,
+    /// Horizontal resize cursor for a column divider.
     Column,
+    /// Vertical resize cursor for a row divider.
     Row,
 }
 
+/// How AppKit should respond to one [`Window::input`] call. The default
+/// leaves keys available to AppKit and requests no frame or drag.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Response {
+    /// Consume a key or confirm that the requested accessibility action succeeded.
     pub handled: bool,
+    /// Request a frame. Multiple requests can share the same draw.
     pub redraw: bool,
+    /// On [`Input::Press`], start a native window drag or zoom on double-click.
     pub drag_window: bool,
+    /// Shape to use on an unpressed [`Input::Move`] outside native editors.
     pub cursor: Cursor,
 }
 
@@ -184,22 +268,35 @@ impl Response {
     }
 }
 
+/// Main-thread callbacks for the lifetime of a [`WindowOptions::run`] call.
+/// Both receive `at` from the same monotonic clock at delivery. Subtract the
+/// first timestamp to measure time since the app started receiving events.
 pub trait Window {
+    /// Handle one event with the current system Reduce Motion preference.
+    /// Set [`Response::redraw`] to `true` when the scene needs updating.
     fn input(&mut self, at: Duration, input: Input, reduce_motion: bool) -> Response;
 
-    /// Return the scene to present and whether to request another frame.
+    /// Build the scene for the supplied content width and height in points.
+    /// Its viewport size must match these dimensions. The window handles
+    /// display scaling and presents the returned scene.
+    ///
+    /// Return `true` alongside the scene to request another frame. With no
+    /// requests pending the display link pauses until the next redraw.
     fn frame(&mut self, at: Duration, width: f32, height: f32) -> (Scene, bool);
 }
 
-/// A smoke run draws into an invisible window, never activates the app and
-/// ends after the given interval. Normal windows run until the user closes them.
+/// How the window appears and when its event loop ends.
 #[derive(Clone, Copy)]
 pub enum Mode {
+    /// Activate the app and show its window until the user closes it.
     Interactive,
+    /// Draw into an invisible, nonactivating window. The value is the delay
+    /// in milliseconds before AppKit requests closure.
     Smoke(std::num::NonZeroU32),
 }
 
-/// A resizable window. All dimensions are content sizes in points.
+/// Title, initial size and focus policy for a resizable window.
+/// All dimensions are content sizes in points.
 #[derive(Clone, Copy, Debug)]
 pub struct WindowOptions<'a> {
     title: &'a str,
@@ -211,8 +308,9 @@ pub struct WindowOptions<'a> {
 }
 
 impl<'a> WindowOptions<'a> {
-    /// The title names the window and its Quit menu item. The app draws
-    /// the full content area, including the transparent title bar.
+    /// Configure the initial size in points and the title used by the window
+    /// and its Quit menu item. The minimum defaults to one point on each axis.
+    /// [`Self::run`] validates the title and dimensions before opening the window.
     pub fn new(title: &'a str, width: f32, height: f32) -> Self {
         Self {
             title,
@@ -224,7 +322,8 @@ impl<'a> WindowOptions<'a> {
         }
     }
 
-    /// Set the minimum content size, up to the initial size.
+    /// Set the minimum content width and height in points. Each must be at
+    /// least one point and at most the corresponding initial dimension.
     #[must_use]
     pub fn min_size(mut self, width: f32, height: f32) -> Self {
         self.min_width = width;
@@ -232,9 +331,15 @@ impl<'a> WindowOptions<'a> {
         self
     }
 
-    /// Opt in to app-managed focus. Single-line fields send Tab and Shift-Tab
-    /// as [Input::Key]. Clicking the multiline editor sends [Input::ActivateControl]
-    /// with its ID. Mounting it leaves focus alone until [focus_editor] is called.
+    /// Let the app coordinate focus across its controls and native editors.
+    /// This is disabled by default.
+    ///
+    /// When enabled, a single-line field forwards Tab and Shift-Tab as
+    /// [`Input::Key`] and accepts model changes through [`set_field`]. Clicking
+    /// the multiline editor sends [`Input::ActivateControl`] with its ID.
+    /// Mounting it leaves focus alone until [`focus_editor`] is called.
+    /// Both editors protect marked text during focus changes and keep
+    /// standard selection, clipboard and undo shortcuts within AppKit.
     #[must_use]
     pub fn managed_focus(mut self, enabled: bool) -> Self {
         self.managed_focus = enabled;
@@ -260,7 +365,16 @@ impl<'a> WindowOptions<'a> {
         CString::new(self.title).map_err(|_| "window title contains a NUL character".into())
     }
 
-    /// Run on the main thread. Sizes must be finite and at least one point.
+    /// Open one window on the main thread and run its event loop until close.
+    /// The loop borrows `app` exclusively and detaches its callbacks before returning.
+    ///
+    /// # Errors
+    ///
+    /// The title must contain a non-whitespace character and no NUL. Dimensions
+    /// must be finite, at least one point and respect the chosen minimum.
+    /// Startup requires macOS 14 or later, Metal and no other active window loop.
+    /// Rendering failures, callback panics that unwind, and a smoke run that
+    /// receives no drawable also return an error.
     pub fn run(self, app: &mut dyn Window, mode: Mode) -> Result<(), String> {
         let title = self.validate()?;
         let renderer = Renderer::new()?;
@@ -308,22 +422,29 @@ impl<'a> WindowOptions<'a> {
     }
 }
 
-/// Run a window with the original lil title and 520 × 340 minimum, capped
-/// at the initial size. Use [WindowOptions] to set your own title and minimum.
+/// Run with the title `lil` and a 520 × 340 point minimum capped at the
+/// initial size. [`WindowOptions::run`] describes thread and error conditions.
 pub fn run(app: &mut dyn Window, width: f32, height: f32, mode: Mode) -> Result<(), String> {
     WindowOptions::new("lil", width, height)
         .min_size(width.min(520.), height.min(340.))
         .run(app, mode)
 }
 
-/// Notify the window after putting work in the main thread's queue.
+/// Call after putting work in the app's queue to request [`Input::Wake`].
+/// Any thread may call this function. It returns immediately. Delivery goes
+/// to the active window when the main queue runs the request, if one exists.
 pub fn wake() {
     // SAFETY: Only enqueues a block on the main queue, even after closure.
     unsafe { lil_window_wake() }
 }
 
-/// Watch one file until this window closes. Call once on the main thread
-/// during [run]. The file may be absent if its directory already exists.
+/// Watch one regular file for writes, replacement, deletion and recreation.
+/// The file may be absent if its parent directory already exists. Changes
+/// close together produce one [`Input::FileChanged`] after about 100 ms of quiet.
+///
+/// Returns `false` off the main thread, without a window, if a watch is
+/// already installed, or if the path is invalid or cannot be watched.
+/// The window copies the path and watches it until [`unwatch`] or window close.
 pub fn watch(path: &Path) -> bool {
     let Ok(path) = CString::new(path.as_os_str().as_encoded_bytes()) else {
         return false;
@@ -332,7 +453,8 @@ pub fn watch(path: &Path) -> bool {
     unsafe { lil_window_watch(path.as_ptr()) }
 }
 
-/// Stop observing the file when the owning pane closes.
+/// Stop the current [`watch`] so another path can be watched. Has no effect
+/// off the main thread or when no watch is active.
 pub fn unwatch() {
     // SAFETY: A null path cancels the main thread's active watch.
     unsafe { lil_window_watch(std::ptr::null()) };

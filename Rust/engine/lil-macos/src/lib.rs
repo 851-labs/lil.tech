@@ -1,11 +1,13 @@
 //! AppKit windows, Core Text layout and Metal rendering on macOS.
 //!
-//! Use [`window`] to handle events or [`Renderer`] to draw a scene offscreen.
-//! Layout uses points. The output image uses pixels.
+//! On macOS 14 or later, use [`window`] to run a single AppKit window on the
+//! main thread. Publish its accessibility elements through [`access`].
+//! [`Renderer::offscreen`] draws a scene into an [`Image`] without a window.
+//! Layout uses points. The rendering scale specifies pixels per point.
 //!
-//! [`Paragraph`] can measure text without opening a window. To highlight a word,
-//! ask for the rectangles that cover its UTF-8 byte range. A word that wraps
-//! can occupy more than one rectangle.
+//! Use [`truncate_line`] to fit one line or [`Paragraph`] to wrap text.
+//! To highlight a word, ask for the rectangles that cover its UTF-8 byte
+//! range. A word that wraps can occupy more than one rectangle.
 //!
 //! ```
 //! use lil_macos::Paragraph;

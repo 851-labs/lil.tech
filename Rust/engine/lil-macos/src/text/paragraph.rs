@@ -8,17 +8,21 @@ use lil_scene::Rect;
 
 use super::{Owned, Ref, attributed, own, shape};
 
-/// Draw the indicated byte range with `Scene::text` and left alignment.
+/// A wrapped line. Draw its slice of [`Paragraph::text`] with
+/// [`Scene::text`](lil_scene::Scene::text) and left alignment.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParagraphLine {
-    /// Relative to the paragraph's top left. Includes space to the right of the text.
+    /// The full line box in points from the paragraph's top left. Its width
+    /// is the wrapping width, including unused space after the text.
     pub bounds: Rect,
-    /// UTF-8 offsets into `Paragraph::text`, excluding hard line breaks.
+    /// UTF-8 byte range in [`Paragraph::text`], excluding hard line breaks.
+    /// A blank line has an empty range.
     pub bytes: Range<usize>,
 }
 
-/// An immutable snapshot. Reflowing at a new width produces new hit targets
-/// even when the number of lines stays the same.
+/// An immutable layout of left-aligned system text at one width. Use the
+/// same snapshot for drawing, hit testing and highlights. Reflowing at a new
+/// width can move words even when the line count stays the same.
 #[derive(Clone, Debug)]
 pub struct Paragraph {
     text: Arc<str>,
@@ -34,8 +38,9 @@ struct SourceLine {
     typesetter: Option<Owned>,
 }
 
-/// Text and font prepared once for a series of widths. Keep this object
-/// on the layout thread. Its snapshots can outlive it and move across threads.
+/// Text and font prepared by [`Paragraph::prepare`] for repeated layout at
+/// different widths. Keep this object on the layout thread. Its snapshots
+/// can outlive it and move across threads.
 pub struct PreparedParagraph {
     text: Arc<str>,
     source: Vec<SourceLine>,
@@ -46,7 +51,11 @@ pub struct PreparedParagraph {
 }
 
 impl Paragraph {
-    /// Wrap once at the supplied width. For a resizable view use [Self::prepare].
+    /// Wrap once at `width` using the system font at `size`. Each line gets
+    /// exactly `line_height` points. Use [`Self::prepare`] for repeated resizes.
+    ///
+    /// All dimensions are in points. Returns `None` if any dimension is
+    /// nonpositive or nonfinite, or if Core Text cannot lay out the text.
     pub fn new(text: &str, width: f32, size: f32, bold: bool, line_height: f32) -> Option<Self> {
         if !width.is_finite() || width <= 0. {
             return None;
@@ -54,8 +63,11 @@ impl Paragraph {
         Self::prepare(text, size, bold, line_height)?.wrap(width)
     }
 
-    /// Prepare a typesetter for each nonempty hard line, preserving kerning
-    /// and contextual shaping. Prepare again when the text or style changes.
+    /// Prepare the text for wrapping. Supply the system font size and line
+    /// height in points. Prepare again when the text or style changes.
+    ///
+    /// Returns `None` if either dimension is nonpositive or nonfinite, or
+    /// if Core Text cannot prepare the text.
     ///
     /// ```
     /// use lil_macos::Paragraph;
@@ -118,19 +130,28 @@ impl Paragraph {
         })
     }
 
+    /// Lines in top-to-bottom order. Empty text produces one blank line.
+    /// A trailing hard line break adds a final blank line.
     pub fn lines(&self) -> &[ParagraphLine] {
         &self.lines
     }
 
+    /// The original UTF-8 text, including hard line breaks. Wrapping leaves
+    /// this string unchanged.
     pub fn text(&self) -> &str {
         &self.text
     }
 
+    /// Total height in points, including the full height of each blank line.
     pub fn height(&self) -> f32 {
         self.lines.last().map_or(0., |line| line.bounds.bottom())
     }
 
-    /// Nearest insertion offset in UTF-8 bytes, or None outside the paragraph.
+    /// Find the nearest insertion point as a UTF-8 byte offset in [`Self::text`].
+    /// Coordinates are in points from the paragraph's top left. A blank line
+    /// returns its starting offset. Returns `None` outside the line boxes,
+    /// including their right edge and the paragraph's bottom edge, or if
+    /// Core Text cannot resolve the position.
     pub fn hit_test(&self, x: f32, y: f32) -> Option<usize> {
         let line = self.lines.iter().find(|line| line.bounds.contains(x, y))?;
         let text = &self.text[line.bytes.clone()];
@@ -145,7 +166,13 @@ impl Paragraph {
         Some(line.bytes.start + byte_offset(text, index)?)
     }
 
-    /// One clipped highlight per line, using the primary caret at each end.
+    /// Return up to one highlight rectangle per line in paragraph-relative
+    /// points. Each rectangle spans the primary caret positions at the ends
+    /// of the selected text and is clipped to that line's box.
+    ///
+    /// An empty range or one covering only hard breaks yields no rectangles.
+    /// The same holds for a range outside the text or one that splits a
+    /// UTF-8 character.
     pub fn range_bounds(&self, bytes: Range<usize>) -> Vec<Rect> {
         if self.text.get(bytes.clone()).is_none() {
             return Vec::new();
@@ -173,13 +200,16 @@ impl Paragraph {
 }
 
 impl PreparedParagraph {
-    /// Height in points. A subsequent layout at the same width reuses all lines.
+    /// Measure height at the given width, both in points. A subsequent
+    /// [`Self::layout`] at the same width reuses all lines. Returns `None`
+    /// for a nonpositive or nonfinite width or if wrapping fails.
     pub fn measure(&mut self, width: f32) -> Option<f32> {
         Some(self.at_width(width)?.height())
     }
 
-    /// Return an immutable snapshot sharing its text and line storage. Only
-    /// the latest width is cached here, regardless of the number of resizes.
+    /// Wrap at `width` points and return an immutable snapshot. Only the
+    /// latest successful layout is cached. Earlier snapshots remain usable.
+    /// Returns `None` for a nonpositive or nonfinite width or if wrapping fails.
     pub fn layout(&mut self, width: f32) -> Option<Paragraph> {
         self.at_width(width).cloned()
     }

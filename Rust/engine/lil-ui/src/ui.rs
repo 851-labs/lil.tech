@@ -9,33 +9,55 @@ pub(crate) type PaintParagraph = fn(&mut Scene, Rect, &str, f32, Color, f32);
 /// A semantic description shared by native accessibility and headless inspection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
+    /// Read-only text in the accessibility tree.
     Label,
+    /// A control that runs an action when activated.
     Button,
-    Toggle { checked: bool },
-    Choice { selected: bool },
+    /// A switch with two states.
+    Toggle {
+        /// True when the switch is on.
+        checked: bool,
+    },
+    /// One option in a group that allows a single selection.
+    Choice {
+        /// True when this option is the group's current selection.
+        selected: bool,
+    },
+    /// A single line of editable text.
     Field,
+    /// A multiline plain-text document.
     Editor,
 }
 
+/// A visible label or control in the current view.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Element {
+    /// Nonzero ID that identifies the same element across view rebuilds.
     pub id: u32,
+    /// The element's purpose and any checked or selected state.
     pub role: Role,
-    /// The visible part of the control, after ancestor clips.
+    /// The visible rectangle in window points after all enclosing clips.
     pub bounds: Rect,
-    /// Editors expose their accessible name, never their contents.
+    /// Display text for labels and buttons, or the accessible name of an editor.
     pub label: String,
+    /// Disabled controls remain visible and skip focus and activation.
     pub enabled: bool,
 }
 
-/// Style for buttons, toggles and fields. The focus color also fills a checked switch.
+/// Colors and dimensions for buttons, choices, toggles and fields.
 #[derive(Clone, Copy, Debug)]
 pub struct ButtonStyle {
+    /// Background color before hover and press effects.
     pub fill: Color,
+    /// Foreground color for the label or field text.
     pub text: Color,
+    /// Color of the focus outline and the track of a checked switch.
     pub focus: Color,
+    /// Corner radius in points. Zero gives square corners.
     pub radius: f32,
+    /// Font size in points.
     pub size: f32,
+    /// Draw the text in bold.
     pub bold: bool,
 }
 
@@ -76,8 +98,13 @@ struct Item {
     paint: Paint,
 }
 
-/// One description of the current app view. Nest components by passing `&mut Ui`
-/// and a rectangle to ordinary functions. IDs in a view must be unique and nonzero.
+/// Builds the current view in window points, measured from the top left.
+/// Pass `&mut Ui` and a rectangle to a function to draw a component.
+/// Later controls take precedence where controls overlap. Tab follows
+/// declaration order and skips disabled controls.
+///
+/// Keep each label and control ID stable across rebuilds. Adding a visible
+/// element with ID zero or an ID already in the view panics.
 pub struct Ui<A> {
     bounds: Rect,
     clip: Rect,
@@ -103,6 +130,7 @@ impl<A> Ui<A> {
         }
     }
 
+    /// Full window bounds in points, unchanged inside [Self::with_clip].
     pub fn bounds(&self) -> Rect {
         self.bounds
     }
@@ -110,7 +138,8 @@ impl<A> Ui<A> {
         self.ids.contains(&id)
     }
 
-    /// Restrict both input and paint while keeping the original text alignment.
+    /// Limit drawing and hit testing to the intersection with the current clip.
+    /// Coordinates stay relative to the window. An empty intersection skips `draw`.
     pub fn with_clip(&mut self, bounds: Rect, draw: impl FnOnce(&mut Self)) {
         let previous = self.clip;
         if let Some(clip) = previous.intersection(bounds) {
@@ -120,19 +149,24 @@ impl<A> Ui<A> {
         }
     }
 
+    /// Fill a rectangle with a corner radius in points. Use zero for sharp corners.
     pub fn fill(&mut self, rect: Rect, color: Color, radius: f32) {
         self.quad(rect, color, radius, 0., Color::TRANSPARENT);
     }
 
+    /// Draw a filled rectangle with a border in `stroke`. Corner radius and
+    /// border width are in points, each capped at half the shorter side.
     pub fn quad(&mut self, rect: Rect, fill: Color, radius: f32, border: f32, stroke: Color) {
         self.push(rect, Paint::Quad(fill, radius, border, stroke));
     }
 
+    /// Center a decorative icon in the largest square that fits inside `bounds`.
     pub fn icon(&mut self, icon: crate::Icon, bounds: Rect, color: Color) {
         self.push(bounds, Paint::Icon(icon, color));
     }
 
-    /// Decorative text. Use [Self::label] for values a screen reader should announce.
+    /// Draw decorative text at the given point size, clipping overflow.
+    /// Use [Self::label] for values a screen reader should announce.
     pub fn text(
         &mut self,
         rect: Rect,
@@ -172,6 +206,8 @@ impl<A> Ui<A> {
         );
     }
 
+    /// Draw text at the given point size and expose the full string to
+    /// accessibility and inspection. A label never receives focus.
     #[allow(clippy::too_many_arguments)]
     pub fn label(
         &mut self,
@@ -192,6 +228,7 @@ impl<A> Ui<A> {
         }
     }
 
+    /// Draw an enabled button that sends `action` on activation.
     pub fn button(
         &mut self,
         id: u32,
@@ -203,6 +240,8 @@ impl<A> Ui<A> {
         self.button_enabled(id, rect, label, action, style, true);
     }
 
+    /// Draw a button that can be disabled. A disabled button appears dimmed,
+    /// blocks clicks on controls beneath it and cannot receive focus.
     pub fn button_enabled(
         &mut self,
         id: u32,
@@ -218,6 +257,8 @@ impl<A> Ui<A> {
         }
     }
 
+    /// Draw a switch using the model's `checked` value. The action handler
+    /// updates that value when the user activates the switch.
     pub fn toggle(
         &mut self,
         id: u32,
@@ -255,6 +296,9 @@ impl<A> Ui<A> {
         }
     }
 
+    /// Draw a single-line field with the default style. Store the text from
+    /// [crate::Event::Edit] in the model and pass it back as `value`.
+    /// The placeholder is also the field's accessible name.
     pub fn field(
         &mut self,
         id: u32,
@@ -265,7 +309,8 @@ impl<A> Ui<A> {
         self.field_styled(id, rect, value, placeholder, ButtonStyle::default());
     }
 
-    /// Present a single-line editor. The placeholder doubles as its accessible name.
+    /// Draw a [field](Self::field) with a custom style. The native editor
+    /// draws the focused text on macOS.
     pub fn field_styled(
         &mut self,
         id: u32,

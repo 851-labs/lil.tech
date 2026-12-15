@@ -6,19 +6,25 @@ use std::time::Duration;
 /// The host can forward an unhandled event and coalesce redraw requests.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Reply {
+    /// The app or a built-in control consumed this event.
     pub handled: bool,
+    /// The host should schedule a frame, even if the event went unhandled.
     pub redraw: bool,
 }
 
 /// Counts work for this session, including frames explicitly requested in tests.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Statistics {
+    /// Calls to [App::view], including the initial layout.
     pub views: u64,
+    /// Scenes drawn, including explicit draws while idle.
     pub frames: u64,
+    /// Calls to [Runtime::input], including unhandled events.
     pub events: u64,
 }
 
-/// A portable instance of an app. Supply monotonic timestamps from one clock.
+/// A portable instance of an app. Supply elapsed time from one clock, starting
+/// at zero. Earlier timestamps reuse the most recent time.
 /// Render only while [Self::needs_frame] is true or when the OS requests a frame.
 /// Model changes immediately replace the hit targets, even between two draws.
 pub struct Runtime<A: App> {
@@ -35,6 +41,8 @@ pub struct Runtime<A: App> {
 }
 
 impl<A: App> Runtime<A> {
+    /// Send an initial resize in window points and build the first view at
+    /// time zero. Negative or nonfinite dimensions become zero.
     pub fn new(mut model: A, width: f32, height: f32) -> Self {
         let bounds = viewport(width, height);
         let cx = Context {
@@ -66,14 +74,17 @@ impl<A: App> Runtime<A> {
         runtime
     }
 
+    /// Borrow the app with all changes from the last input or command applied.
     pub fn model(&self) -> &A {
         &self.model
     }
 
+    /// Snapshot the cumulative counters without resetting them.
     pub fn statistics(&self) -> Statistics {
         self.stats
     }
 
+    /// ID of the control with keyboard focus, if any.
     pub fn focused(&self) -> Option<u32> {
         self.buttons.focused()
     }
@@ -86,15 +97,18 @@ impl<A: App> Runtime<A> {
             .map(|e| e.revision)
     }
 
+    /// ID holding a pointer press, even while the pointer is outside it.
+    /// Removing or disabling the control releases capture.
     pub fn captured(&self) -> Option<u32> {
         self.buttons.captured()
     }
 
-    /// Elements in reading order. Text editors expose their name but not the contents.
+    /// Visible elements in declaration order. Editors expose their accessible name.
     pub fn elements(&self) -> &[Element] {
         &self.ui.elements
     }
 
+    /// Visible bounds in window points, or `None` for a missing or fully clipped element.
     pub fn bounds(&self, id: u32) -> Option<Rect> {
         self.elements()
             .iter()
@@ -102,19 +116,25 @@ impl<A: App> Runtime<A> {
             .map(|e| e.bounds)
     }
 
+    /// True while a change awaits drawing or an animation needs another sample.
     pub fn needs_frame(&self) -> bool {
         self.dirty || self.moving || !self.motion.is_idle()
     }
 
+    /// True while the app or a built-in control is animating. Use
+    /// [Self::needs_frame] to include one-time redraws.
     pub fn is_animating(&self) -> bool {
         self.moving || !self.motion.is_idle()
     }
 
-    /// The last error from a local control or shortcut. Script errors go to the caller.
+    /// Take and clear the latest error from a local control or shortcut.
+    /// Script errors go directly to the caller.
     pub fn take_error(&mut self) -> Option<String> {
         self.error.take()
     }
 
+    /// Pass a changed preference to [App::animate] and rebuild the view.
+    /// Enabling reduced motion immediately finishes built-in control animations.
     pub fn set_reduced_motion(&mut self, enabled: bool) {
         if self.reduced == enabled {
             return;
@@ -210,12 +230,15 @@ impl<A: App> Runtime<A> {
         }
     }
 
-    /// Invoke an explicitly listed action using the same model as the window.
+    /// Invoke an action from [App::ACTIONS] that takes no argument.
+    /// Discard the response text and return any error to the caller.
     pub fn command(&mut self, at: Duration, name: &str) -> Result<(), String> {
         self.invoke(at, name, None).map(drop)
     }
 
-    /// A text action requires exactly one argument, including when it's empty.
+    /// Invoke an action by its public ID and return the app's response.
+    /// Pass `Some("")` for empty text and `None` for an action without an
+    /// argument. Unknown IDs and argument mismatches fail before [App::invoke].
     pub fn invoke(
         &mut self,
         at: Duration,
@@ -239,6 +262,9 @@ impl<A: App> Runtime<A> {
         Ok(response)
     }
 
+    /// Advance animations to `at` and offer the event to [App::event] before
+    /// shortcuts and built-in controls. Edits and submissions for an unfocused
+    /// or missing editor are ignored. A resize always rebuilds the view.
     pub fn input(&mut self, at: Duration, event: Event) -> Reply {
         self.tick(at);
         self.stats.events += 1;
@@ -335,7 +361,8 @@ impl<A: App> Runtime<A> {
         out
     }
 
-    /// Sample an inspectable scene, including the contents of visible fields.
+    /// Draw a scene at `at`, including the contents of visible fields.
+    /// Check [Self::needs_frame] afterward to decide whether to draw again.
     pub fn draw(&mut self, at: Duration) -> Scene {
         self.frame(at, false, None)
     }

@@ -11,10 +11,13 @@ mod live;
 #[cfg(all(feature = "native", target_os = "macos"))]
 mod macos;
 
-/// A standalone app entry point. `--headless`, `--mcp` and `--inspect` work
-/// without a window server. Each invocation owns its own model.
-/// Only --live-cli and --live-mcp connect stdio to the interactive window.
-/// Closing stdin leaves the window running. Closing the window ends the app.
+/// A standalone app entry point. Each invocation owns its own model.
+/// `--headless`, `--mcp` and `--inspect` work without a window server.
+/// The native window and renderer require macOS and the `native` feature.
+///
+/// Use `--live-cli` or `--live-mcp` to control the running window over
+/// standard input and output. Closing standard input leaves the window
+/// running. Closing the window ends the app.
 #[derive(Clone, Debug)]
 pub struct Window<'a> {
     title: &'a str,
@@ -24,6 +27,8 @@ pub struct Window<'a> {
 }
 
 impl<'a> Window<'a> {
+    /// Set the title and initial size in window points. The default minimum
+    /// is one point in each dimension. Sizes are validated when the app runs.
     pub fn new(title: &'a str, width: f32, height: f32) -> Self {
         Self {
             title,
@@ -33,19 +38,28 @@ impl<'a> Window<'a> {
         }
     }
 
-    /// Restrict the initial window and command-line previews to supported sizes.
+    /// Set the minimum width and height in points for the window and previews.
+    /// Each must be finite, at least one and within the initial size.
     #[must_use]
     pub fn min_size(mut self, width: f32, height: f32) -> Self {
         self.minimum = (width, height);
         self
     }
 
-    /// Use the process arguments, excluding the executable.
+    /// Run with the process arguments, excluding the executable. With no
+    /// arguments, open the native window. See [Self::run_with] for options.
     pub fn run(self, app: impl App) -> Result<(), String> {
         self.run_with(app, std::env::args().skip(1))
     }
 
-    /// Pass the remaining arguments after removing any app-specific options.
+    /// Run with arguments excluding the executable and any app-specific options.
+    /// Leading `--size WIDTH HEIGHT` and `--action 'ID [TEXT]'` options apply
+    /// in order at time zero. Each dimension must be an integer from 1 to
+    /// 8192 points and meet the configured minimum. The action ID and
+    /// optional text share one argument, split at the first space.
+    ///
+    /// Finish with one mode, or use `--help` to list them. Invalid arguments
+    /// and rejected startup actions return an error before a window opens.
     pub fn run_with<A: App>(
         self,
         app: A,

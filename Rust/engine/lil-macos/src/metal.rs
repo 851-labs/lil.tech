@@ -7,12 +7,17 @@ use crate::atlas::Atlas;
 
 /// A tightly packed, premultiplied BGRA8 frame with the first row at the top.
 pub struct Image {
+    /// Number of pixels in a row.
     pub width: u32,
+    /// Number of pixel rows.
     pub height: u32,
+    /// Four bytes per pixel in blue, green, red, alpha order. The pixel at
+    /// `(x, y)` starts at byte `4 * (y * width + x)` from the top left.
     pub pixels: Vec<u8>,
 }
 
-/// Own the command queue, compiled shaders and offscreen target across frames.
+/// A Metal renderer. Reuse it across frames to avoid recompiling shaders
+/// and uploading unchanged text.
 pub struct Renderer {
     handle: NonNull<c_void>,
     quads: Vec<Instance>,
@@ -82,6 +87,12 @@ fn message(error: &[u8]) -> String {
 }
 
 impl Renderer {
+    /// Create a renderer on the system's default Metal device.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if no device is available or Metal cannot compile
+    /// the shaders or allocate the resources needed to draw.
     pub fn new() -> Result<Self, String> {
         let mut error = [0; 1024];
         // SAFETY: A null device asks for the system GPU. We own the returned reference.
@@ -93,7 +104,17 @@ impl Renderer {
         })
     }
 
-    /// Wait for the GPU and read back one frame, without creating an NSWindow.
+    /// Draw the scene over transparent black and wait for the GPU to return
+    /// the pixels. This works without a window.
+    ///
+    /// `scale` is the number of pixels per point. Each viewport dimension is
+    /// multiplied by `scale` and rounded to the nearest whole pixel.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `scale` is nonpositive or nonfinite, if either
+    /// rounded dimension is outside `1..=16_384` pixels, or if the renderer
+    /// cannot prepare or draw the frame.
     pub fn offscreen(&mut self, scene: &Scene, scale: f32) -> Result<Image, String> {
         let (width, height) = dimensions(scene.viewport(), scale)?;
         let mut pixels = vec![0; width as usize * height as usize * 4];
