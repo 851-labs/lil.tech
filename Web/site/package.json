@@ -12,9 +12,14 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@fontsource-variable/geist": "catalog:",
+    "@fontsource-variable/geist-mono": "catalog:",
     "@types/node": "catalog:",
     "alchemy": "catalog:",
     "effect": "catalog:",
+    "highlight.js": "catalog:",
+    "linkedom": "catalog:",
+    "marked": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   }
