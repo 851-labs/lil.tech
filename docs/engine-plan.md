@@ -25,7 +25,7 @@ We started with **Next Tab**. A held key should land on the same tab whether the
 - [x] Run the offscreen keyboard, tab drag and demo scenes. Check that each comes to rest and that the keyboard visits tabs in order.
 - [x] Remove the second copy of the repeat rule from the [replay helper](experiments/behavior.md#replay-helper).
 
-**Next up** is the [tab drag that changed direction](research/gpui.md#estimating-the-speed-of-a-tab-when-you-let-go). Replay the same pointer positions and timestamps at 60 and 120 Hz. Check the tab’s first movement after release, then check where it settles.
+We found a similar problem with [dragging tabs](research/gpui.md#estimating-the-speed-of-a-tab-when-you-let-go). The session now estimates release speed when the pointer moves. The [drag test](experiments/behavior.md#drag-a-tab-or-a-divider) checks the first movement after release and the final position.
 
 ## Close a pane while it opens
 
@@ -77,7 +77,7 @@ The [app design](apps.md) describes how the UI and an agent can use the same act
 
 ## Other cases to test
 
-- Replay a [tab drag](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-layout/src/workspace.rs#L1035-L1060) at 60 and 120 Hz. Can we use pointer timestamps to keep the release direction consistent? Check that focus survives an interruption and [nothing jumps](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-layout/src/workspace.rs#L1343-L1368). With [Reduce Motion](https://github.com/851-labs/lil.tech/blob/3ae1413b2e129491a92365d48e39fba242702af0/Rust/crates/lil-app/src/view.rs#L318-L337) on, verify the final layout appears immediately.
+- With Reduce Motion on, verify that the final layout appears immediately and focus stays on the active pane.
 - What should a held key do after a long pause? Should a late click target the tab in the last frame you saw? Try both cases in the window before writing the rule.
 - In the [Pretext test](research/pretext.md), widening a paragraph by one pixel moved a word up a line without changing the height. Click that word after resizing. Check the caret’s position and discard results measured for a width that’s already changed.
 - [Split a pane downward](apps.md#checking-the-result) from the keyboard, menu, CLI and MCP. Verify the resulting geometry through the same headless test.

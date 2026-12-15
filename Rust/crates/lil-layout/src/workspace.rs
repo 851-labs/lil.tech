@@ -83,18 +83,13 @@ struct Tab {
 }
 
 /// A tab that's being dragged along the tab bar.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 struct TabDrag {
     tab: TabId,
     /// From the pill's left edge to the pointer.
     grab: f32,
     /// Where the pointer is, along the tab bar.
     pointer: f32,
-    /// Where the pill's home was at the last tick.
-    last_x: f32,
-    /// How fast the pill's home is moving, in points a second, over the last few frames. The
-    /// pill keeps it when it's let go.
-    velocity: f32,
 }
 
 /// Tabs of panes in splits, with their motion.
@@ -623,7 +618,8 @@ impl Workspace {
         // Tabs that have finished leaving take no room any more.
         self.tabs
             .retain(|tab| !(tab.exiting && tab.presence.is_settled()));
-        moving | self.step_tab_drag(dt)
+        // Other tabs can open or close under a stationary pointer.
+        moving | self.reorder_around_held_tab()
     }
 
     // Operations on the active tab's panes
@@ -879,7 +875,7 @@ impl Workspace {
     pub fn close_tab(&mut self) {
         // A tab that closes while it's dragged is let go of first.
         if self.held_tab() == Some(self.active) {
-            self.release_tab();
+            self.release_tab(0.0);
         }
         let replacement = (self.tab_ids().len() == 1).then(|| self.make_tab());
         self.edit_tabs(|workspace| {
@@ -954,7 +950,7 @@ impl Workspace {
     /// Takes hold of a tab's pill, with the pointer at `pointer` along the tab bar. The pill
     /// stops where it is, even if it was on its way somewhere.
     pub fn grab_tab(&mut self, id: TabId, pointer: f32) {
-        self.release_tab();
+        self.release_tab(0.0);
         let Some(index) = self
             .tabs
             .iter()
@@ -967,8 +963,6 @@ impl Workspace {
             tab: id,
             grab: pointer - shown.x,
             pointer,
-            last_x: shown.x,
-            velocity: 0.0,
         };
         // Its home is under the pointer now. If that's not quite where it is (it was past the
         // end of the bar, say), it closes the difference on its spring.
@@ -981,15 +975,27 @@ impl Workspace {
 
     /// Moves the pointer that holds a tab to `pointer` along the tab bar. The tab's pill goes
     /// with it at once, as far as the bar goes, and the tabs it passes make way on their springs.
-    pub fn drag_tab(&mut self, pointer: f32) {
-        if let Some(drag) = &mut self.tab_drag {
-            drag.pointer = pointer;
-            self.reorder_around_held_tab();
-        }
+    /// Returns how far the pill moved in points. Moving past an end of the bar adds no speed.
+    pub fn drag_tab(&mut self, pointer: f32) -> f32 {
+        let Some(drag) = self.tab_drag else {
+            return 0.0;
+        };
+        let index = self
+            .tabs
+            .iter()
+            .position(|tab| tab.id == drag.tab)
+            .expect("the held tab exists");
+        let width = self.pills()[index].w;
+        let moved = TabDrag { pointer, ..drag };
+        // Use the same bounds for both positions so resizing the bar can't throw the tab.
+        let dx = self.held_x(&moved, width) - self.held_x(&drag, width);
+        self.tab_drag = Some(moved);
+        self.reorder_around_held_tab();
+        dx
     }
 
-    /// Lets go of the tab. It settles into its place from where it is, at the speed it had.
-    pub fn release_tab(&mut self) {
+    /// Lets go of the tab at its current position, with the given speed in points per second.
+    pub fn release_tab(&mut self, velocity: f32) {
         let Some(drag) = self.tab_drag.take() else {
             return;
         };
@@ -1002,17 +1008,19 @@ impl Workspace {
         // Its home is its place in the bar again: the difference goes into its offset.
         tab.bar_shift.shift(held - place.x);
         tab.bar_shift
-            .set_velocity(tab.bar_shift.velocity() + drag.velocity);
+            .set_velocity(tab.bar_shift.velocity() + velocity);
         tab.lift.set_target(0.0);
     }
 
     /// Puts the dragged tab in the place nearest to where it's held. A tab it passes trades
     /// places with it once it's half way across that tab.
-    fn reorder_around_held_tab(&mut self) {
+    /// Returns whether a swap started new motion.
+    fn reorder_around_held_tab(&mut self) -> bool {
+        let mut swapped = false;
         for _ in 0..self.tabs.len() {
-            let Some(drag) = &self.tab_drag else { return };
+            let Some(drag) = &self.tab_drag else { break };
             let Some(index) = self.tabs.iter().position(|tab| tab.id == drag.tab) else {
-                return;
+                break;
             };
             let pills = self.pills();
             let x = self.held_x(drag, pills[index].w);
@@ -1026,42 +1034,12 @@ impl Workspace {
             } else if index + 1 < pills.len() && x > pills[index].x + room(index + 1) / 2.0 {
                 index + 1
             } else {
-                return;
+                break;
             };
             self.edit_tabs(|workspace| workspace.tabs.swap(index, other));
+            swapped = true;
         }
-    }
-
-    /// Keeps up with a dragged tab as time passes: how fast it's going, and where it belongs
-    /// among tabs that are themselves moving.
-    fn step_tab_drag(&mut self, dt: f32) -> bool {
-        /// How long the speed is averaged over, in seconds.
-        const SMOOTHING: f32 = 0.06;
-        /// The most a let-go tab is thrown with, in points a second.
-        const FASTEST: f32 = 4000.0;
-        let Some(drag) = &self.tab_drag else {
-            return false;
-        };
-        let held = self
-            .tabs
-            .iter()
-            .position(|tab| tab.id == drag.tab && !tab.exiting);
-        let Some(index) = held else {
-            // The tab closed under the pointer.
-            self.release_tab();
-            return true;
-        };
-        let x = self.held_x(drag, self.pills()[index].w);
-        if let Some(drag) = &mut self.tab_drag {
-            if dt > 0.0 {
-                let sample = ((x - drag.last_x) / dt).clamp(-FASTEST, FASTEST);
-                drag.velocity += (sample - drag.velocity) * (1.0 - (-dt / SMOOTHING).exp());
-            }
-            drag.last_x = x;
-        }
-        self.reorder_around_held_tab();
-        // A held tab keeps the frames coming: its speed is measured between them.
-        true
+        swapped
     }
 }
 
@@ -1224,7 +1202,7 @@ mod tests {
                 format!("drag tab to {pointer}")
             }
             22 => {
-                workspace.release_tab();
+                workspace.release_tab(0.0);
                 "release tab".into()
             }
             0..=3 => {
@@ -1410,7 +1388,7 @@ mod tests {
                     assert_alone(&workspace);
                 }
             }
-            workspace.release_tab();
+            workspace.release_tab(0.0);
             settle(&mut workspace);
             assert_at_rest(&workspace);
         }
@@ -1740,15 +1718,18 @@ mod tests {
         assert_eq!(pill(&workspace, 2), places[2]);
         assert_eq!(pill(&workspace, 3).x, places[2].x - step * 0.6);
         // It goes as far as the tab bar does, and no further.
-        workspace.drag_tab(-500.0);
+        let before = pill(&workspace, 3).x;
+        assert_eq!(workspace.drag_tab(-500.0), BAR.x - before);
+        assert_eq!(workspace.drag_tab(-1000.0), 0.0);
         assert_eq!(pill(&workspace, 3).x, BAR.x);
         assert_eq!(order(&workspace), [3, 1, 2]);
-        workspace.drag_tab(5000.0);
+        assert_eq!(workspace.drag_tab(5000.0), BAR.w - places[2].w);
+        assert_eq!(workspace.drag_tab(6000.0), 0.0);
         assert_eq!(pill(&workspace, 3).right(), BAR.right());
         assert_eq!(order(&workspace), [1, 2, 3]);
         // The highlight is on it the whole time: it's the active tab.
         assert_eq!(workspace.frame().indicator, pill(&workspace, 3));
-        workspace.release_tab();
+        workspace.release_tab(0.0);
         settle(&mut workspace);
         assert_at_rest(&workspace);
     }
@@ -1768,7 +1749,7 @@ mod tests {
         }
         let held = pill(&workspace, 1).x;
         assert_eq!(held, place.x + 60.0);
-        workspace.release_tab();
+        workspace.release_tab(600.0);
         // Nothing moves at the moment it's let go.
         assert_eq!(pill(&workspace, 1).x, held);
         assert_eq!(order(&workspace), [1, 2, 3]);
@@ -1786,7 +1767,7 @@ mod tests {
         let place = pill(&workspace, 3);
         workspace.grab_tab(TabId(3), place.x + 10.0);
         workspace.drag_tab(place.x - 250.0);
-        workspace.release_tab();
+        workspace.release_tab(0.0);
         for _ in 0..8 {
             workspace.tick(1.0 / 120.0);
         }
@@ -1876,7 +1857,7 @@ mod tests {
         assert_eq!(order(&workspace), [2, 3, 4, 1]);
         still(&mut workspace, "dragged to the end");
         workspace.drag_tab(place.x + 20.0);
-        workspace.release_tab();
+        workspace.release_tab(0.0);
         assert_eq!(order(&workspace), [1, 2, 3, 4]);
         still(&mut workspace, "dragged back");
         workspace.move_tab(true);

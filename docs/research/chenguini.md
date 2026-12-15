@@ -52,7 +52,7 @@ At 60 Hz, the handler counted the 90 ms sample twice. At 120 Hz the 91.67 ms fra
 
 </details>
 
-Our prototype has a related problem. It measures a tab’s speed once per frame. If the last movement and the release both happen between frames, that movement can be missing from the speed estimate. [[6]](#ref-6)
+Our prototype had a related problem. It measured a tab’s speed once per frame. If the last movement and the release both happened between frames, that movement could be missing from the estimate. The [regression test](../experiments/behavior.md#drag-a-tab-or-a-divider) now covers that case. [[6]](#ref-6)
 
 ## Why the demo uses two springs
 

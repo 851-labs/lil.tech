@@ -49,16 +49,26 @@ impl Session {
         self.input(at, action, true)
     }
 
-    fn input(&mut self, at: Duration, action: Action, repeated: bool) -> bool {
+    fn advance_for_input(&mut self, at: Duration) {
         // Between the last frame and the input the old target was still in effect.
         // A late event runs at the current time. Never step back or tick between ties.
         if at > self.time {
             self.advance_to(at);
         }
+    }
+
+    fn input(&mut self, at: Duration, action: Action, repeated: bool) -> bool {
+        self.advance_for_input(at);
         if repeated && !action.can_repeat(&self.workspace) {
             return false;
         }
         action.apply(&mut self.workspace);
+        if matches!(self.capture, Some(pointer::Capture::TabDrag { .. }))
+            && self.workspace.held_tab().is_none()
+        {
+            // Closing the held tab ends the drag even before the button comes up.
+            self.capture = None;
+        }
         true
     }
 }

@@ -54,6 +54,6 @@ GitHub accepts direct pushes from anyone with write access. The hook runs only i
 
 ## What to test next
 
-- The [same tab drag](research/gpui.md#estimating-the-speed-of-a-tab-when-you-let-go) sent a tab left at 60 Hz and right at 120 Hz. Today the prototype estimates release speed once per frame. Try [timestamped pointer samples](https://github.com/chenglou/chenguini/blob/main/docs/Input.md#drag-interactions) and replay the same input at both rates.
+- Try the [tab drag](experiments/behavior.md#drag-a-tab-or-a-divider) in a real window. How much do delays delivering input affect the release?
 - When we [swapped two moving panes](research/rune.md#swapping-two-panes-while-theyre-moving), a pane’s left edge stayed in place at the instant of the swap but almost stopped moving. Compare velocity as well as position across an edit.
 - Put real text in a pane, drag the divider and measure how much of the 8.33 ms between refreshes at 120 Hz goes into text layout. [Handwired](research/handwired.md#which-details-should-we-borrow) shows one way to handle wrapping during a resize.

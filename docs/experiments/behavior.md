@@ -71,7 +71,11 @@ At 65 ms, read the frame twice without advancing the clock. Both reads should gi
 - Pressing a tab selects it. Moving four points still counts as a click. Move past four points and the drag begins where the tab is, without a jump.
 - Grab a divider one point from its edge. Move the pointer 30 points along the split axis. The divider should also move 30 points. On release, the pointer lets go.
 
-These tests cover [what the pointer holds](../../Rust/crates/lil-session/src/pointer.rs). We still need to [check the tab’s velocity on release](../research/gpui.md#estimating-the-speed-of-a-tab-when-you-let-go) across display rates.
+Move the middle tab 24 points to the right at 90 ms. Release it at 95 ms. [The old code](../research/gpui.md#estimating-the-speed-of-a-tab-when-you-let-go) estimated speed on each redraw. It missed the move at 60 Hz and sent the tab back to the left.
+
+The [session](../../Rust/crates/lil-session/src/pointer.rs) now uses the time and distance between pointer events, including the final button-up. With the current spring, the tab moves another 0.84 points to the right by 100 ms, then settles at x = 254. The test checks that the direction and position agree across all six refresh rates and with no intermediate redraws.
+
+Hold the tab still for a second before releasing. Its momentum should fade even if the window stopped drawing. If the window loses the button-up event, it lets go at the last known position.
 
 ## Replay helper
 
@@ -79,4 +83,4 @@ The [test helper](../../Rust/crates/lil-session/tests/behavior.rs) supplies the 
 
 The [original experiment](https://github.com/851-labs/lil.tech/blob/1f33d1f38997fedca93b7e9b930d9e3f77df3808/docs/experiments/behavior.md#run-the-examples) lets you compare both ways of handling time. It models the [earlier prototype](https://github.com/851-labs/lil.tech/tree/3ae1413b2e129491a92365d48e39fba242702af0/Rust) and explains why one held key could land on different tabs.
 
-The [live clock](../../Rust/crates/lil-app/src/clock.rs) samples time when GPUI delivers a key and caps each elapsed interval at 50 ms after a stall. The [offscreen scenes](../../Rust/crates/lil-app/src/offscreen.rs) advance by a fixed step per frame. To measure how long it takes to see a key press on screen, we need a real display.
+The [live clock](../../Rust/crates/lil-app/src/clock.rs) samples time when GPUI delivers input. It counts the whole interval while a tab is held and otherwise caps each step at 50 ms after a stall. The [offscreen scenes](../../Rust/crates/lil-app/src/offscreen.rs) advance by a fixed step per frame. To measure how long it takes to see a key press on screen, we need a real display.

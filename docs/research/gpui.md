@@ -81,7 +81,7 @@ I replayed the same drag twice in `lil-layout`. I moved the tab 24 points to the
 
 At 120 Hz, the app updated at 91.67 ms, between the move and the release. At 60 Hz, both events happened between updates. The app still thought the tab’s speed was zero, so the spring immediately started pulling it back. This happened in our layout code before GPUI drew anything. [[10]](#ref-10)
 
-We could estimate velocity from the timestamps on the mouse events. AppKit provides them. The GPUI mouse event we use leaves them out. Newer GPUI code shows how to preserve timestamps when several touch events arrive together. [[11]](#ref-11)
+The [session](../experiments/behavior.md#drag-a-tab-or-a-divider) now estimates velocity using the time of each mouse callback. AppKit provides event timestamps. The GPUI version we tested left them out. Newer GPUI code shows how to preserve timestamps when several touch events arrive together. [[11]](#ref-11)
 
 <details>
 <summary>Rust example for the two update rates</summary>

@@ -9,7 +9,7 @@ The first thing we want to run is the current tab and pane demo in a native wind
 - [x] Run the same [session](../Rust/crates/lil-session/src/lib.rs) in the window and in a test with a simulated clock.
 - [x] Hold Next Tab at different refresh rates. Check which tab gets selected after every repeat.
 - [x] Close a pane 65 ms into a split. Focus should move immediately, even as the pane shrinks.
-- [ ] Drag a tab, release it between frames and compare its direction and final position at 60 and 120 Hz.
+- [x] Drag a tab, release it between frames and compare its direction and final position at 60 and 120 Hz.
 - [ ] Turn on Reduce Motion halfway through a split. Everything should settle without advancing the clock.
 
 The [behavior tests](experiments/behavior.md) give us a way to check a new backend before we trust what we're seeing on screen.

@@ -110,9 +110,12 @@ impl WorkspaceView {
         cx.notify();
     }
 
-    /// GPUI's KeyDownEvent has no timestamp. Sample the clock in the callback.
+    /// GPUI's key and mouse events have no timestamps. Sample the clock in the callback.
     fn input_time(&mut self, cx: &Context<Self>) -> Duration {
-        let dt = self.clock.input(Instant::now());
+        let dt = self.clock.input(
+            Instant::now(),
+            self.session.workspace().held_tab().is_some(),
+        );
         if dt == 0. {
             return self.session.time();
         }
@@ -172,19 +175,31 @@ impl WorkspaceView {
     }
 
     fn pointer_moved(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        if event.pressed_button != Some(MouseButton::Left) {
-            // The button came up somewhere the window didn't hear of.
-            self.pointer_released(cx);
-        } else if self
-            .session
-            .move_pointer(event.position.x.as_f32(), event.position.y.as_f32())
-        {
+        if !self.session.has_pointer_capture() {
+            return;
+        }
+        let at = self.input_time(cx);
+        let changed = if event.pressed_button == Some(MouseButton::Left) {
+            self.session
+                .move_pointer(at, event.position.x.as_f32(), event.position.y.as_f32())
+        } else {
+            // The button came up somewhere the window didn't hear of. This is a hover.
+            self.session.cancel_pointer(at)
+        };
+        if changed {
             cx.notify();
         }
     }
 
-    fn pointer_released(&mut self, cx: &mut Context<Self>) {
-        if self.session.release_pointer() {
+    fn pointer_released(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+        if !self.session.has_pointer_capture() {
+            return;
+        }
+        let at = self.input_time(cx);
+        if self
+            .session
+            .release_pointer(at, event.position.x.as_f32(), event.position.y.as_f32())
+        {
             cx.notify();
         }
     }
@@ -207,7 +222,8 @@ impl WorkspaceView {
                 });
                 window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
                     if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
-                        view.update(cx, |view, cx| view.pointer_released(cx)).ok();
+                        view.update(cx, |view, cx| view.pointer_released(event, cx))
+                            .ok();
                     }
                 });
             },
@@ -229,10 +245,15 @@ impl WorkspaceView {
     }
 
     fn advance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let dt = self.clock.frame(Instant::now());
+        let dragging = self.session.workspace().held_tab().is_some();
+        let dt = self.clock.frame(Instant::now(), dragging);
         let (at, effects_moving) = self.motion_time(dt, cx.reduce_motion());
         if !self.session.advance_to(at) && !effects_moving {
-            self.clock.pause();
+            // Stop requesting frames for a stationary hold. The next pointer sample
+            // still needs the full time since the last one, including this pause.
+            if !dragging {
+                self.clock.pause();
+            }
         } else if self.clock.is_live() {
             window.request_animation_frame();
         }
@@ -270,7 +291,8 @@ impl WorkspaceView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, event: &MouseDownEvent, _, cx| {
-                    view.session.press_tab(id, event.position.x.as_f32());
+                    let at = view.input_time(cx);
+                    view.session.press_tab(at, id, event.position.x.as_f32());
                     cx.notify();
                 }),
             )
@@ -305,7 +327,8 @@ impl WorkspaceView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _, _, cx| {
-                    view.session.press_pane(id);
+                    let at = view.input_time(cx);
+                    view.session.press_pane(at, id);
                     cx.notify();
                 }),
             )
@@ -361,7 +384,9 @@ impl WorkspaceView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, event: &MouseDownEvent, _, cx| {
+                    let at = view.input_time(cx);
                     view.session.press_divider(
+                        at,
                         frame,
                         event.position.x.as_f32(),
                         event.position.y.as_f32(),
