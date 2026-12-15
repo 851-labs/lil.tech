@@ -77,7 +77,7 @@ The [app design](apps.md) describes how the UI and an agent can use the same act
 
 ## Other cases to test
 
-- With Reduce Motion on, verify that the final layout appears immediately and focus stays on the active pane.
+- Try changing the system’s Reduce Motion setting during a live drag. Does the pointer keep its grip when the other tabs settle?
 - What should a held key do after a long pause? Should a late click target the tab in the last frame you saw? Try both cases in the window before writing the rule.
 - In the [Pretext test](research/pretext.md), widening a paragraph by one pixel moved a word up a line without changing the height. Click that word after resizing. Check the caret’s position and discard results measured for a width that’s already changed.
 - [Split a pane downward](apps.md#checking-the-result) from the keyboard, menu, CLI and MCP. Verify the resulting geometry through the same headless test.

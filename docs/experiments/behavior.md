@@ -12,6 +12,7 @@ The [window](../../Rust/crates/lil-app/src/view.rs) and the [tests](../../Rust/c
 - [Hold Next Tab](#hold-next-tab)
 - [Press the key several times](#press-the-key-several-times)
 - [Close a pane while it opens](#close-a-pane-while-it-opens)
+- [Reduce Motion](#reduce-motion)
 - [Move focus as soon as a pane closes](#move-focus-as-soon-as-a-pane-closes)
 - [Read the same frame twice](#read-the-same-frame-twice)
 - [Drag a tab or a divider](#drag-a-tab-or-a-divider)
@@ -57,6 +58,10 @@ Measure the width at 100 ms. The six refresh rates should agree within 0.01 poin
 ### Close just before, on or after a frame
 
 Repeat the test with the close at 32, 49.99, 50, 50.01, 65, 70 and 85 ms. Compare the six widths for each close time separately. Moving the close from 32 to 85 ms should change the result.
+
+## Reduce Motion
+
+At 65 ms, turn on Reduce Motion while the pane is opening. Both panes should immediately be the same width. Focus stays on the new pane, the clock still reads 65 ms, and there’s no need for another frame. You can now close that pane and see the remaining pane fill the workspace at the same timestamp.
 
 ## Move focus as soon as a pane closes
 

@@ -39,6 +39,11 @@ impl Session {
         self.workspace.tick(elapsed.as_secs_f32())
     }
 
+    /// Show the final layout immediately, keeping the input clock and any drag intact.
+    pub fn finish_animations(&mut self) {
+        self.workspace.finish_animations();
+    }
+
     /// Each deliberate press or scripted action runs, even if two arrive together.
     pub fn dispatch(&mut self, at: Duration, action: Action) {
         self.input(at, action, false);

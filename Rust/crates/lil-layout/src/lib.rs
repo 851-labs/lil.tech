@@ -12,3 +12,24 @@ pub use tree::{DividerId, PaneId};
 pub use workspace::{
     Config, ContentFrame, DividerFrame, Frame, PaneFrame, TabFrame, TabId, Workspace,
 };
+
+use lil_motion::{Spring, SpringParams};
+
+/// Both paths visit the same springs, including in tabs outside the viewport.
+#[derive(Clone, Copy)]
+enum Step {
+    Advance(f32),
+    Finish,
+}
+
+impl Step {
+    fn apply(self, spring: &mut Spring, params: SpringParams, precision: f32) -> bool {
+        match self {
+            Self::Advance(dt) => spring.step(dt, params, precision),
+            Self::Finish => {
+                spring.finish();
+                false
+            }
+        }
+    }
+}

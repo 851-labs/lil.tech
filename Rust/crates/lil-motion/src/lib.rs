@@ -84,6 +84,11 @@ impl Spring {
         *self = Self::at(value);
     }
 
+    /// Lands on the current target immediately, with no velocity.
+    pub fn finish(&mut self) {
+        self.jump(self.target);
+    }
+
     /// Stops where it is.
     pub fn halt(&mut self) {
         *self = Self::at(self.value);
@@ -166,8 +171,7 @@ impl Spring {
         if (self.value - self.target).abs() < precision
             && self.velocity.abs() < precision * params.omega
         {
-            self.value = self.target;
-            self.velocity = 0.0;
+            self.finish();
             return false;
         }
         true
@@ -230,6 +234,15 @@ mod tests {
             assert!(spring.is_settled());
             assert_eq!(spring.value(), 1.0);
         }
+    }
+
+    #[test]
+    fn finishing_lands_on_the_latest_target_and_clears_velocity() {
+        let mut spring = Spring::from_to(0.0, 100.0);
+        spring.set_velocity(800.0);
+        spring.set_target(-10.0);
+        spring.finish();
+        assert_eq!(spring, Spring::at(-10.0));
     }
 
     #[test]

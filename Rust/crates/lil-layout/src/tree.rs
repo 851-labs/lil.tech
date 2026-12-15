@@ -22,6 +22,7 @@
 
 use lil_motion::{Spring, SpringParams};
 
+use crate::Step;
 use crate::geometry::{Axis, Direction, Rect};
 
 /// How close to its target a 0-to-1 spring has to be to rest. It gets multiplied by a length in
@@ -85,14 +86,14 @@ impl Pane {
         rect.lerp(area, self.zoom.value())
     }
 
-    fn step(&mut self, dt: f32, params: SpringParams) -> bool {
+    fn step(&mut self, step: Step, params: SpringParams) -> bool {
         let mut moving = false;
         for spring in &mut self.offset {
-            moving |= spring.step(dt, params, POINT_PRECISION);
+            moving |= step.apply(spring, params, POINT_PRECISION);
         }
-        moving |= self.opacity.step(dt, params, UNIT_PRECISION * 10.0);
-        moving |= self.zoom.step(dt, params, UNIT_PRECISION);
-        moving |= self.focus.step(dt, params, UNIT_PRECISION * 10.0);
+        moving |= step.apply(&mut self.opacity, params, UNIT_PRECISION * 10.0);
+        moving |= step.apply(&mut self.zoom, params, UNIT_PRECISION);
+        moving |= step.apply(&mut self.focus, params, UNIT_PRECISION * 10.0);
         moving
     }
 }
@@ -634,15 +635,15 @@ impl Node {
     // Time
 
     /// Advances every spring. Returns whether anything is still moving.
-    pub fn step(&mut self, dt: f32, params: SpringParams) -> bool {
+    pub fn step(&mut self, step: Step, params: SpringParams) -> bool {
         match self {
-            Node::Leaf(pane) => pane.step(dt, params),
+            Node::Leaf(pane) => pane.step(step, params),
             Node::Split(split) => {
                 let mut moving = false;
                 for child in &mut split.children {
-                    moving |= child.weight.step(dt, params, UNIT_PRECISION);
-                    moving |= child.presence.step(dt, params, UNIT_PRECISION);
-                    moving |= child.node.step(dt, params);
+                    moving |= step.apply(&mut child.weight, params, UNIT_PRECISION);
+                    moving |= step.apply(&mut child.presence, params, UNIT_PRECISION);
+                    moving |= child.node.step(step, params);
                 }
                 moving
             }

@@ -3,7 +3,7 @@
 //! A [`Workspace`] is driven in three ways:
 //!
 //! - operations (`split`, `close_pane`, `new_tab`, …) change what the layout should be;
-//! - [`Workspace::tick`] advances time;
+//! - [`Workspace::tick`] advances time, or [`Workspace::finish_animations`] skips motion;
 //! - [`Workspace::frame`] says where everything is right now, for drawing.
 //!
 //! No operation moves anything on screen. Each one only changes where springs are heading, so
@@ -19,6 +19,7 @@
 
 use lil_motion::{Spring, SpringParams};
 
+use crate::Step;
 use crate::geometry::{Axis, Direction, Rect};
 use crate::tree::{
     DividerId, Ids, Mode, Node, POINT_PRECISION, Pane, PaneId, Tile, UNIT_PRECISION,
@@ -290,16 +291,16 @@ impl Tab {
             .collect()
     }
 
-    fn step(&mut self, dt: f32, config: &Config) -> bool {
-        let mut moving = self.presence.step(dt, config.tabs, UNIT_PRECISION);
-        moving |= self.bar_shift.step(dt, config.tabs, POINT_PRECISION);
-        moving |= self.selected.step(dt, config.tabs, UNIT_PRECISION * 10.0);
-        moving |= self.lift.step(dt, config.tabs, UNIT_PRECISION * 10.0);
-        moving |= self.page_shift.step(dt, config.tabs, UNIT_PRECISION);
+    fn step(&mut self, step: Step, config: &Config) -> bool {
+        let mut moving = step.apply(&mut self.presence, config.tabs, UNIT_PRECISION);
+        moving |= step.apply(&mut self.bar_shift, config.tabs, POINT_PRECISION);
+        moving |= step.apply(&mut self.selected, config.tabs, UNIT_PRECISION * 10.0);
+        moving |= step.apply(&mut self.lift, config.tabs, UNIT_PRECISION * 10.0);
+        moving |= step.apply(&mut self.page_shift, config.tabs, UNIT_PRECISION);
         for spring in &mut self.ring {
-            moving |= spring.step(dt, config.panes, POINT_PRECISION);
+            moving |= step.apply(spring, config.panes, POINT_PRECISION);
         }
-        moving |= self.root.step(dt, config.panes);
+        moving |= self.root.step(step, config.panes);
         self.root.normalize();
         moving
     }
@@ -608,18 +609,36 @@ impl Workspace {
     /// Advances every spring by `dt` seconds. Returns whether anything is still moving: if not,
     /// nothing needs drawing again until the next operation.
     pub fn tick(&mut self, dt: f32) -> bool {
-        let mut moving = self.camera.step(dt, self.config.tabs, UNIT_PRECISION);
+        // Other tabs can open or close under a stationary pointer.
+        self.step_springs(Step::Advance(dt)) | self.reorder_around_held_tab()
+    }
+
+    /// Lands every spring on its target and removes closed tabs and panes. A drag stays held.
+    pub fn finish_animations(&mut self) {
+        if self.tab_drag.is_some() {
+            // Final widths may put another tab under the pointer. Reorder first so the
+            // resulting offsets land in this same frame.
+            self.tabs.retain(|tab| !tab.exiting);
+            for tab in &mut self.tabs {
+                tab.presence.finish();
+            }
+            self.reorder_around_held_tab();
+        }
+        self.step_springs(Step::Finish);
+    }
+
+    fn step_springs(&mut self, step: Step) -> bool {
+        let mut moving = step.apply(&mut self.camera, self.config.tabs, UNIT_PRECISION);
         for spring in &mut self.indicator {
-            moving |= spring.step(dt, self.config.tabs, POINT_PRECISION);
+            moving |= step.apply(spring, self.config.tabs, POINT_PRECISION);
         }
         for tab in &mut self.tabs {
-            moving |= tab.step(dt, &self.config);
+            moving |= tab.step(step, &self.config);
         }
         // Tabs that have finished leaving take no room any more.
         self.tabs
             .retain(|tab| !(tab.exiting && tab.presence.is_settled()));
-        // Other tabs can open or close under a stationary pointer.
-        moving | self.reorder_around_held_tab()
+        moving
     }
 
     // Operations on the active tab's panes
@@ -1689,6 +1708,72 @@ mod tests {
 
     fn order(workspace: &Workspace) -> Vec<u32> {
         workspace.tab_ids().iter().map(|id| id.0).collect()
+    }
+
+    #[test]
+    fn finishing_removes_exits_and_lands_even_the_slowest_springs() {
+        let mut workspace = workspace();
+        workspace.split(Direction::Right);
+        workspace.split(Direction::Down);
+        workspace.new_tab();
+        settle(&mut workspace);
+
+        let slow = SpringParams::new(10_000.0, 0.0);
+        workspace.config.panes = slow;
+        workspace.config.tabs = slow;
+        workspace.close_tab();
+        workspace.close_pane();
+        workspace.resize(Direction::Left, 60.0);
+        workspace.swap(Direction::Left);
+        workspace.toggle_zoom();
+        workspace.finish_animations();
+
+        let frame = workspace.frame();
+        assert_eq!(frame.tabs.len(), 1);
+        let content = frame.tabs[0].content.as_ref().unwrap();
+        assert_eq!(content.panes.len(), 2);
+        let zoomed = content.panes.last().unwrap();
+        assert_eq!(zoomed.id, workspace.focused_pane());
+        assert_eq!(zoomed.rect, CONTENT.inset(4.0));
+        assert_eq!(content.ring, zoomed.rect);
+        assert_eq!((zoomed.focus, zoomed.zoom, zoomed.opacity), (1.0, 1.0, 1.0));
+        assert_at_rest(&workspace);
+        assert!(!workspace.tick(0.0));
+
+        // Closing the last tab creates a replacement.
+        workspace.close_tab();
+        workspace.finish_animations();
+        assert_eq!(workspace.frame().tabs.len(), 1);
+        assert_ne!(workspace.active_tab(), frame.tabs[0].id);
+        assert_at_rest(&workspace);
+    }
+
+    #[test]
+    fn finishing_reorders_a_held_tab_at_the_final_width_in_one_frame() {
+        let mut workspace = three_tabs();
+        workspace.set_bounds(Rect::new(BAR.x, BAR.y, 360.0, BAR.h), CONTENT);
+        let grab = BAR.x + 10.0;
+        workspace.grab_tab(TabId(1), grab);
+        // 75 points crosses half a slot with three tabs, but not with two.
+        workspace.drag_tab(grab + 75.0);
+        assert_eq!(order(&workspace), [2, 1, 3]);
+        workspace.close_tab();
+        workspace.finish_animations();
+        assert_eq!(order(&workspace), [1, 2]);
+        assert_eq!(workspace.held_tab(), Some(TabId(1)));
+        let frame = workspace.frame();
+        assert_eq!(frame.tabs[0].lift, 1.0);
+        assert_eq!(frame.tabs[0].pill.x, BAR.x + 75.0);
+        assert_eq!(frame.indicator, frame.tabs[0].pill);
+        assert_eq!(frame.tabs[1].pill, workspace.pills()[1]);
+
+        workspace.drag_tab(grab + 90.0);
+        workspace.finish_animations();
+        assert_eq!(order(&workspace), [2, 1]);
+        workspace.release_tab(0.0);
+        workspace.finish_animations();
+        assert_at_rest(&workspace);
+        assert!(!workspace.tick(0.0));
     }
 
     #[test]

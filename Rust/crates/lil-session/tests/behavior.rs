@@ -120,6 +120,32 @@ fn holding_a_tab_key_wraps_in_order_and_stops_on_release() {
 }
 
 #[test]
+fn finishing_keeps_input_time_and_allows_the_next_repeat_before_redraw() {
+    let mut session = five_tabs();
+    let at = session.time() + Duration::from_millis(13);
+    session.dispatch(at, NEXT);
+    for tab in [2, 3, 4] {
+        session.finish_animations();
+        assert_eq!(session.time(), at);
+        assert_eq!(session.workspace().active_tab(), TabId(tab));
+        assert!(session.workspace().shows_active_tab());
+        assert!(session.repeat(at, NEXT));
+    }
+    session.dispatch(at, Action::Split(Direction::Right));
+    let right = session.workspace().focused_pane();
+    let focus = Action::FocusNext { forward: true };
+    session.finish_animations();
+    assert!(session.repeat(at, focus));
+    assert_ne!(session.workspace().focused_pane(), right);
+    session.finish_animations();
+    assert!(session.repeat(at, focus));
+    assert_eq!(session.workspace().focused_pane(), right);
+    session.finish_animations();
+    assert_eq!(session.time(), at);
+    assert!(!session.advance_to(at));
+}
+
+#[test]
 fn separate_presses_run_in_order_even_at_the_same_time() {
     let mut session = five_tabs();
     let start = session.time();
@@ -163,6 +189,27 @@ fn panes(session: &Session) -> Vec<(PaneId, Rect)> {
         .iter()
         .map(|pane| (pane.id, pane.rect))
         .collect()
+}
+
+#[test]
+fn reducing_motion_during_a_split_finishes_it_at_the_same_timestamp() {
+    let mut session = split();
+    let at = Duration::from_millis(65);
+    assert!(session.advance_to(at));
+    let focused = session.workspace().focused_pane();
+    let opening = panes(&session);
+    session.finish_animations();
+    let settled = panes(&session);
+    assert_ne!(opening, settled);
+    assert_eq!(settled[0].1.w, settled[1].1.w);
+    assert_eq!(session.workspace().focused_pane(), focused);
+    assert_eq!(session.time(), at);
+    assert!(!session.advance_to(at));
+    session.dispatch(at, Action::ClosePane);
+    session.finish_animations();
+    assert_eq!(panes(&session).len(), 1);
+    assert_ne!(session.workspace().focused_pane(), focused);
+    assert_eq!(session.time(), at);
 }
 
 #[test]
@@ -414,8 +461,8 @@ fn button_up_can_cross_a_neighbor_even_if_the_window_missed_the_last_move() {
     assert_eq!(session.workspace().held_tab(), None);
     session.advance_to(at + Duration::from_millis(5));
     assert!(tab_x(&session) > home + dx);
-    // The window uses a single long step for Reduce Motion.
-    assert!(!session.advance_to(at + Duration::from_secs(60)));
+    session.finish_animations();
+    assert!(!session.advance_to(session.time()));
     assert_eq!(tab_x(&session), destination);
     assert_eq!(session.workspace().focused_pane(), focused);
 }

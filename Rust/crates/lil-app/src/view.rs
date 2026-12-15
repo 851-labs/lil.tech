@@ -116,10 +116,17 @@ impl WorkspaceView {
             Instant::now(),
             self.session.workspace().held_tab().is_some(),
         );
-        if dt == 0. {
-            return self.session.time();
+        let reduce_motion = cx.reduce_motion();
+        let at = if dt == 0. {
+            self.session.time()
+        } else {
+            self.motion_time(dt, reduce_motion).0
+        };
+        // A repeat can arrive before the previous action has had a chance to draw.
+        if reduce_motion {
+            self.session.finish_animations();
         }
-        self.motion_time(dt, cx.reduce_motion()).0
+        at
     }
 
     fn apply(&mut self, at: Duration, command: Command) {
@@ -236,21 +243,32 @@ impl WorkspaceView {
 
     /// Return the next session timestamp and whether the window's own effects need a frame.
     fn motion_time(&mut self, dt: f32, reduce_motion: bool) -> (Duration, bool) {
-        let mut moving = self.slowness.step(dt, SpringParams::new(0.5, 0.0), 1e-3);
+        let mut moving = if reduce_motion {
+            self.slowness.finish();
+            false
+        } else {
+            self.slowness.step(dt, SpringParams::new(0.5, 0.0), 1e-3)
+        };
         let scale = 1.0 + (SLOW - 1.0) * self.slowness.value().clamp(0.0, 1.0);
-        moving |= self.step_demo(dt * scale);
-        // With Reduce Motion on, every spring lands at once.
-        let step = if reduce_motion { 60.0 } else { dt * scale };
+        let step = dt * scale;
+        moving |= self.step_demo(step);
         (self.session.time() + Duration::from_secs_f32(step), moving)
     }
 
     fn advance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let dragging = self.session.workspace().held_tab().is_some();
         let dt = self.clock.frame(Instant::now(), dragging);
-        let (at, effects_moving) = self.motion_time(dt, cx.reduce_motion());
-        if !self.session.advance_to(at) && !effects_moving {
-            // Stop requesting frames for a stationary hold. The next pointer sample
-            // still needs the full time since the last one, including this pause.
+        let reduce_motion = cx.reduce_motion();
+        let (at, effects_moving) = self.motion_time(dt, reduce_motion);
+        let mut moving = self.session.advance_to(at);
+        if reduce_motion {
+            // The demo can change both the layout and slow motion on this frame.
+            self.session.finish_animations();
+            self.slowness.finish();
+            moving = false;
+        }
+        if !moving && !effects_moving {
+            // Keep the clock running for a stationary hold, even without redraws.
             if !dragging {
                 self.clock.pause();
             }
