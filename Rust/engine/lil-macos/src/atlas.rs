@@ -3,7 +3,8 @@
 
 use std::collections::HashMap;
 
-use lil_scene::{Align, Rect, Text, TextOverflow};
+use lil_scene::{Align, Rect, Symbol, SymbolWeight, Text, TextOverflow};
+use std::borrow::Cow;
 
 use crate::text::{Mask, rasterize};
 
@@ -11,6 +12,7 @@ use crate::text::{Mask, rasterize};
 pub(crate) struct Atlas {
     scale: f32,
     labels: HashMap<LabelKey, Option<Label>>,
+    symbols: HashMap<(Cow<'static, str>, SymbolWeight, u32), Option<Rect>>,
     pub coverage: Page<1>,
     pub color: Page<4>,
 }
@@ -57,7 +59,7 @@ impl Atlas {
         if scale != self.scale
             || self.coverage.pixels.len() > 4 * 1024 * 1024
             || self.color.pixels.len() > 16 * 1024 * 1024
-            || self.labels.len() > 1024
+            || self.labels.len() + self.symbols.len() > 1024
         {
             *self = Self {
                 scale,
@@ -127,6 +129,19 @@ impl Atlas {
             mask: label.region,
             color: label.color,
         }))
+    }
+
+    /// Reuse glyph coverage when only its color, position or clip changes.
+    pub fn symbol(&mut self, symbol: &Symbol, size: f32) -> Result<Option<Rect>, String> {
+        let key = (symbol.name.clone(), symbol.weight, size.to_bits());
+        if let Some(tile) = self.symbols.get(&key) {
+            return Ok(*tile);
+        }
+        let tile = crate::symbols::rasterize(&symbol.name, symbol.weight, size, self.scale)
+            .map(|m| self.coverage.insert(m.width, m.height, &m.pixels))
+            .transpose()?;
+        self.symbols.insert(key, tile);
+        Ok(tile)
     }
 
     fn insert(&mut self, mask: Mask) -> Result<Label, String> {

@@ -19,7 +19,7 @@
 
 mod icon;
 
-pub use icon::Icon;
+pub use icon::{Icon, Symbol, SymbolWeight};
 pub use lil_geometry::Rect;
 
 /// Straight RGBA, each channel from 0 to 1.
@@ -147,6 +147,14 @@ pub enum Command {
     Quad(Quad),
     /// Paint a single line of text.
     Text(Text),
+    /// A platform glyph. The slot carries the geometry, tint, clip and
+    /// optional portable icon for hosts missing this glyph.
+    Symbol {
+        /// Name and weight requested by the app.
+        symbol: Symbol,
+        /// Paint this icon when the host has no matching symbol.
+        slot: Quad,
+    },
 }
 
 /// Drawing commands for a single frame. Later commands paint over earlier ones.

@@ -167,6 +167,16 @@ impl Renderer {
         for command in scene.commands() {
             match command {
                 Command::Quad(q) => self.quads.push(Instance::quad(q, viewport)),
+                Command::Symbol { symbol, slot } => {
+                    let mut instance = Instance::quad(slot, viewport);
+                    if let Some(tile) = self.atlas.symbol(symbol, slot.bounds.w)? {
+                        instance.mask = tile.components();
+                        instance.shape = [0.; 4];
+                    } else if slot.icon.is_none() {
+                        continue;
+                    }
+                    self.quads.push(instance);
+                }
                 Command::Text(text) => {
                     if let Some(tile) = self.atlas.place(text, viewport)? {
                         self.quads.push(Instance {

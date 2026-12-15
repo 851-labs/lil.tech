@@ -124,6 +124,7 @@ enum Paint {
     Control(usize, ButtonStyle),
     Custom(usize, Box<PaintControl>),
     Icon(crate::Icon, Color),
+    Symbol(crate::Symbol, Color),
 }
 
 struct Item {
@@ -223,6 +224,12 @@ impl<A> Ui<A> {
     /// Center a decorative icon in the largest square that fits inside `bounds`.
     pub fn icon(&mut self, icon: crate::Icon, bounds: Rect, color: Color) {
         self.push(bounds, Paint::Icon(icon, color));
+    }
+
+    /// Draw a decorative system symbol on the canvas, respecting clipping
+    /// and paint order. Keep its accessible name on the enclosing control.
+    pub fn symbol(&mut self, symbol: crate::Symbol, bounds: Rect, color: Color) {
+        self.push(bounds, Paint::Symbol(symbol, color));
     }
 
     /// Draw decorative text at the given point size, clipping overflow.
@@ -635,6 +642,7 @@ impl<A> Ui<A> {
                     *overflow,
                 ),
                 Paint::Icon(icon, c) => s.icon(*icon, r, *c),
+                Paint::Symbol(symbol, c) => s.symbol(symbol.clone(), r, *c),
                 Paint::Custom(index, draw) => draw(s, state(*index, r)),
                 Paint::Control(index, style) => {
                     let control = state(*index, r);

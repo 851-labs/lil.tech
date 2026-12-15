@@ -27,6 +27,7 @@ pub mod appearance;
 mod atlas;
 pub mod controls;
 mod metal;
+pub mod symbols;
 mod text;
 pub mod window;
 

@@ -29,6 +29,7 @@ fn main() {
         "field",
         "metal",
         "preview",
+        "symbols",
         "watch",
         "window",
     ] {

@@ -54,7 +54,7 @@ fn lines(frame: &Scene) -> Vec<&str> {
         .iter()
         .filter_map(|command| match command {
             Command::Text(t) => Some(t.text.as_str()),
-            Command::Quad(_) => None,
+            Command::Quad(_) | Command::Symbol { .. } => None,
         })
         .collect()
 }
