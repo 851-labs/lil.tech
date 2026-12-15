@@ -8,8 +8,10 @@ use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod live;
 mod messages;
 mod program;
+pub use live::LiveFilter;
 pub use messages::MESSAGES;
 use program::Program;
 

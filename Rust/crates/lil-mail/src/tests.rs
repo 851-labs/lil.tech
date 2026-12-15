@@ -73,6 +73,39 @@ fn snapshots_and_one_step_rollback_survive_failed_reloads() -> io::Result<()> {
 }
 
 #[test]
+fn a_later_save_replaces_the_pending_build_and_close_prevents_a_restart() -> io::Result<()> {
+    use std::sync::{OnceLock, mpsc};
+    use std::time::Duration;
+
+    static WAKE: OnceLock<mpsc::Sender<()>> = OnceLock::new();
+    let (tx, rx) = mpsc::channel();
+    WAKE.set(tx).unwrap();
+    let file = Source::new()?;
+    let mut live = LiveFilter::new(Some(&file.0), || WAKE.get().unwrap().send(()).unwrap());
+    let wait = || rx.recv_timeout(Duration::from_secs(15)).unwrap();
+    fs::write(&file.0, WORK)?;
+    assert!(live.reload());
+    fs::write(&file.0, ALL)?;
+    assert!(live.reload());
+    wait();
+    assert!(live.poll(true) && live.current().pending());
+    assert_eq!(live.current().revision(), 0);
+    wait();
+    assert!(live.poll(true));
+    assert_eq!(live.current().revision(), 2);
+    assert_eq!(live.current().ids(), [1, 2, 4]);
+    assert!(live.rollback());
+    assert_eq!(live.current().revision(), 0);
+    assert!(live.reload() && live.reload());
+    wait();
+    assert!(live.poll(false));
+    assert!(!live.current().pending());
+    assert_eq!(live.current().revision(), 0);
+    assert!(!LiveFilter::new(None, || panic!()).reload());
+    Ok(())
+}
+
+#[test]
 fn invalid_inputs_and_other_panes_cannot_replace_the_active_filter() -> io::Result<()> {
     let file = Source::new()?;
     fs::write(
