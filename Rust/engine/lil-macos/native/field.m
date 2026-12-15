@@ -130,7 +130,7 @@ BOOL LilReplaceFieldText(NSTextView *editor, NSString *text) {
     return replaced;
 }
 
-// lil has no Edit menu. Keep the native editor responsible for the edits.
+// Standalone fields and canvas windows also work without an Edit menu.
 BOOL LilFieldKeyEquivalent(NSTextField *field, NSEvent *event) {
     NSTextView *editor = (NSTextView *)field.currentEditor;
     NSEventModifierFlags flags = event.modifierFlags;

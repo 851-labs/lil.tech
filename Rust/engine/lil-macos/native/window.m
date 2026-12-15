@@ -118,6 +118,16 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     return _controls.composing || _editor.textView.hasMarkedText || [(NSTextView *)_field.currentEditor hasMarkedText];
 }
 
+// A menu action goes through NSWindow's undo manager and can skip the
+// text-change callback. Both field and document delegates already suppress
+// duplicates if AppKit or a keyboard shortcut also reports the change.
+- (void)historyChanged:(NSNotification *)note {
+    if (!NSThread.isMainThread || self != activeView) return;
+    NSTextView *editor = (NSTextView *)self.window.firstResponder;
+    if ([editor isKindOfClass:NSTextView.class] && editor.undoManager == note.object &&
+        !editor.hasMarkedText) [editor didChangeText];
+}
+
 - (BOOL)labelEditor:(NSString *)label {
     if (!_editor || !label) return NO;
     if (![_editor.textView.accessibilityLabel isEqualToString:label])
@@ -474,6 +484,10 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
                    name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(colorsChanged:)
         name:NSSystemColorsDidChangeNotification object:nil];
+    NSArray *historyChanges = _systemEditor ?
+        @[NSUndoManagerDidUndoChangeNotification, NSUndoManagerDidRedoChangeNotification] : nil;
+    for (NSNotificationName name in historyChanges)
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(historyChanged:) name:name object:nil];
     activeView = self;
     _link = [[CAMetalDisplayLink alloc] initWithMetalLayer:_surface];
     _link.delegate = self;
@@ -507,18 +521,45 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     [timeout invalidate];
     [center removeObserver:self];
     [NSNotificationCenter.defaultCenter removeObserver:self name:NSSystemColorsDidChangeNotification object:nil];
+    for (NSNotificationName name in historyChanges)
+        [NSNotificationCenter.defaultCenter removeObserver:self name:name object:nil];
     if (keys) [NSEvent removeMonitor:keys];
     window.delegate = nil;
     return _smoke && !_drewFrame ? 2 : 0;
 }
 @end
 
-static NSMenu *applicationMenu(NSWindow *window) {
+// NSWindow can validate Undo even while an input method owns a marked range.
+// Preserve AppKit's validation and leave that range to the input method.
+@interface LilEditItem : NSMenuItem
+@end
+@implementation LilEditItem
+- (BOOL)isEnabled { return super.isEnabled && !lil_window_editor_is_composing(); }
+@end
+
+static void addEditItem(NSMenu *menu, NSString *title, SEL action, NSString *key) {
+    [menu addItem:[[LilEditItem alloc] initWithTitle:title action:action keyEquivalent:key]];
+}
+
+static NSMenu *applicationMenu(NSWindow *window, BOOL systemStyle) {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:window.title];
     NSString *quit = [@"Quit " stringByAppendingString:window.title];
     [menu addItemWithTitle:quit action:@selector(performClose:) keyEquivalent:@"q"].target = window;
     NSMenu *bar = [NSMenu new];
     [bar addItemWithTitle:window.title action:NULL keyEquivalent:@""].submenu = menu;
+    if (systemStyle) {
+        // Leave targets unset. AppKit validates each item against the current
+        // responder, including the field editor shared by search controls.
+        NSMenu *edit = [[NSMenu alloc] initWithTitle:@"Edit"];
+        addEditItem(edit, @"Undo", @selector(undo:), @"z");
+        addEditItem(edit, @"Redo", @selector(redo:), @"Z");
+        [edit addItem:NSMenuItem.separatorItem];
+        addEditItem(edit, @"Cut", @selector(cut:), @"x");
+        addEditItem(edit, @"Copy", @selector(copy:), @"c");
+        addEditItem(edit, @"Paste", @selector(paste:), @"v");
+        addEditItem(edit, @"Select All", @selector(selectAll:), @"a");
+        [bar addItemWithTitle:edit.title action:NULL keyEquivalent:@""].submenu = edit;
+    }
     return bar;
 }
 
@@ -555,10 +596,10 @@ int lil_window_run(void *context, void *device, LilWindowOptions options,
         window.tabbingMode = NSWindowTabbingModeDisallowed;
         window.contentMinSize = NSMakeSize(options.min_width, options.min_height);
         [window center];
-        if (!options.smoke_ms) app.mainMenu = applicationMenu(window);
         LilView *view = [[LilView alloc] initWithFrame:rect];
         view.managedFocus = options.managed_focus;
         view.systemEditor = options.standard_titlebar || options.system_editor;
+        if (!options.smoke_ms) app.mainMenu = applicationMenu(window, view.systemEditor);
         return [view run:window device:gpu smoke:options.smoke_ms context:context input:input frame:frame];
     }
 }

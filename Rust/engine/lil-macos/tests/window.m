@@ -11,7 +11,16 @@ _Static_assert(LilActivateControl == 16 && LilActivateOption == 14 && sizeof(Lil
 - (BOOL)waitingForInput { return !_pending && _link.paused; }
 @end
 
-static int frames, resizes, wakeups, editorRequests;
+// Give nil-target actions a real responder chain without making the smoke
+// window key, activating this application or installing a desktop menu.
+@interface MenuTestApp : NSApplication
+@property (nonatomic, weak) NSWindow *menuWindow;
+@end
+@implementation MenuTestApp
+- (NSWindow *)mainWindow { return self.menuWindow ?: super.mainWindow; }
+@end
+
+static int frames, resizes, wakeups, editorRequests, edits;
 static LilEvent last;
 static BOOL expectDark;
 static NSString *query;
@@ -20,8 +29,10 @@ static uint32_t input(void *context, const LilEvent *event) {
     assert(NSThread.isMainThread && !NSApp.active && !NSApp.keyWindow);
     assert(event->time > 0 && event->time <= CACurrentMediaTime());
     last = *event;
-    if (event->kind == LilEdit)
+    if (event->kind == LilEdit) {
+        if (event->key == LilFieldChanged) ++edits;
         query = [[NSString alloc] initWithBytes:event->text length:event->text_len encoding:NSUTF8StringEncoding];
+    }
     if (event->kind == LilActivateControl && (event->key == 12 || event->key == 13)) {
         // The managed host applies focus synchronously from its input callback.
         editorRequests++;
@@ -87,6 +98,87 @@ static NSEvent *keyEvent(unsigned short code, NSString *key, NSEventModifierFlag
     return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
         modifierFlags:flags timestamp:0 windowNumber:activeView.window.windowNumber context:nil
         characters:key charactersIgnoringModifiers:key isARepeat:NO keyCode:code];
+}
+
+static NSMenuItem *editItem(NSMenu *edit, SEL action, NSString *key) {
+    NSInteger index = [edit indexOfItemWithTarget:nil andAction:action];
+    assert(index >= 0);
+    NSMenuItem *item = [edit itemAtIndex:index];
+    assert(!item.target && [item.keyEquivalent isEqual:key]);
+    assert(item.keyEquivalentModifierMask == NSEventModifierFlagCommand);
+    return item;
+}
+
+static void menuActions(NSMenu *edit, uint32_t field) {
+    NSWindow *window = activeView.window;
+    NSTextView *editor = (NSTextView *)window.firstResponder;
+    assert([editor isKindOfClass:NSTextView.class] && [editor.string isEqual:@"One"]);
+    NSMenuItem *undo = editItem(edit, @selector(undo:), @"z");
+    NSMenuItem *redo = editItem(edit, @selector(redo:), @"Z");
+    NSMenuItem *cut = editItem(edit, @selector(cut:), @"x");
+    NSMenuItem *copy = editItem(edit, @selector(copy:), @"c");
+    NSMenuItem *paste = editItem(edit, @selector(paste:), @"v");
+    NSMenuItem *select = editItem(edit, @selector(selectAll:), @"a");
+    editor.selectedRange = NSMakeRange(3, 0);
+    [edit update];
+    assert(!cut.enabled && !copy.enabled && !undo.enabled && !redo.enabled && select.enabled);
+    // Validate clipboard commands without performing any of them.
+    for (NSMenuItem *item in @[cut, copy, paste])
+        assert([NSApp targetForAction:item.action to:nil from:item] == editor);
+    [edit performActionForItemAtIndex:[edit indexOfItem:select]];
+    assert(NSEqualRanges(editor.selectedRange, NSMakeRange(0, 3)));
+    [edit update];
+    assert(cut.enabled && copy.enabled);
+
+    int before = edits;
+    [editor insertText:@"Two" replacementRange:editor.selectedRange];
+    assert(edits == before + 1 && last.field_id == field && [query isEqual:@"Two"]);
+    [edit update];
+    assert(undo.enabled && !redo.enabled);
+    [edit performActionForItemAtIndex:[edit indexOfItem:undo]];
+    assert(edits == before + 2 && last.field_id == field && [query isEqual:@"One"]);
+    [edit update];
+    assert(!undo.enabled && redo.enabled);
+    NSEventModifierFlags cmd = NSEventModifierFlagCommand;
+    assert([edit performKeyEquivalent:keyEvent(6, @"Z", cmd | NSEventModifierFlagShift)]);
+    assert(edits == before + 3 && last.field_id == field && [query isEqual:@"Two"]);
+    // The existing keyboard route and the undo notification must agree.
+    assert([window performKeyEquivalent:keyEvent(6, @"z", cmd)]);
+    assert(edits == before + 4 && last.field_id == field && [query isEqual:@"One"]);
+    assert(window.firstResponder == editor && [editor.string isEqual:query]);
+
+    [editor setMarkedText:@"に" selectedRange:NSMakeRange(1, 0) replacementRange:NSMakeRange(0, 3)];
+    [edit update];
+    assert(editor.hasMarkedText && !undo.enabled && !redo.enabled && !select.enabled);
+    [edit performKeyEquivalent:keyEvent(6, @"z", cmd)];
+    assert(editor.hasMarkedText && [editor.string isEqual:@"に"] && edits == before + 4);
+    [editor insertText:@"日本" replacementRange:editor.markedRange];
+    [edit update];
+    assert(!editor.hasMarkedText && undo.enabled && select.enabled);
+    assert(edits == before + 5 && last.field_id == field && [query isEqual:@"日本"]);
+}
+
+static void editMenu(void) {
+    NSWindow *window = activeView.window;
+    MenuTestApp *app = (MenuTestApp *)NSApp;
+    app.menuWindow = window;
+    NSMenu *bar = applicationMenu(window, activeView.systemEditor);
+    NSMenu *edit = [bar itemWithTitle:@"Edit"].submenu;
+    assert(edit.autoenablesItems && !app.active && !app.keyWindow);
+    assert(lil_window_editor(40, 50, 80, 300, 180, (const uint8_t *)"One", 3, 0));
+    assert(lil_window_focus_editor(true));
+    menuActions(edit, 40);
+    assert(lil_window_focus_editor(false));
+    LilControlSpec search = {.id=41, .kind=LilSearch, .x=50, .y=40, .w=200, .h=30,
+                             .label="Search", .flags=LilEnabled, .value="One"};
+    lil_window_controls(&search, 1, 41);
+    menuActions(edit, 41);
+    lil_window_controls(NULL, 0, 0);
+    assert(lil_window_editor(0, 0, 0, 0, 0, NULL, 0, 0));
+    [edit update];
+    assert(!editItem(edit, @selector(copy:), @"c").enabled);
+    assert(!app.active && !app.keyWindow);
+    app.menuWindow = nil;
 }
 
 static void navigation(NSTextView *field) {
@@ -239,6 +331,7 @@ static void multiline(void) {
 }
 
 static void events(void) {
+    editMenu();
     accessibility();
     NSEventModifierFlags cmd = NSEventModifierFlagCommand, shift = NSEventModifierFlagShift;
     NSEventModifierFlags alt = NSEventModifierFlagOption, ctrl = NSEventModifierFlagControl;
@@ -347,7 +440,9 @@ static bool frame(void *context, double now, float width, float height, float sc
         assert(window.styleMask & NSWindowStyleMaskResizable);
         assert(NSEqualSizes(window.contentMinSize, NSMakeSize(380, 260)));
         assert([window.title isEqual:@"手紙 ✉️"]);
-        NSMenu *menu = applicationMenu(window).itemArray.firstObject.submenu;
+        NSMenu *bar = applicationMenu(window, NO);
+        assert(bar.numberOfItems == 1);
+        NSMenu *menu = bar.itemArray.firstObject.submenu;
         assert([menu.title isEqual:window.title]);
         NSMenuItem *quit = menu.itemArray.firstObject;
         assert([quit.title isEqual:@"Quit 手紙 ✉️"] && [quit.keyEquivalent isEqual:@"q"]);
@@ -388,9 +483,11 @@ static bool frame(void *context, double now, float width, float height, float sc
 
 int main(void) {
     @autoreleasepool {
+        [MenuTestApp sharedApplication];
         LilWindowOptions options = {
             .title = "手紙 ✉️", .width = 820, .height = 560,
             .min_width = 380, .min_height = 260, .smoke_ms = 1800, .managed_focus = true,
+            .system_editor = true,
         };
         LilWindowOptions invalid = options;
         invalid.title = "\xff";
