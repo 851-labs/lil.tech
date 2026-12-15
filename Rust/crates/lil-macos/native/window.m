@@ -37,6 +37,11 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 - (BOOL)mouseDownCanMoveWindow { return NO; }
 
 - (BOOL)watch:(const char *)path {
+    if (!path) {
+        [_watch invalidate];
+        _watch = nil;
+        return YES;
+    }
     if (_watch) return NO;
     __weak LilView *view = self;
     _watch = [[LilFileWatch alloc] initWithPath:path onChange:^{
@@ -114,7 +119,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     LilEvent e = {
         .time = CACurrentMediaTime(), .kind = kind, .key = key,
         .width = size.width, .height = size.height, .scale = _surface.contentsScale,
-        .reduce_motion = _reduceMotion, .text = text,
+        .reduce_motion = _reduceMotion, .text = text, .field_id = kind == LilEdit ? _fieldID : 0,
     };
     NSEventModifierFlags flags = event.modifierFlags;
     if (flags & NSEventModifierFlagCommand) e.modifiers |= LilCommand;

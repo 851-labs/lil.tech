@@ -150,7 +150,11 @@ impl App {
         let mut submit = false;
         match event {
             Input::Key { .. } => return Some(Response::default()),
-            Input::Edit { action, text } => {
+            Input::Edit {
+                field: 1,
+                action,
+                text,
+            } => {
                 menu.choices.set_query(text);
                 match action {
                     Edit::Changed => {}
@@ -377,6 +381,7 @@ mod tests {
         let mut headless = View::new(820., 560., None);
         assert!(app.input(ms(0), key('k'), false).handled);
         let edit = |action| Input::Edit {
+            field: 1,
             action,
             text: "split".into(),
         };
@@ -471,6 +476,7 @@ mod tests {
         app.input(
             ms(1),
             Input::Edit {
+                field: 1,
                 action: Edit::Changed,
                 text: "down split".into(),
             },
@@ -497,6 +503,7 @@ mod tests {
         app.input(
             ms(1),
             Input::Edit {
+                field: 1,
                 action: Edit::Submit,
                 text: "no match".into(),
             },
@@ -511,6 +518,7 @@ mod tests {
         app.input(
             ms(4),
             Input::Edit {
+                field: 1,
                 action: Edit::Cancel,
                 text: String::new(),
             },

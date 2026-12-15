@@ -22,6 +22,7 @@ typedef struct {
     float x, y, width, height, scale;
     uint32_t reduce_motion;
     float scroll;
+    uint32_t field_id; // Only for LilEdit. Identifies the editor that sent the event.
     const char *text; // Borrowed UTF-8 for LilEdit. key is a LilField action.
 } LilEvent;
 
@@ -42,7 +43,7 @@ int lil_window_run(void *context, void *device, float width, float height,
 // Any thread may notify the main loop after enqueueing commands.
 void lil_window_wake(void);
 
-// Install once on the main thread. Copies the filesystem path.
+// Install once on the main thread. Copies the path. NULL stops the current watch.
 bool lil_window_watch(const char *path);
 
 // A new ID mounts the editor. The same ID only updates geometry. Zero closes it.

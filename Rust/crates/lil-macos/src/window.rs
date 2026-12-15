@@ -48,6 +48,7 @@ pub enum Input {
         delta: f32,
     },
     Edit {
+        field: u32,
         action: Edit,
         text: String,
     },
@@ -182,6 +183,12 @@ pub fn watch(path: &Path) -> bool {
     unsafe { lil_window_watch(path.as_ptr()) }
 }
 
+/// Stop observing the file when the owning pane closes.
+pub fn unwatch() {
+    // SAFETY: A null path cancels the main thread's active watch.
+    unsafe { lil_window_watch(std::ptr::null()) };
+}
+
 struct State<'a> {
     app: &'a mut dyn Window,
     renderer: Renderer,
@@ -228,6 +235,7 @@ struct Event {
     scale: f32,
     reduce_motion: u32,
     scroll: f32,
+    field_id: u32,
     text: *const c_char,
 }
 const _: () = assert!(size_of::<Event>() == 64);
@@ -264,6 +272,7 @@ impl Event {
                 delta: self.scroll,
             },
             13 if !self.text.is_null() => Input::Edit {
+                field: self.field_id,
                 action: match self.key {
                     1 => Edit::Changed,
                     2 => Edit::Submit,
