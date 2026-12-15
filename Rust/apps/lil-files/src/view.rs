@@ -95,37 +95,17 @@ fn columns(r: Rect) -> [Rect; 3] {
     row(pad(r, 12.), 0., [Weight(1.), Fixed(kind), Fixed(size)])
 }
 
-// Leave room for an ellipsis. Each button still exposes its complete accessible name.
-fn fit(text: &str, width: f32, size: f32) -> String {
-    let mut remaining = width;
-    let mut cut = None;
-    for (i, ch) in text.char_indices() {
-        remaining -= size
-            * match ch {
-                'i' | 'j' | 'l' | '.' | ' ' | '·' => 0.32,
-                'm' | 'w' | 'M' | 'W' => 0.95,
-                ch if ch.is_ascii() => 0.63,
-                _ => 1.1,
-            };
-        if remaining < size {
-            let end = *cut.get_or_insert(i);
-            if remaining < 0. {
-                return format!("{}…", text[..end].trim_end_matches([' ', '·']));
-            }
-        }
-    }
-    text.into()
-}
-
 // If most of a short label is shared with another pin, show the part that
 // distinguishes the two. Compare only the pinned names, never the full list.
 fn pin_name(folder: &Folder, name: &str, width: f32) -> String {
-    let normal = fit(name, width, PIN_SIZE);
-    if normal == name {
-        return normal;
+    // Decide when to emphasize a shared prefix here. The renderer owns the
+    // exact cut so it can measure the final label with the actual font.
+    let capacity = (width / (PIN_SIZE * 0.6)) as usize;
+    if name.chars().count() <= capacity {
+        return name.to_owned();
     }
     let chars: Vec<_> = name.chars().collect();
-    let threshold = normal.chars().count() / 2;
+    let threshold = (capacity / 2).max(1);
     let mut differences: Vec<_> = folder
         .pins
         .iter()
@@ -141,7 +121,7 @@ fn pin_name(folder: &Folder, name: &str, width: f32) -> String {
     differences.sort_unstable();
     differences.dedup();
     if differences.is_empty() {
-        return normal;
+        return name.to_owned();
     }
 
     // Two pins can differ in a project number, another pair in a later
@@ -167,7 +147,7 @@ fn pin_name(folder: &Folder, name: &str, width: f32) -> String {
         end = at + 1;
     }
     label.extend(&chars[end..]);
-    fit(&label, width, PIN_SIZE)
+    label
 }
 
 fn item_icon(ui: &mut Ui<Command>, r: Rect, entry: &Entry) -> Rect {
@@ -195,7 +175,7 @@ fn item_icon(ui: &mut Ui<Command>, r: Rect, entry: &Entry) -> Rect {
 
 fn item(ui: &mut Ui<Command>, r: Rect, entry: &Entry, bold: bool) {
     let name = item_icon(ui, r, entry);
-    ui.text(name, fit(&entry.name, name.w, 13.), 13., TEXT, bold, Left);
+    ui.ellipsized_text(name, &entry.name, 13., TEXT, bold, Left);
 }
 
 fn sidebar(ui: &mut Ui<Command>, b: &Browser, p: &Layout) {
@@ -271,7 +251,7 @@ fn sidebar(ui: &mut Ui<Command>, b: &Browser, p: &Layout) {
             style(SURFACE, CLEAR),
         );
         let name = item_icon(ui, pad(r, 6.), file);
-        ui.text(
+        ui.ellipsized_text(
             name,
             pin_name(f, &file.name, name.w),
             PIN_SIZE,
@@ -321,7 +301,7 @@ fn toolbar(ui: &mut Ui<Command>, b: &Browser, p: &Layout) {
         },
     );
     ui.label(4, title, &f.title, 20., CLEAR, true, Left);
-    ui.text(title, fit(&f.title, title.w, 20.), 20., TEXT, true, Left);
+    ui.ellipsized_text(title, &f.title, 20., TEXT, true, Left);
     ui.field(SEARCH, search, &f.query, "Search this folder");
     let [name, kind, size] = columns(Rect {
         w: p.list.w,
