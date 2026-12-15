@@ -2,7 +2,7 @@
 
 # Crates and modules
 
-We have three crates. I’d add one, **`lil-session`**, so the window and a headless test can run the same interaction. We can try different spring solvers, drag gestures and tab layouts inside those four crates.
+We have four crates. The app opens a window. The other three handle input, layout and motion. You can run all three in a test without a display.
 
 I’d use **modules** to separate code that changes for different reasons. I’d make a **crate** when another program needs to use that code on its own, or when we want Cargo to enforce which dependencies it can use.
 
@@ -18,11 +18,11 @@ I’d use **modules** to separate code that changes for different reasons. I’d
 
 ## Why add a fourth crate?
 
-Hold the shortcut for Next Tab. The [window](../Rust/crates/lil-app/src/view.rs) checks whether the current tab is halfway into view before it accepts a repeat. The [headless test](experiments/behavior.md#replay-helper) makes the same decision in a separate piece of code. If we change one, the tests can pass while the window does something else.
+Hold the shortcut for Next Tab. The [window](../Rust/crates/lil-app/src/view.rs) knows which key is down. The [session](../Rust/crates/lil-session/src/lib.rs) decides whether a repeat counts. The [headless test](experiments/behavior.md#hold-next-tab) can send the same repeats without opening a window or copying that rule.
 
-We’ve already seen how much the timing matters. With the same held key, [one ordering of events](engine-plan.md#testing-the-timing) selected tab 4 at 60 Hz and tab 3 at 120 Hz.
+In the [original experiment](engine-plan.md#testing-the-timing) we selected tab 4 at 60 Hz and tab 3 at 120 Hz. The session now advances the animation to the time of the key before it checks how much of the active tab is visible. Both runs select tab 3.
 
-Here’s the proposed path for a workspace operation. Each arrow means “depends on”.
+Here’s how a workspace operation gets from a window or a test to the springs. Each arrow means “depends on”.
 
 ```text
 lil-app  ────►  lil-session  ────►  lil-layout  ────►  lil-motion
@@ -31,30 +31,30 @@ window          input and time     tabs and panes     springs
                 headless tests
 ```
 
-Today [`lil-app`](../Rust/crates/lil-app/Cargo.toml) calls both libraries directly. It also depends on GPUI. During the transition it can still use `lil-motion` for the slow-motion effect and `lil-layout` for drawing types.
+[`lil-app`](../Rust/crates/lil-app/Cargo.toml) also depends on GPUI, `lil-layout` for drawing types and `lil-motion` for the slow-motion effect. Run `cargo tree -p lil-session --edges normal` from `Rust/` to check the dependencies of the session.
 
-We could put key repeats in `lil-layout` and get headless tests that way too. I’d keep them separate because a script can select a tab without caring how fast someone can hold down a key. The session owns a `Workspace` and decides when to issue each operation. Layout decides what the operation does to the panes.
+The session owns a `Workspace` and decides when to issue each operation. Layout decides what the operation does to the panes. A script can select a tab without caring how fast someone can hold down a key.
 
 ## Where the code goes
 
-I’d move **Next Tab** first. Run the [held-key test](experiments/behavior.md#hold-next-tab) through the new session, connect the shortcut to it, then delete the duplicate repeat check from the test helper. Here’s where the rest of the code would go as we move it.
+To change a shortcut, start in [`commands.rs`](../Rust/crates/lil-app/src/commands.rs). To change how it behaves when held, start in [`action.rs`](../Rust/crates/lil-session/src/action.rs).
 
 ```text
 Rust/crates/
 ├── lil-app/
 │   └── src/
 │       ├── main.rs         Open the window and connect it to a session
-│       ├── bindings.rs     Map platform shortcuts to actions
+│       ├── commands.rs     Map GPUI shortcuts to actions
+│       ├── clock.rs        Track time between callbacks or step a replay
 │       ├── view.rs         Translate events, draw a frame and request redraws
 │       ├── theme.rs        Colors, fonts and spacing
 │       ├── demo.rs         Play a scripted sequence of actions
 │       └── offscreen.rs    Render pixels without showing the window
-├── lil-session/            Proposed library
+├── lil-session/
 │   ├── src/
-│   │   ├── lib.rs          Session, dispatch, advance_to, selection and frame
-│   │   ├── action.rs       Workspace operations, results and errors
-│   │   ├── input.rs        Key repeats, clicks, drag thresholds and capture
-│   │   └── timeline.rs     Input timestamps, motion and redraw decisions
+│   │   ├── lib.rs          Advance time, dispatch actions and handle repeats
+│   │   ├── action.rs       Map actions to operations and decide which repeat
+│   │   └── pointer.rs      Track a press or drag until release
 │   └── tests/
 │       └── behavior.rs     Replay input through the public API
 ├── lil-layout/
@@ -65,28 +65,27 @@ Rust/crates/
 │       └── workspace.rs    Tabs, focus, pane operations and frame geometry
 └── lil-motion/
     └── src/
-        ├── lib.rs          Spring state, retargeting and when to stop
-        └── solver.rs       Calculate the next position and velocity
+        └── lib.rs          Spring state, solver, retargeting and when to stop
 ```
 
-The current [`commands.rs`](../Rust/crates/lil-app/src/commands.rs) would split in two. The app knows which key maps to Next Tab. The session knows what Next Tab does and whether a held key can repeat it. Play Demo and Toggle Slow Motion can stay in the app.
+**The caller supplies time.** The [window clock](../Rust/crates/lil-app/src/clock.rs) measures time between key callbacks and redraws. A test supplies exact timestamps. For a close at 65 ms, the session advances motion to 65 ms, then closes the pane. Actions with the same timestamp run in arrival order. Reading a frame twice leaves the state alone.
 
-**The caller supplies time.** The window reads a clock. A test supplies exact timestamps. For a close at 65 ms, the session advances motion to 65 ms, then closes the pane. Inputs with the same timestamp run in arrival order. Reading a frame twice leaves the state alone.
-
-Spring calculations run on the CPU, initially on the UI thread. When something is moving, the session asks the window for another frame. Once the last change is on screen, the window can wait for input.
+Spring calculations run on the CPU, on the UI thread in the app. `session.advance_to(at)` returns whether the workspace is still moving. The window requests another frame while motion, slow mode or the demo needs one.
 
 **Layout owns the rectangles.** A drag starts when input crosses the threshold. Layout then moves the tab and makes room for it. A frame describes where the tabs and panes are. The window decides how to draw them. We can test focus without a GPU, check clipping [offscreen](../Rust/crates/lil-app/src/offscreen.rs) and measure latency in a real window.
 
 ## Selecting a tab
 
-Say you ask an agent to select the Mail tab while you’re rearranging tabs.
+Today a click selects a tab by ID. The numbered shortcuts use `Action::GoToTab(index)`. An index can change while you’re rearranging tabs, so we’ll need a way to select a tab by ID from a script too.
+
+Here’s the proposed API for an agent selecting the Mail tab.
 
 1. A click gives us the ID of the tab under the pointer. A [CLI or MCP request](apps.md#checking-the-result) gives the host a workspace ID and a tab ID. The host checks access and finds the session.
 2. Both paths call `session.dispatch(at, Action::SelectTab(id))`. The session advances time and checks the ID against the [live tabs](../Rust/crates/lil-layout/src/workspace.rs).
 3. If Mail moved from third to first, the ID still selects Mail. If Mail closed, the caller gets `TabGone` even if the last frame still shows it shrinking.
 4. On success, the caller gets the active tab and focused pane. It can read the result immediately, while the highlight is still moving.
 
-That’s why the session exposes both `selection()` and `frame()`. One tells an agent where the next command will go. The other tells the renderer what to draw.
+Today, `session.workspace().active_tab()` and `focused_pane()` tell us where the next command will go. `session.workspace().frame()` tells the renderer what to draw. A closing pane can still appear in that frame after focus has moved.
 
 We tried the Rust API in a temporary crate. Eight headless tests passed, including the reorder and close case. It used just `lil-layout` and `lil-motion`. The test called the API directly. CLI and MCP integration are still ahead.
 
@@ -110,7 +109,7 @@ I’d keep the closed-form solver. It can advance over a long pause in one calcu
 | --- | --- |
 | Compare two ways to estimate drag speed | Two private functions with the same input samples. Replay one drag through both. |
 | Make a long file easier to read | Move related code into a private module. About half of [`workspace.rs`](../Rust/crates/lil-layout/src/workspace.rs) is tests. |
-| Keep GPUI out of headless tests | A separate library with its own dependency list. Check it with `cargo tree -p lil-session` once it exists. |
+| Keep GPUI out of headless tests | Give the session its own [dependency list](../Rust/crates/lil-session/Cargo.toml). |
 | Let multiple backends implement a service | Define the smallest trait the caller needs once we know how the implementations differ. |
 | Speed up building after an edit | [Measure the build](https://doc.rust-lang.org/cargo/reference/timings.html) before splitting. A long chain of crates can leave each waiting for the previous one. |
 
