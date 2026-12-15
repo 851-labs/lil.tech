@@ -1,19 +1,17 @@
-//! Draws a [`Workspace`] and feeds it key presses, clicks and time.
-//!
-//! The view holds no layout of its own. On every frame it advances the workspace's springs by
-//! the time since the last frame, asks where everything is, and puts a `div` at each rectangle.
-//! While anything is moving it asks GPUI for another frame; at rest it draws nothing.
+//! Draw the session and translate GPUI input into workspace actions.
+//! The session owns the layout, motion and any tab or divider being dragged.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui::{
     Context, DispatchPhase, Div, FocusHandle, FontWeight, KeyDownEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Rgba, Window, canvas, div, prelude::*, px, rgb,
 };
-use lil_layout::{Axis, DividerFrame, DividerId, PaneFrame, Rect, TabFrame, TabId, Workspace};
+use lil_layout::{Axis, DividerFrame, PaneFrame, Rect, TabFrame};
 use lil_motion::{Spring, SpringParams};
+use lil_session::Session;
 
-use crate::commands::{self, Command, Held, KEY_CONTEXT};
+use crate::commands::{self, Command, KEY_CONTEXT};
 use crate::{demo, theme};
 
 /// The height of the tab bar, which is also the window's title bar.
@@ -29,28 +27,6 @@ const SLOW: f32 = 0.25;
 /// The most time one frame may advance the motion by. After a stall, the motion picks up where
 /// it was instead of skipping ahead.
 const LONGEST_STEP: f32 = 0.05;
-/// How far a resize key moves a divider, in points.
-const RESIZE_STEP: f32 = 48.0;
-/// How far the pointer has to move with a tab pressed before it drags the tab, in points.
-/// Short of that, the press is a click.
-const DRAG_THRESHOLD: f32 = 4.0;
-
-/// A divider being dragged.
-struct Drag {
-    divider: DividerId,
-    axis: Axis,
-    /// From the divider's centre to where the pointer took hold of it.
-    grab: f32,
-}
-
-/// A tab with the mouse button down on it.
-struct TabPress {
-    tab: TabId,
-    /// Where the pointer was when the button went down, along the tab bar.
-    x: f32,
-    /// The pointer has moved far enough since for this to be a drag.
-    dragging: bool,
-}
 
 /// The scripted demo, part way through.
 struct Demo {
@@ -61,15 +37,13 @@ struct Demo {
 }
 
 pub struct WorkspaceView {
-    workspace: Workspace,
+    session: Session,
     focus_handle: FocusHandle,
     /// When the last frame was drawn, while anything is moving.
     last_frame: Option<Instant>,
     slow_motion: bool,
     /// 1 in slow motion. Time itself eases into it and out of it.
     slowness: Spring,
-    drag: Option<Drag>,
-    tab_press: Option<TabPress>,
     demo: Option<Demo>,
     /// The time every frame advances by, when it isn't the time since the last one: see
     /// `offscreen.rs`.
@@ -89,13 +63,11 @@ impl WorkspaceView {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
         let mut view = Self {
-            workspace: Workspace::default(),
+            session: Session::default(),
             focus_handle,
             last_frame: None,
             slow_motion: false,
             slowness: Spring::at(0.0),
-            drag: None,
-            tab_press: None,
             demo: None,
             fixed_step: None,
             drawn_pointer: None,
@@ -123,52 +95,29 @@ impl WorkspaceView {
         });
     }
 
-    /// The key event of the binding that just matched. A press runs its command. A repeat, from
-    /// a key that's held down, runs it only if the command is one that repeats, and if what it
-    /// did last time has had time to show: see [`Command::held`].
+    /// GPUI tells us here whether this was a repeat. Only workspace actions repeat.
     fn key_went_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let Some(command) = self.key_command.take() else {
             return;
         };
         cx.stop_propagation();
-        let runs = !event.is_held
-            || match command.held() {
-                Held::Once => false,
-                Held::Again => true,
-                Held::WhenTabsCatchUp => self.workspace.shows_active_tab(),
-                Held::WhenRingCatchesUp => self.workspace.ring_is_on_focused_pane(),
-            };
-        if runs {
+        if !event.is_held {
             self.run(command, cx);
+        } else if let Command::Workspace(action) = command
+            && self.session.repeat(self.session.time(), action)
+        {
+            cx.notify();
         }
     }
 
-    /// Does what a key press, a click or a script asks for.
     pub fn run(&mut self, command: Command, cx: &mut Context<Self>) {
         self.apply(command);
         cx.notify();
     }
 
     fn apply(&mut self, command: Command) {
-        let workspace = &mut self.workspace;
         match command {
-            Command::Split(direction) => {
-                workspace.split(direction);
-            }
-            Command::ClosePane => workspace.close_pane(),
-            Command::Focus(direction) => workspace.focus(direction),
-            Command::FocusNext { forward } => workspace.focus_next(forward),
-            Command::Resize(direction) => workspace.resize(direction, RESIZE_STEP),
-            Command::Swap(direction) => workspace.swap(direction),
-            Command::MoveToEdge(direction) => workspace.move_to_edge(direction),
-            Command::ToggleZoom => workspace.toggle_zoom(),
-            Command::NewTab => {
-                workspace.new_tab();
-            }
-            Command::CloseTab => workspace.close_tab(),
-            Command::NextTab { forward } => workspace.next_tab(forward),
-            Command::GoToTab(index) => workspace.go_to_tab(index),
-            Command::MoveTab { forward } => workspace.move_tab(forward),
+            Command::Workspace(action) => self.session.dispatch(self.session.time(), action),
             Command::ToggleSlowMotion => {
                 self.slow_motion = !self.slow_motion;
                 self.slowness
@@ -214,73 +163,20 @@ impl WorkspaceView {
         true
     }
 
-    // Dragging a divider
-
-    fn grab_divider(
-        &mut self,
-        divider: &DividerFrame,
-        event: &MouseDownEvent,
-        cx: &mut Context<Self>,
-    ) {
-        let (start, len) = divider.rect.span(divider.axis);
-        self.workspace.grab_divider(divider.id);
-        self.drag = Some(Drag {
-            divider: divider.id,
-            axis: divider.axis,
-            grab: along(divider.axis, event.position) - (start + len / 2.0),
-        });
-        cx.notify();
-    }
-
-    // Dragging a tab
-
-    /// The button went down on a tab: that selects it. If the pointer then moves far enough
-    /// before the button comes up, it drags the tab along the tab bar.
-    fn press_tab(&mut self, tab: TabId, event: &MouseDownEvent, cx: &mut Context<Self>) {
-        self.workspace.activate_tab(tab);
-        self.tab_press = Some(TabPress {
-            tab,
-            x: event.position.x.as_f32(),
-            dragging: false,
-        });
-        cx.notify();
-    }
-
-    // The pointer, wherever it is
-
     fn pointer_moved(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         if event.pressed_button != Some(MouseButton::Left) {
             // The button came up somewhere the window didn't hear of.
             self.pointer_released(cx);
-            return;
-        }
-        if let Some(drag) = &self.drag {
-            self.workspace
-                .drag_divider(drag.divider, along(drag.axis, event.position) - drag.grab);
+        } else if self
+            .session
+            .move_pointer(event.position.x.as_f32(), event.position.y.as_f32())
+        {
             cx.notify();
-        }
-        if let Some(press) = &mut self.tab_press {
-            let x = event.position.x.as_f32();
-            if !press.dragging && (x - press.x).abs() > DRAG_THRESHOLD {
-                // The tab is taken hold of where the pointer is now, not where it was pressed,
-                // so it doesn't jump the threshold's width to catch up.
-                press.dragging = true;
-                self.workspace.grab_tab(press.tab, x);
-            }
-            if press.dragging {
-                self.workspace.drag_tab(x);
-                cx.notify();
-            }
         }
     }
 
     fn pointer_released(&mut self, cx: &mut Context<Self>) {
-        let divider = self.drag.take().is_some();
-        let tab = self.tab_press.take().is_some_and(|press| press.dragging);
-        if tab {
-            self.workspace.release_tab();
-        }
-        if divider || tab {
+        if self.session.release_pointer() {
             cx.notify();
         }
     }
@@ -313,7 +209,6 @@ impl WorkspaceView {
     }
 
     // Drawing
-    // Drawing
 
     /// Advances everything that moves by the time since the last frame, and asks for another
     /// frame if anything is still moving.
@@ -329,7 +224,9 @@ impl WorkspaceView {
         moving |= self.step_demo(dt * scale);
         // With Reduce Motion on, every spring lands at once.
         let step = if cx.reduce_motion() { 60.0 } else { dt * scale };
-        moving |= self.workspace.tick(step);
+        moving |= self
+            .session
+            .advance_to(self.session.time() + Duration::from_secs_f32(step));
         self.last_frame = moving.then_some(now);
         if moving && self.fixed_step.is_none() {
             window.request_animation_frame();
@@ -367,7 +264,10 @@ impl WorkspaceView {
             .occlude()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |view, event, _, cx| view.press_tab(id, event, cx)),
+                cx.listener(move |view, event: &MouseDownEvent, _, cx| {
+                    view.session.press_tab(id, event.position.x.as_f32());
+                    cx.notify();
+                }),
             )
             .child(format!("tab {}", id.0))
     }
@@ -400,7 +300,7 @@ impl WorkspaceView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _, _, cx| {
-                    view.workspace.focus_pane(id);
+                    view.session.press_pane(id);
                     cx.notify();
                 }),
             )
@@ -442,10 +342,7 @@ impl WorkspaceView {
 
     fn divider(&self, divider: &DividerFrame, cx: &Context<Self>) -> Div {
         let frame = *divider;
-        let dragged = self
-            .drag
-            .as_ref()
-            .is_some_and(|drag| drag.divider == divider.id);
+        let dragged = self.session.dragged_divider() == Some(divider.id);
         let highlight = rgb(theme::ACCENT).opacity(0.45);
         place(divider.rect)
             .rounded(px(4.))
@@ -458,7 +355,14 @@ impl WorkspaceView {
             .occlude()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |view, event, _, cx| view.grab_divider(&frame, event, cx)),
+                cx.listener(move |view, event: &MouseDownEvent, _, cx| {
+                    view.session.press_divider(
+                        frame,
+                        event.position.x.as_f32(),
+                        event.position.y.as_f32(),
+                    );
+                    cx.notify();
+                }),
             )
     }
 }
@@ -475,8 +379,8 @@ impl WorkspaceView {
         self.last_frame.is_none()
     }
 
-    pub fn workspace(&self) -> &Workspace {
-        &self.workspace
+    pub fn workspace(&self) -> &lil_layout::Workspace {
+        self.session.workspace()
     }
 
     /// Draws a line of text at the bottom of the window, or takes it away.
@@ -494,7 +398,7 @@ impl Render for WorkspaceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let viewport = window.viewport_size();
         let (width, height) = (viewport.width.as_f32(), viewport.height.as_f32());
-        self.workspace.set_bounds(
+        self.session.set_bounds(
             Rect::new(
                 TABS_LEFT,
                 8.0,
@@ -509,7 +413,7 @@ impl Render for WorkspaceView {
             ),
         );
         self.advance(window, cx);
-        let frame = self.workspace.frame();
+        let frame = self.session.workspace().frame();
 
         let title_bar = div()
             .absolute()
@@ -643,12 +547,4 @@ fn place(rect: Rect) -> Div {
         .top(px(rect.y))
         .w(px(rect.w))
         .h(px(rect.h))
-}
-
-/// A point's coordinate along an axis.
-fn along(axis: Axis, point: gpui::Point<gpui::Pixels>) -> f32 {
-    match axis {
-        Axis::Horizontal => point.x.as_f32(),
-        Axis::Vertical => point.y.as_f32(),
-    }
 }

@@ -26,6 +26,7 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, PlatformInput, Window, WindowHandle, point, px,
 };
 use lil_layout::{Direction, TabId};
+use lil_session::Action;
 
 use crate::commands::Command;
 use crate::view::WorkspaceView;
@@ -73,7 +74,7 @@ impl Scene {
 #[derive(Clone, Copy, Debug)]
 enum Step {
     Wait(f32),
-    Run(Command),
+    Run(Action),
     /// Moves the pointer onto a tab, wherever the tab is by then, slowing down as it arrives.
     ToTab(u32, f32),
     /// Moves the pointer to a point along the tab bar, from 0 at its left end to 1 at its right,
@@ -90,13 +91,13 @@ use Step::*;
 const TABS: &[Step] = &[
     // Four tabs, the last one with two panes, so that tabs can be told apart.
     Wait(0.3),
-    Run(Command::NewTab),
+    Run(Action::NewTab),
     Wait(0.12),
-    Run(Command::NewTab),
+    Run(Action::NewTab),
     Wait(0.12),
-    Run(Command::NewTab),
+    Run(Action::NewTab),
     Wait(0.2),
-    Run(Command::Split(Direction::Right)),
+    Run(Action::Split(Direction::Right)),
     Wait(0.8),
     // A press that doesn't move is a click: it selects the tab.
     ToTab(2, 0.5),
@@ -114,11 +115,11 @@ const TABS: &[Step] = &[
     ToTab(1, 0.45),
     Press,
     ToBar(0.42, 0.4),
-    Run(Command::NewTab),
+    Run(Action::NewTab),
     ToBar(0.8, 0.55),
-    Run(Command::NextTab { forward: false }),
+    Run(Action::NextTab { forward: false }),
     ToBar(0.5, 0.4),
-    Run(Command::CloseTab),
+    Run(Action::CloseTab),
     ToBar(0.12, 0.5),
     Wait(0.1),
     Release,
@@ -140,19 +141,19 @@ const TABS: &[Step] = &[
 const HOLD: &[Step] = &[
     // Five tabs that can be told apart, with the first one active.
     Wait(0.3),
-    Run(Command::NewTab),
+    Run(Action::NewTab),
     Wait(0.12),
-    Run(Command::Split(Direction::Down)),
+    Run(Action::Split(Direction::Down)),
     Wait(0.12),
-    Run(Command::NewTab),
+    Run(Action::NewTab),
     Wait(0.12),
-    Run(Command::NewTab),
+    Run(Action::NewTab),
     Wait(0.12),
-    Run(Command::Split(Direction::Right)),
+    Run(Action::Split(Direction::Right)),
     Wait(0.12),
-    Run(Command::NewTab),
+    Run(Action::NewTab),
     Wait(0.12),
-    Run(Command::GoToTab(0)),
+    Run(Action::GoToTab(0)),
     Wait(1.0),
     // Next tab, held: every tab in turn, round the end and on. Then back the other way.
     Hold("cmd-shift-]", 3.0),
@@ -160,13 +161,13 @@ const HOLD: &[Step] = &[
     Hold("cmd-shift-[", 1.6),
     Wait(0.9),
     // Four panes, and next pane held: the ring goes round them.
-    Run(Command::Split(Direction::Right)),
+    Run(Action::Split(Direction::Right)),
     Wait(0.15),
-    Run(Command::Split(Direction::Down)),
+    Run(Action::Split(Direction::Down)),
     Wait(0.15),
-    Run(Command::Focus(Direction::Left)),
+    Run(Action::Focus(Direction::Left)),
     Wait(0.15),
-    Run(Command::Split(Direction::Down)),
+    Run(Action::Split(Direction::Down)),
     Wait(0.9),
     Hold("cmd-]", 2.0),
     Wait(0.7),
@@ -207,8 +208,8 @@ impl Play {
         while let Some(&step) = self.steps.get(self.next) {
             let seconds = match step {
                 Wait(seconds) | ToTab(_, seconds) | ToBar(_, seconds) | Hold(_, seconds) => seconds,
-                Run(command) => {
-                    view.update(cx, |view, cx| view.run(command, cx));
+                Run(action) => {
+                    view.update(cx, |view, cx| view.run(Command::Workspace(action), cx));
                     0.0
                 }
                 Press => {

@@ -2657,6 +2657,7 @@ dependencies = [
  "gpui_platform",
  "lil-layout",
  "lil-motion",
+ "lil-session",
 ]
 
 [[package]]
