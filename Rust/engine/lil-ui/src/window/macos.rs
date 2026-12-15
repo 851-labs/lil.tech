@@ -90,16 +90,24 @@ impl<A: App> window::Window for Host<A> {
         }
         let drag = matches!(input, Native::Press { y, .. } if
             (self.unified && y < 52.) || (!self.system_style && y < 32.));
-        // A delayed arrow or Escape from the previous focus owner must not
-        // become a shortcut in the current document.
+        let focus = rt.focused();
+        let composing = window::editor_is_composing();
+        let search_edit = matches!(input, Native::Edit { field, action: Edit::Changed, .. }
+            if rt.system_controls().widget(field) == Some(crate::Widget::Search));
         if let Native::Edit { field, .. } = input
-            && rt.focused() != Some(field)
+            && focus != Some(field)
         {
-            return Response::default();
+            // Accessibility and the cancel button can write to a mounted search
+            // cell without focusing it. Keep delayed commands and stale edits
+            // out of the current document. Sync once the new text is applied.
+            if !search_edit || composing {
+                return Response::default();
+            }
+            rt.input(at, Event::Input(Input::Activate(field)));
         }
         // While the text system owns a marked range only it may commit text.
         // Deferring actions here also prevents switching to another document.
-        if window::editor_is_composing()
+        if composing
             && matches!(
                 input,
                 Native::Key { .. }
@@ -122,18 +130,13 @@ impl<A: App> window::Window for Host<A> {
         };
         // A second keystroke can arrive before the next display frame. A
         // command may replace the entire document or clear the same field.
-        let focus = rt.focused();
-        let sync_when_handled = match event {
-            Event::Key(_)
-            | Event::Submit(_)
-            | Event::Input(Input::Activate(_) | Input::Release { .. }) => true,
-            // A committed search can replace the controls under the pointer.
-            // Ordinary document typing can wait for the next frame.
-            Event::Edit { id, .. } => {
-                rt.system_controls().widget(id) == Some(crate::Widget::Search)
-            }
-            _ => false,
-        };
+        let sync_when_handled = search_edit
+            || matches!(
+                event,
+                Event::Key(_)
+                    | Event::Submit(_)
+                    | Event::Input(Input::Activate(_) | Input::Release { .. })
+            );
         let activate = matches!(event, Event::Input(Input::Activate(_)));
         let reply = rt.input(at, event);
         if focus != rt.focused() || activate || (sync_when_handled && reply.handled) {

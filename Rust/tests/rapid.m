@@ -114,6 +114,24 @@ static void wideSettings(NSWindow *w) {
     assert(!themes.window && !themes.target && !themes.action);
     assert([child(w, @"lil.toggle.20") isKindOfClass:NSSwitch.class]);
     [editor(w) interpretKeyEvents:@[key(w, 48, @"\t", 0)]];
+
+    // An accessibility client can edit the search cell without asking for focus.
+    NSSearchField *search = child(w, @"lil.field.1");
+    NSSearchFieldCell *cell = (NSSearchFieldCell *)search.cell;
+    assert(!search.currentEditor);
+    [cell setAccessibilityValue:@"Pine"];
+    assert(search.currentEditor == editor(w) && [editor(w).string isEqual:@"Pine"]);
+    assert([child(w, @"lil.group.11") isKindOfClass:NSSegmentedControl.class]);
+    [editor(w) interpretKeyEvents:@[key(w, 48, @"\t", 0)]];
+    assert(!search.currentEditor);
+    [cell setAccessibilitySelectedTextRange:NSMakeRange(0, 4)];
+    [cell setAccessibilitySelectedText:@"contrast"];
+    assert([editor(w).string isEqual:@"contrast"]);
+    assert([child(w, @"lil.toggle.20") isKindOfClass:NSSwitch.class]);
+    [editor(w) interpretKeyEvents:@[key(w, 48, @"\t", 0)]];
+    assert(!search.currentEditor);
+    [cell.cancelButtonCell performClick:search];
+    assert(!search.stringValue.length && [child(w, @"lil.choice.42") isAccessibilitySelected]);
 }
 
 static void files(NSWindow *w) {

@@ -8,6 +8,11 @@
 @property (nonatomic, copy) NSString *committed;
 @end
 
+static BOOL windowHasMarkedText(NSWindow *window) {
+    NSResponder *responder = window.firstResponder;
+    return [responder isKindOfClass:NSTextView.class] && [(NSTextView *)responder hasMarkedText];
+}
+
 // When the editor is inactive, AppKit writes directly to the accessibility
 // cell without sending the normal text-change delegate notification.
 @interface LilSearchCell : NSSearchFieldCell
@@ -15,8 +20,7 @@
 @implementation LilSearchCell
 - (LilSearchField *)editableField {
     LilSearchField *field = (LilSearchField *)self.controlView;
-    NSResponder *responder = field.window.firstResponder;
-    if ([responder isKindOfClass:NSTextView.class] && [(NSTextView *)responder hasMarkedText]) return nil;
+    if (windowHasMarkedText(field.window)) return nil;
     return field.enabled && field.target ? field : nil;
 }
 - (void)setAccessibilityValue:(id)value {
@@ -328,6 +332,12 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     NSTextView *editor = (NSTextView *)field.currentEditor;
     NSString *text = editor ? editor.string : field.stringValue;
     if (editor.hasMarkedText || [field.committed isEqual:text]) return;
+    if (!editor && windowHasMarkedText(field.window)) {
+        // The cancel button clears its cell before asking the host. Restore
+        // the query if a different editor still owns a marked range.
+        field.stringValue = field.committed;
+        return;
+    }
     field.committed = text;
     if (self.edit) self.edit((uint32_t)field.tag, LilFieldChanged, text);
 }
