@@ -1,6 +1,6 @@
 //! Keep OS-specific objects and command dispatch out of the portable scene.
 
-use crate::{App, ButtonFace, Decoration, Role, Runtime, Tint, Widget};
+use crate::{App, ButtonFace, Decoration, MenuEntry, MenuRole, Role, Runtime, Tint, Widget};
 use lil_macos::controls::{self, Control, Kind};
 
 pub(super) fn sync<A: App>(rt: &Runtime<A>) {
@@ -57,7 +57,13 @@ pub(super) fn views<A: App>(rt: &Runtime<A>) -> Vec<Control<'_>> {
             enabled: el.enabled,
         });
     }
-    for entry in controls.menu() {
+    // A context_item may reference a button declared later in the view.
+    // Resolve it now without moving it ahead of earlier context_menu rows.
+    let mut start = 0;
+    let rows = controls.menu_entries();
+    for (entry, &end) in controls.menu().iter().zip(&controls.menu_offsets) {
+        views.extend(rows[start..end].iter().map(menu_row));
+        start = end;
         if let Some(el) = rt
             .elements()
             .iter()
@@ -76,5 +82,84 @@ pub(super) fn views<A: App>(rt: &Runtime<A>) -> Vec<Control<'_>> {
             });
         }
     }
+    views.extend(rows[start..].iter().map(menu_row));
     views
+}
+
+fn menu_row(entry: &MenuEntry) -> Control<'_> {
+    let role = match entry.role {
+        MenuRole::Action => controls::MenuRole::Action,
+        MenuRole::Check => controls::MenuRole::Check,
+        MenuRole::Mixed => controls::MenuRole::Mixed,
+        MenuRole::Radio => controls::MenuRole::Radio,
+        MenuRole::Separator => controls::MenuRole::Separator,
+        MenuRole::Header => controls::MenuRole::Header,
+        MenuRole::Submenu => controls::MenuRole::Submenu,
+    };
+    Control {
+        id: entry.id,
+        bounds: entry.bounds,
+        label: &entry.label,
+        kind: Kind::MenuItem {
+            owner: entry.owner,
+            depth: entry.depth,
+            role,
+            symbol: entry.symbol,
+            destructive: entry.destructive,
+        },
+        selected: entry.selected,
+        enabled: entry.enabled,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ButtonStyle, MenuItem, SystemStyle, Ui};
+
+    #[test]
+    fn native_menus_keep_button_references_and_independent_commands() {
+        struct Menu;
+        impl App for Menu {
+            type Action = ();
+            fn view(&self, ui: &mut Ui<()>) {
+                ui.context_item(ui.bounds(), 99, None);
+                ui.context_menu(42, ui.bounds(), [MenuItem::header("Document")]);
+                ui.context_item_for(42, ui.bounds(), 1, None);
+                ui.button(1, ui.bounds(), "Open", (), ButtonStyle::default());
+                ui.context_menu(
+                    42,
+                    ui.bounds(),
+                    [MenuItem::submenu(
+                        "Options",
+                        [MenuItem::new(2, "Pin", ()).symbol("pin").checked(true)],
+                    )
+                    .enabled(false)],
+                );
+            }
+            fn update(&mut self, _: ()) -> Result<(), String> {
+                Ok(())
+            }
+        }
+        let mut rt = Runtime::new(Menu, 100., 40.);
+        rt.set_system_style(Some(SystemStyle::default()));
+        let items = views(&rt);
+        assert_eq!(items.len(), 4);
+        assert_eq!((items[0].id, items[0].label), (0, "Document"));
+        assert_eq!((items[1].id, items[1].label), (1, "Open"));
+        assert!(matches!(items[1].kind, Kind::ContextItem { owner: 42, .. }));
+        assert_eq!((items[2].id, items[2].label), (0, "Options"));
+        assert_eq!((items[3].id, items[3].label), (2, "Pin"));
+        assert_eq!(
+            items[3].kind,
+            Kind::MenuItem {
+                owner: 42,
+                depth: 1,
+                role: controls::MenuRole::Check,
+                symbol: Some("pin"),
+                destructive: false,
+            }
+        );
+        assert!(items[3].selected && !items[3].enabled);
+    }
 }

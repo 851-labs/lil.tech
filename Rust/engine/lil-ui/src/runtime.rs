@@ -22,7 +22,7 @@ pub struct Statistics {
     pub views: u64,
     /// Scenes drawn, including explicit draws while idle.
     pub frames: u64,
-    /// Calls to [Runtime::input], including unhandled events.
+    /// Calls to [Runtime::input] and [Runtime::activate_menu], including unhandled events.
     pub events: u64,
 }
 
@@ -281,6 +281,15 @@ impl<A: App> Runtime<A> {
     }
 
     fn control(&mut self, event: Input) -> bool {
+        // A context command supersedes a pending click but leaves the view's
+        // keyboard focus alone. It never participates in pointer hit testing.
+        if let Input::Activate(id) = event
+            && let Some((_, &action)) = self.ui.menu_action(id)
+        {
+            self.control(Input::Cancel);
+            self.apply(action);
+            return true;
+        }
         // Start traversal at the edge of the current group so the normal
         // Tab order skips its other members and still wraps at either end.
         if let Input::Tab { reverse } = event
@@ -356,9 +365,33 @@ impl<A: App> Runtime<A> {
     /// shortcuts and built-in controls. Edits and submissions for an unfocused
     /// or missing editor are ignored. A resize always rebuilds the view.
     pub fn input(&mut self, at: Duration, event: Event) -> Reply {
+        let owner = match event {
+            Event::Input(Input::Activate(id)) => self.ui.menu_action(id).map(|(row, _)| row.owner),
+            _ => None,
+        };
+        self.receive(at, event, owner)
+    }
+
+    /// Send [Input::Activate] for a command from [Ui::context_menu]. Supply
+    /// the owner and ID captured when the menu opened. The runtime ignores
+    /// a disabled or missing command and one that now belongs to another owner.
+    pub fn activate_menu(&mut self, at: Duration, owner: u32, id: u32) -> Reply {
+        self.receive(at, Event::Input(Input::Activate(id)), Some(owner))
+    }
+
+    fn receive(&mut self, at: Duration, event: Event, owner: Option<u32>) -> Reply {
         self.tick(at);
         self.stats.events += 1;
-        let handled = self.dispatch(event);
+        // Animation can rebuild the view during tick, even for a synchronous
+        // activation. Validate against the layout that will receive the event.
+        let valid = match event {
+            Event::Input(Input::Activate(id)) => match self.ui.menu_action(id) {
+                Some((row, _)) => row.enabled && owner == Some(row.owner),
+                None => owner.is_none(),
+            },
+            _ => true,
+        };
+        let handled = valid && self.dispatch(event);
         Reply {
             handled,
             redraw: self.needs_frame(),

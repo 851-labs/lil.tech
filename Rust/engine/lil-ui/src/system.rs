@@ -50,7 +50,7 @@ pub struct SystemStyle {
     pub reduce_transparency: bool,
 }
 
-use crate::{ButtonStyle, Control, Rect, Role, Ui, layout};
+use crate::{ButtonStyle, Control, MenuEntry, Rect, Role, Ui, layout};
 use std::collections::HashMap;
 
 /// A system bezel tint. The OS resolves it when drawing the button.
@@ -123,6 +123,9 @@ pub struct SystemControls {
     pub(crate) widgets: HashMap<u32, Widget>,
     pub(crate) decorations: Vec<(u32, Rect, Decoration)>,
     pub(crate) menu: Vec<ContextItem>,
+    // The insertion point of each button reference among standalone rows.
+    pub(crate) menu_offsets: Vec<usize>,
+    pub(crate) menu_entries: Vec<MenuEntry>,
 }
 
 impl SystemControls {
@@ -136,9 +139,15 @@ impl SystemControls {
         &self.decorations
     }
 
-    /// Context menu entries in declaration order.
+    /// Commands referring to existing buttons via [Ui::context_item_for].
     pub fn menu(&self) -> &[ContextItem] {
         &self.menu
+    }
+
+    /// Rows from [Ui::context_menu] in declaration order, including submenus.
+    /// Available in portable layouts for inspection and headless activation.
+    pub fn menu_entries(&self) -> &[MenuEntry] {
+        &self.menu_entries
     }
 }
 
@@ -263,6 +272,9 @@ impl<A> Ui<A> {
         if self.system.is_some()
             && let Some(bounds) = self.clip.intersection(bounds)
         {
+            self.controls
+                .menu_offsets
+                .push(self.controls.menu_entries.len());
             self.controls.menu.push(ContextItem {
                 owner,
                 bounds,

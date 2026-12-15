@@ -140,6 +140,7 @@ struct Item {
 enum Binding<A> {
     Label,
     Action(A),
+    Menu { index: usize, action: A },
     Editor(usize),
 }
 
@@ -197,6 +198,21 @@ impl<A> Ui<A> {
     pub(crate) fn action_for(&self, id: u32) -> Option<&A> {
         match self.bindings.get(&id)? {
             Binding::Action(action) => Some(action),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn bind_menu(&mut self, id: u32, action: A, index: usize) {
+        let binding = Binding::Menu { index, action };
+        assert!(
+            id != 0 && self.bindings.insert(id, binding).is_none(),
+            "expected a unique, nonzero menu command id, got {id}"
+        );
+    }
+
+    pub(crate) fn menu_action(&self, id: u32) -> Option<(&crate::MenuEntry, &A)> {
+        match self.bindings.get(&id)? {
+            Binding::Menu { index, action } => Some((&self.controls.menu_entries[*index], action)),
             _ => None,
         }
     }

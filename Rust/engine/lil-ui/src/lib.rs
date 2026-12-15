@@ -33,6 +33,7 @@
 
 mod app;
 mod control;
+mod menu;
 mod runtime;
 mod system;
 mod ui;
@@ -45,6 +46,7 @@ pub use lil_arrange as layout;
 pub use lil_input::{self as input, Event as Input};
 pub use lil_motion as motion;
 pub use lil_scene::{self as scene, Align, Color, Icon, Rect, Scene, Symbol, SymbolWeight};
+pub use menu::{MenuEntry, MenuItem, MenuRole};
 pub use runtime::{Reply, Runtime, Statistics};
 pub use system::{ButtonFace, ContextItem, Decoration, SystemControls, SystemStyle, Tint, Widget};
 pub use ui::{ButtonStyle, DrawOptions, Editor, Element, NativeEditors, PaintParagraph, Role, Ui};
