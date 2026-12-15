@@ -9,9 +9,15 @@ rust=false
 # A rename out of Rust/ still needs to check the deletion.
 git diff --cached --quiet --no-renames -- Rust/ || rust=true
 
+has_unstaged_edits() {
+    ! git diff --quiet --no-renames -- "$@" ||
+        [ -n "$(git ls-files --others --exclude-standard -- "$@")" ]
+}
+
 # The common case builds in place. For partial commits, use the index without
 # stashing edits or letting an untracked file make the staged code compile.
-if ! git diff --quiet || [ -n "$(git ls-files --others --exclude-standard)" ]; then
+rust_dir="$PWD/Rust"
+if has_unstaged_edits; then
     staged=$(mktemp -d "${TMPDIR:-/tmp}/lil-index.XXXXXXXX")
     trap 'rm -rf "$staged"' EXIT
     git checkout-index --all --prefix="$staged/"
@@ -19,8 +25,11 @@ if ! git diff --quiet || [ -n "$(git ls-files --others --exclude-standard)" ]; t
     if [ -d "$staged/Web/site" ]; then
         ln -s "$PWD/Web/site/node_modules" "$staged/Web/site/node_modules"
     fi
-    # Keep staged builds out of the working copy's incremental build cache.
-    export CARGO_TARGET_DIR="$PWD/Rust/target/staged"
+    # Unstaged notes or web edits don't need a second Cargo build.
+    if [ "$rust" = true ] && has_unstaged_edits Rust/; then
+        export CARGO_TARGET_DIR="$rust_dir/target/staged"
+        rust_dir="$staged/Rust"
+    fi
     cd "$staged"
 fi
 
@@ -34,9 +43,9 @@ vp check &
 web_pid=$!
 rust_status=0
 (
-    cd Rust &&
+    cd "$rust_dir" &&
     cargo fmt --all --check &&
-    cargo clippy --locked --workspace --all-targets &&
+    cargo clippy --locked --workspace --all-targets --all-features &&
     cargo test --locked --workspace --quiet
 ) || rust_status=$?
 wait "$web_pid"
