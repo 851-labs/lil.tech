@@ -4,7 +4,7 @@
 
 Start a reply to message 4, then change a filter to show all unread messages. The filter runs on four fictional messages. You can keep typing while the edited Rust file compiles.
 
-The work filter returns IDs 1 and 4. The broader filter adds ID 2. The [pane](../../Rust/crates/lil-app/src/mail.rs) owns the draft. It passes the [filter](../../Rust/examples/lil-mail/filter.rs) the unread flag and sender address for each sample.
+The work filter returns IDs 1 and 4. The broader filter adds ID 2. The [pane](../../Rust/examples/lil-mail/src/pane.rs) owns the draft. It passes the [filter](../../Rust/examples/lil-mail/filter.rs) the unread flag and sender address for each sample.
 
 **On this page**
 
@@ -40,7 +40,7 @@ The [watcher](../../Rust/crates/lil-macos/native/watch.m) waits for a 100 ms pau
 
 The reader keeps the open message even if a new filter hides it from the list. Each message has its own draft, scroll position and highlighted word. AppKit owns the caret, text selection, marked text and undo stack while the field stays mounted. Switching messages or opening a palette replaces that editor.
 
-Run `cargo build -p lil-app && python3 crates/lil-app/tests/mail.py target/debug/lil` from `Rust/` to [test the window](../../Rust/crates/lil-app/tests/mail.py) with disposable source. It stays hidden. The [Rust tests](../../Rust/crates/lil-app/src/mail/tests.rs) cover editing during a build and clicking a word after a resize.
+Run `cargo build -p lil-app && python3 crates/lil-app/tests/mail.py target/debug/lil` from `Rust/` to [test the window](../../Rust/crates/lil-app/tests/mail.py) with disposable source. It stays hidden. The [Rust tests](../../Rust/examples/lil-mail/src/pane/tests.rs) cover editing during a build and clicking a word after a resize.
 
 ## Edit a filter in the terminal
 

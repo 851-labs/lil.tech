@@ -24,9 +24,6 @@ In the [original experiment](engine-plan.md#testing-the-timing) we selected tab 
 
 Here’s how a workspace operation gets from a window or a test to the springs. Each arrow means “depends on”.
 
-
-Rust/examples/
-└── lil-mail/              Sample messages, editable filter and terminal demo
 ```text
 lil-app  ────►  lil-session  ────►  lil-layout  ────►  lil-motion
 window          input and time     tabs and panes     springs
@@ -56,8 +53,7 @@ Rust/crates/
 │       ├── menu.rs         Lay out and draw the command palette
 │       ├── palette.rs      Filter and select commands by stable ID
 │       ├── workspace_palette.rs   Combine shortcuts and open tabs
-│       ├── mail.rs         Keep replies, selection and scroll position per message
-│       ├── mail/paint.rs   Draw the inbox and reflow the open message
+│       ├── mail.rs         Draw the example inside its assigned pane
 │       ├── mcp.rs          Pass the operation list and socket client to mcp.m
 │       ├── scene.rs        Draw and hit-test the same pane and tab geometry
 │       ├── view.rs         Translate events, draw a frame and request redraws
@@ -86,6 +82,15 @@ Rust/crates/
 └── lil-motion/
     └── src/
         └── lib.rs          Spring state, solver, retargeting and when to stop
+
+Rust/examples/
+└── lil-mail/
+    ├── filter.rs           The editable message filter
+    ├── examples/terminal/  Run the filter from a terminal
+    └── src/
+        ├── live.rs         Rebuild and check the filter after a save
+        ├── pane.rs         Keep replies, selection and scroll position per message
+        └── pane/paint.rs   Draw the inbox and reflow the open message
 ```
 
 **The caller supplies time.** The [window clock](../Rust/crates/lil-app/src/host.rs) measures time between key callbacks and redraws. A test supplies exact timestamps. For a close at 65 ms, the session advances motion to 65 ms, then closes the pane. Actions with the same timestamp run in arrival order. Reading a frame twice leaves the state alone.

@@ -1,19 +1,25 @@
 use super::*;
-use crate::view::View;
 use lil_macos::access::Control;
+use lil_scene::Scene;
 use std::time::{Duration, Instant};
 use std::{fs, thread};
 
-fn mailbox(w: f32, h: f32) -> (Mail, View) {
-    let mut view = View::new(w, h, None);
-    let mut mail = Mail::new(view.session.selection().focused_pane, None);
-    mail.draw(&mut view, true);
-    (mail, view)
+fn draw(mail: &mut Mail, bounds: Rect) -> Scene {
+    let mut scene = Scene::new(bounds);
+    mail.draw(&mut scene, bounds, 1., true);
+    scene
+}
+
+fn mailbox(w: f32, h: f32) -> (Mail, Rect) {
+    let mut mail = Mail::new(PaneId(1), None);
+    let bounds = Rect::new(0., 0., w, h);
+    draw(&mut mail, bounds);
+    (mail, bounds)
 }
 
 #[test]
 fn a_word_moves_with_the_paragraph_and_remains_clickable() {
-    let (mut mail, mut view) = mailbox(1040., 680.);
+    let (mut mail, bounds) = mailbox(1040., 680.);
     let target = |mail: &Mail| {
         let p = mail.paragraph.as_ref().unwrap();
         let start = p.text().find("courtyard").unwrap();
@@ -26,8 +32,8 @@ fn a_word_moves_with_the_paragraph_and_remains_clickable() {
     let click = |mail: &mut Mail, r: Rect| assert!(mail.press(r.x + r.w * 0.5, r.y + r.h * 0.5));
     click(&mut mail, old);
     assert_eq!(mail.letters[3].highlight.as_ref(), Some(&word));
-    view.resize(720., 680.);
-    mail.draw(&mut view, true);
+    let bounds = Rect::new(0., 0., 720., 680.);
+    draw(&mut mail, bounds);
     let (_, new) = target(&mail);
     assert!(new.y > old.y);
     click(&mut mail, new);
@@ -38,21 +44,21 @@ fn a_word_moves_with_the_paragraph_and_remains_clickable() {
 
 #[test]
 fn the_reader_keeps_each_reply_even_when_messages_are_switched_from_the_socket() {
-    let (mut mail, mut view) = mailbox(1040., 680.);
-    let (first, bounds) = mail.targets.rows[0];
+    let (mut mail, bounds) = mailbox(1040., 680.);
+    let (first, row) = mail.targets.rows[0];
     let editor = mail.field().unwrap().id;
     mail.edit(Edit::Changed, "an unsent reply ☕".into());
-    assert!(mail.press(bounds.x + 5., bounds.y + 5.));
+    assert!(mail.press(row.x + 5., row.y + 5.));
     assert_eq!(mail.selected, first);
     assert!(mail.field().is_none());
-    mail.draw(&mut view, true);
+    draw(&mut mail, bounds);
     assert_ne!(mail.field().unwrap().id, editor);
     assert_eq!(mail.field().unwrap().initial, "");
     assert!(!mail.command("mail select 2").redraw); // hidden by the filter
     let reply = mail.command("mail select 4");
     assert!(reply.redraw);
     assert!(!reply.json.contains("unsent"));
-    mail.draw(&mut view, true);
+    draw(&mut mail, bounds);
     assert_eq!(mail.field().unwrap().id, editor);
     assert_eq!(mail.field().unwrap().initial, "an unsent reply ☕");
 }
@@ -68,7 +74,7 @@ fn finish(mail: &mut Mail) {
 
 #[test]
 fn two_saves_while_typing_preserve_the_editor_and_skip_the_superseded_build() {
-    let (mut mail, mut view) = mailbox(720., 420.);
+    let (mut mail, bounds) = mailbox(720., 420.);
     let path = std::env::temp_dir().join(format!("lil-editing-{}.rs", std::process::id()));
     fs::File::create_new(&path).unwrap();
     mail.filter = LiveFilter::new(Some(&path), || {});
@@ -82,7 +88,7 @@ fn two_saves_while_typing_preserve_the_editor_and_skip_the_superseded_build() {
     assert!(mail.scroll(area.x, area.y, 38.));
     finish(&mut mail);
     fs::remove_file(&path).unwrap();
-    mail.draw(&mut view, true);
+    draw(&mut mail, bounds);
     assert_eq!(mail.filter.current().ids(), [1, 2, 4]);
     assert_eq!(mail.filter.current().revision(), 2);
     assert_eq!(mail.field().unwrap().id, field);
@@ -97,9 +103,9 @@ fn two_saves_while_typing_preserve_the_editor_and_skip_the_superseded_build() {
 
 #[test]
 fn mail_accessibility_only_describes_the_visible_reader_and_filtered_rows() {
-    let (mut mail, mut view) = mailbox(480., 400.);
+    let (mut mail, bounds) = mailbox(480., 400.);
     mail.edit(Edit::Changed, "private reply".into());
-    let viewport = mail.draw(&mut view, true).viewport();
+    let viewport = draw(&mut mail, bounds).viewport();
     let controls = mail.controls(viewport);
     assert!(matches!(controls.as_slice(), [
         Control::Row(1, "Ada Park", _, false),
@@ -109,25 +115,25 @@ fn mail_accessibility_only_describes_the_visible_reader_and_filtered_rows() {
     ] if body.contains("courtyard") && !body.contains("private reply")));
     assert!(!mail.activate_control(2, viewport));
     assert!(mail.activate_control(1, viewport));
-    mail.draw(&mut view, true);
+    draw(&mut mail, bounds);
     assert!(matches!(
         mail.controls(viewport)[2],
         Control::Text(_, "A few notes on the proofs", _)
     ));
     assert!(!mail.activate_control(4, Rect::default()));
-    view.resize(180., 300.);
-    let tiny = mail.draw(&mut view, true).viewport();
+    let bounds = Rect::new(0., 0., 180., 300.);
+    let tiny = draw(&mut mail, bounds).viewport();
     assert!(mail.controls(tiny).is_empty() && !mail.activate_control(1, tiny));
 }
 
 #[test]
 fn mail_accessibility_revalidates_the_current_filter_and_button_visibility() {
-    let (mut mail, mut view) = mailbox(820., 560.);
+    let (mut mail, bounds) = mailbox(820., 560.);
     let path = std::env::temp_dir().join(format!("lil-access-{}.rs", std::process::id()));
     fs::File::create_new(&path).unwrap();
     fs::write(&path, "pub fn matches(_:bool, _: &str)->bool {false}").unwrap();
     mail.filter = LiveFilter::new(Some(&path), || {});
-    let viewport = mail.draw(&mut view, true).viewport();
+    let viewport = draw(&mut mail, bounds).viewport();
     let button = |m: &Mail, wanted: &str| {
         m.controls(viewport)
             .into_iter()
@@ -142,12 +148,12 @@ fn mail_accessibility_revalidates_the_current_filter_and_button_visibility() {
     finish(&mut mail);
     fs::remove_file(&path).unwrap();
     assert!(!mail.activate_control(1, viewport)); // Previous row is still in the last frame.
-    mail.draw(&mut view, true);
+    draw(&mut mail, bounds);
     let revert = button(&mail, "Revert").unwrap();
     assert!(mail.activate_control(revert, viewport));
     assert!(!mail.activate_control(revert, viewport));
     assert_eq!(mail.filter.current().ids(), [1, 4]);
-    view.resize(500., 420.);
-    mail.draw(&mut view, true);
+    let bounds = Rect::new(0., 0., 500., 420.);
+    draw(&mut mail, bounds);
     assert!(!mail.activate_control(reload, viewport));
 }

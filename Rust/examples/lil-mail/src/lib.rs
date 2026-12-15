@@ -8,6 +8,9 @@ use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(all(feature = "pane", target_os = "macos"))]
+pub mod pane;
+
 mod live;
 mod messages;
 mod program;

@@ -53,7 +53,7 @@ Anyone you let use this connection can run **all workspace commands**, including
 
 ## Control the sample inbox
 
-Start the window with `--mail --listen "$socket"` to try the built-in inbox. Or [start a trusted filter](experiments/mail-filter.md#try-it-in-a-pane) and add `--listen "$socket"` to that command. The three [Mail operations](../Rust/crates/lil-app/src/mail.rs) are available on the socket while the pane is open, even on another tab.
+Start the window with `--mail --listen "$socket"` to try the sample inbox. Or [start a trusted filter](experiments/mail-filter.md#try-it-in-a-pane) and add `--listen "$socket"` to that command. The three [Mail operations](../Rust/examples/lil-mail/src/pane.rs) are available on the socket while the pane is open, even on another tab.
 
 | CLI command | MCP tool | Effect |
 | --- | --- | --- |

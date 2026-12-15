@@ -11,3 +11,12 @@ workspace = true
 [[example]]
 name = "terminal"
 test = true
+
+[features]
+pane = ["dep:lil-layout", "dep:lil-macos", "dep:lil-scene", "dep:lil-session"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+lil-layout = { workspace = true, optional = true }
+lil-macos = { workspace = true, optional = true }
+lil-scene = { workspace = true, optional = true }
+lil-session = { workspace = true, optional = true }

@@ -1,7 +1,9 @@
 //! Compare CPU scene construction at changing and fixed widths.
-//! Run with `cargo test --release -p lil-app mail_resize_cost -- --ignored --nocapture`.
+//! Run with `cargo test --release -p lil-mail --features pane mail_resize_cost -- --ignored --nocapture`.
 
 use super::*;
+use lil_session::Session;
+use std::time::Duration;
 use std::{hint::black_box, time::Instant};
 
 #[test]
@@ -21,9 +23,30 @@ fn mail_resize_cost() {
     let (mut same, mut reflow, mut layout, mut focus) = (vec![], vec![], vec![], vec![]);
     let mut widths = vec![];
     let mut changes = 0;
-    let mut view = View::new(1040., 680., None);
-    let mut mail = Mail::new(view.session.selection().focused_pane, None);
-    mail.draw(&mut view, true);
+    // Use the same pane area the window provides at 1040 × 680 points.
+    let mut session = Session::default();
+    session.set_bounds(Rect::default(), Rect::new(6., 42., 1028., 632.));
+    let inbox = session.selection().focused_pane;
+    let mut mail = Mail::new(inbox, None);
+    let frame_time = Duration::from_secs_f64(1. / 120.);
+    let bounds = |session: &Session| {
+        session.workspace().frame().tabs[0]
+            .content
+            .as_ref()
+            .unwrap()
+            .panes
+            .iter()
+            .find(|pane| pane.id == inbox)
+            .expect("the zoomed pane moves to the end of the draw order")
+            .rect
+            .inset(3.)
+    };
+    let draw = |mail: &mut Mail, rect, focused| {
+        let mut scene = Scene::new(Rect::new(0., 0., 1040., 680.));
+        mail.draw(&mut scene, rect, 1., focused);
+        scene
+    };
+    draw(&mut mail, bounds(&session), true);
     let body = MESSAGES_UI[mail.index()].body;
     let breaks = |m: &Mail| {
         m.paragraph
@@ -36,19 +59,21 @@ fn mail_resize_cost() {
     };
     let mut ends = breaks(&mail);
     let mut apply = |cmd: &str, measure: bool| {
-        let at = view.session.time();
-        assert!(lil_session::control::handle(&mut view.session, at, cmd).redraw);
+        let at = session.time();
+        assert!(lil_session::control::handle(&mut session, at, cmd).redraw);
         let (mut draws, mut rebuilt, mut moved) = (0, 0, 0);
         loop {
-            let more = view.step(1. / 120.);
+            let more = session.advance_to(session.time() + frame_time);
+            let rect = bounds(&session);
+            let focused = session.selection().focused_pane == inbox;
             let before = mail.targets.body.w;
             let t = Instant::now();
-            let scene = black_box(mail.draw(&mut view, true));
+            let scene = black_box(draw(&mut mail, rect, focused));
             let dt = t.elapsed().as_nanos();
             let width = mail.targets.body.w;
             // The second draw reuses the layout from the first at the same instant.
             let t = Instant::now();
-            let repeat = black_box(mail.draw(&mut view, true));
+            let repeat = black_box(draw(&mut mail, rect, focused));
             let cached = t.elapsed().as_nanos();
             assert_eq!(scene, repeat);
             draws += 1;
@@ -70,7 +95,7 @@ fn mail_resize_cost() {
                 break;
             }
         }
-        assert!(!view.step(1. / 120.));
+        assert!(!session.advance_to(session.time() + frame_time));
         if measure {
             changes += moved;
         } else {

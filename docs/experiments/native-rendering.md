@@ -41,24 +41,24 @@ The [paragraph test](../../Rust/crates/lil-macos/tests/paragraph.rs) finds the w
 
 When you press the shortcut to shrink the inbox by 48 points, its width changes over 62 frames in our 120 Hz simulation. The line breaks in Dani’s message change on just four of those frames. Moving focus to another pane leaves the width unchanged, so the inbox can reuse the paragraph.
 
-Run the [timing test](../../Rust/crates/lil-app/src/mail/paint/timing.rs) from `Rust/`.
+Run the [timing test](../../Rust/examples/lil-mail/src/pane/paint/timing.rs) from `Rust/`.
 
 ```sh
-cargo test --release --locked --offline -p lil-app mail_resize_cost -- --ignored --nocapture
+cargo test --release --locked --offline -p lil-mail --features pane mail_resize_cost -- --ignored --nocapture
 ```
 
-The test uses a 1040 × 680 window and a 318-byte message. After one warm-up cycle it resizes, changes focus and zooms ten times. It draws each scene twice at the same instant and checks that both versions match. It then times paragraph creation separately at the same widths.
+The test uses a 1040 × 680 window and a 318-byte message. After one warm-up cycle it resizes, changes focus and zooms ten times. It draws the inbox twice at the same instant and checks that both versions match. It then times paragraph creation separately at the same widths.
 
 | CPU work on an M4 Max, macOS 27.2.1 | Samples | Median | 95th percentile |
 | --- | ---: | ---: | ---: |
-| Prepare the scene after a width change | 3,040 | 168 µs | 209 µs |
-| Prepare it again at the same width | 3,040 | 1.33 µs | 1.96 µs |
-| Change focus at a fixed width | 1,700 | 1.08 µs | 1.38 µs |
-| Create just the paragraph in a separate pass | 3,040 | 170 µs | 210 µs |
+| Prepare the inbox after a width change | 3,040 | 169 µs | 205 µs |
+| Prepare it again at the same width | 3,040 | 0.58 µs | 1.00 µs |
+| Change focus at a fixed width | 1,700 | 0.50 µs | 0.63 µs |
+| Create just the paragraph in a separate pass | 3,040 | 166 µs | 196 µs |
 
 The line breaks changed 510 times in 3,040 width changes. Reusing the previous layout whenever the line count stays the same would miss the one-point change in the [word selection example](#clicking-a-word-after-a-resize).
 
-These timings cover CPU work to prepare the scene. Updating the native field, drawing pixels with Metal and presenting them on screen happen outside the timer. This short message already fits comfortably into the 8.33 ms between refreshes at 120 Hz. A longer thread with several visible paragraphs is a better test before adding another cache.
+These timings cover CPU work to prepare the inbox. Drawing the rest of the window, updating the native field, drawing pixels with Metal and presenting them on screen happen outside the timer. This short message already fits comfortably into the 8.33 ms between refreshes at 120 Hz. A longer thread with several visible paragraphs is a better test before adding another cache.
 
 ## Input and accessibility
 

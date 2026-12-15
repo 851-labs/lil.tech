@@ -1,8 +1,7 @@
 use super::{Mail, Targets};
-use crate::{scene, theme, view::View};
+use crate::MESSAGES;
 use lil_macos::Paragraph;
 use lil_macos::access::Control;
-use lil_mail::MESSAGES;
 use lil_scene::{Align, Color, Rect, Scene};
 
 #[cfg(test)]
@@ -55,6 +54,9 @@ const MESSAGES_UI: [Message; 4] = [
 const RELOAD: u32 = 256;
 const REVERT: u32 = 257;
 
+const TEXT: Color = Color::rgb(0xe8e8f0);
+const ACCENT: Color = Color::rgb(0x8fa2ff);
+const WINDOW: Color = Color::rgb(0x0c0c10);
 const DIM: Color = Color::rgb(0xa3a3b4);
 const RULE: Color = Color::rgb(0x353541);
 const LEADING: f32 = 23.;
@@ -144,29 +146,22 @@ impl Mail {
         }
     }
 
-    /// Draw in the workspace's normal order so a departing tab can cover
-    /// neither the next tab's content nor its focus ring.
-    pub fn draw(&mut self, view: &mut View, native: bool) -> Scene {
+    /// A hidden pane has no live controls, even if the last frame drew it.
+    pub fn hide(&mut self) {
         self.targets = Targets::default();
-        let focused = view.session.selection().focused_pane == self.pane;
-        view.draw_with(|scene, pane, opacity| {
-            if pane.id == self.pane {
-                let mut p = Paint { scene, opacity };
-                self.paint(
-                    &mut p,
-                    pane.rect.inset(3.),
-                    focused && native && opacity > 0.99,
-                );
-            } else {
-                scene::placeholder(scene, pane, opacity);
-            }
-        })
+    }
+
+    /// Paint only the inbox. The host supplies the pane and clips the scene.
+    pub fn draw(&mut self, scene: &mut Scene, rect: Rect, opacity: f32, native: bool) {
+        self.hide();
+        let mut paint = Paint { scene, opacity };
+        self.paint(&mut paint, rect, native && opacity > 0.99);
     }
 
     fn paint(&mut self, p: &mut Paint<'_>, rect: Rect, native: bool) {
         let Rect { x, y, w, h } = rect;
         if w < 210. || h < 164. {
-            p.label(rect, "Mail", 15., theme::TEXT, true, Align::Center);
+            p.label(rect, "Mail", 15., TEXT, true, Align::Center);
             return;
         }
         let wide = w >= 620. && h >= 316.;
@@ -202,7 +197,7 @@ impl Mail {
                     row,
                     if step >= 94. { m.name } else { m.initials },
                     13.,
-                    theme::TEXT,
+                    TEXT,
                     true,
                     Align::Center,
                 );
@@ -218,7 +213,7 @@ impl Mail {
         p.fill(list, Color::rgb(0x191920), 8.);
         p.fill(Rect::new(list.right() - 1., y, 1., h), RULE, 0.);
         let title = Rect::new(x + 18., y, w - 38., 68.);
-        p.label(title, "Inbox", 21., theme::TEXT, true, Align::Left);
+        p.label(title, "Inbox", 21., TEXT, true, Align::Left);
         p.label(
             title,
             &format!("{count} of {}", MESSAGES.len()),
@@ -242,7 +237,7 @@ impl Mail {
                 text,
                 m.name,
                 14.,
-                theme::TEXT,
+                TEXT,
                 MESSAGES[id as usize - 1].1,
                 Align::Left,
             );
@@ -269,7 +264,7 @@ impl Mail {
         let info = Rect::new(x + 18., list.bottom() - 54., w - 36., 36.);
         p.fill(Rect::new(info.x, info.y - 10., info.w, 1.), RULE, 0.);
         let (status, tint) = if self.filter.current().pending() {
-            ("Building…".into(), theme::ACCENT)
+            ("Building…".into(), ACCENT)
         } else if self.filter.current().last_error().is_some() {
             ("Edit failed".into(), Color::rgb(0xf2ab94))
         } else if self.filter.path().is_some() {
@@ -280,11 +275,11 @@ impl Mail {
         p.label(info, &status, 12., tint, false, Align::Left);
         if self.filter.path().is_some() {
             let reload = Rect::new(info.right() - 54., info.y, 54., info.h);
-            p.label(reload, "Reload", 12., theme::ACCENT, false, Align::Right);
+            p.label(reload, "Reload", 12., ACCENT, false, Align::Right);
             self.targets.reload = Some(reload);
             if self.filter.current().can_rollback() {
                 let rollback = reload.translated(-54., 0.);
-                p.label(rollback, "Revert", 12., theme::ACCENT, false, Align::Right);
+                p.label(rollback, "Revert", 12., ACCENT, false, Align::Right);
                 self.targets.rollback = Some(rollback);
             }
         }
@@ -308,7 +303,7 @@ impl Mail {
             title,
             message.subject,
             if large { 24. } else { 15. },
-            theme::TEXT,
+            TEXT,
             true,
             Align::Left,
         );
@@ -316,7 +311,7 @@ impl Mail {
         if large {
             p.avatar(x, start, 36., message);
             let author = Rect::new(x + 46., start - 2., w - 46., 20.);
-            p.label(author, message.name, 14., theme::TEXT, true, Align::Left);
+            p.label(author, message.name, 14., TEXT, true, Align::Left);
             p.label(
                 author.translated(0., 19.),
                 MESSAGES[i].2,
@@ -348,7 +343,7 @@ impl Mail {
         }
         p.scene.quad(
             reply,
-            theme::WINDOW.opacity(0.48 * p.opacity),
+            WINDOW.opacity(0.48 * p.opacity),
             9.,
             1.,
             Color::rgb(0x494958).opacity(p.opacity),
@@ -366,7 +361,7 @@ impl Mail {
             let (text, color) = if draft.is_empty() {
                 ("Write a reply…", DIM)
             } else {
-                (draft.as_str(), theme::TEXT)
+                (draft.as_str(), TEXT)
             };
             p.label(field, text, 15., color, false, Align::Left);
         }
@@ -407,7 +402,7 @@ impl Mail {
                         row,
                         &text.text()[line.bytes.clone()],
                         SIZE,
-                        theme::TEXT.opacity(opacity),
+                        TEXT.opacity(opacity),
                         false,
                         Align::Left,
                     );

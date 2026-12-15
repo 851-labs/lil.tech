@@ -375,7 +375,7 @@ impl Window for App {
             self.mail = None;
         }
         let mut scene = if let Some(mail) = &mut self.mail {
-            mail.draw(&mut self.view, self.menu.is_none())
+            crate::mail::draw(mail, &mut self.view, self.menu.is_none())
         } else {
             self.view.draw()
         };

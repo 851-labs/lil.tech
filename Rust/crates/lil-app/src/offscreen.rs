@@ -319,7 +319,7 @@ pub fn render(
     if scene == Scene::Mail {
         let mut view = View::new(1040., 680., None);
         let mut mail = crate::mail::Mail::new(view.session.selection().focused_pane, None);
-        present(&mail.draw(&mut view, false))?;
+        present(&crate::mail::draw(&mut mail, &mut view, false))?;
         return Ok(view);
     }
     let mut view = View::new(820., 560., (scene == Scene::Demo).then_some(0.5));

@@ -23,7 +23,7 @@ lil-session.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 lil-macos.workspace = true
-lil-mail.workspace = true
+lil-mail = { workspace = true, features = ["pane"] }
 lil-motion.workspace = true
 lil-scene.workspace = true
 
