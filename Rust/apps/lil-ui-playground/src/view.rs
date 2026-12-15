@@ -1,4 +1,4 @@
-use crate::{Command, FIND, Page, Playground, RESET, pages};
+use crate::{Command, FIND, Page, Playground, pages};
 use lil_ui::layout::{
     Track::{Fixed, Weight},
     column, row,
@@ -69,62 +69,9 @@ pub fn draw(app: &Playground, ui: &mut Ui<Command>) {
     let x = detail.x + ((detail.w - width) / 2.).floor();
     let viewport = viewport(bounds);
     let cases = pages::cases(app.page);
-    let index = app.sections.index;
     let head = Rect::new(x, 10., width, 66.);
     let [top, description] = column(head, 3., [Fixed(38.), Weight(1.)]);
-    let [title, position, previous, next, reset] = row(
-        top,
-        6.,
-        [Weight(1.), Fixed(70.), Fixed(34.), Fixed(34.), Fixed(104.)],
-    );
-    ui.label(4, title, app.page.name(), 24., s.text, true, Align::Left);
-    ui.label(
-        25,
-        position,
-        format!("{} of {}", index + 1, cases.len()),
-        s.body,
-        secondary(s),
-        false,
-        Align::Center,
-    );
-    // Scope the menu owner and actions to the current page so a stale
-    // NSMenu cannot jump to an unrelated example after a page change.
-    let owner = 30_000 + app.page.id() * 128;
-    let entries = cases.iter().enumerate().map(|(i, case)| {
-        lil_ui::MenuItem::new(owner + 1 + i as u32, case.title, Command::Jump(i)).radio(i == index)
-    });
-    ui.context_menu(owner, position, entries);
-    for (id, slot, label, action, enabled, symbol) in [
-        (
-            23,
-            previous,
-            "Previous case",
-            Command::PreviousCase,
-            index > 0,
-            "chevron.up",
-        ),
-        (
-            24,
-            next,
-            "Next case",
-            Command::NextCase,
-            index + 1 < cases.len(),
-            "chevron.down",
-        ),
-    ] {
-        ui.system_button(
-            id,
-            slot,
-            Control::button(label, action).enabled(enabled),
-            ButtonFace::Symbol(symbol),
-        );
-    }
-    ui.system_button(
-        RESET,
-        reset,
-        Control::button("Reset page", Command::Reset).enabled(app.changed()),
-        ButtonFace::Push,
-    );
+    ui.label(4, top, app.page.name(), 24., s.text, true, Align::Left);
     ui.ellipsized_label(
         5,
         description,
@@ -169,13 +116,6 @@ pub fn draw(app: &Playground, ui: &mut Ui<Command>) {
             }
 
             let [heading, copy] = row(title, 12., [Weight(1.), Fixed(94.)]);
-            if i == index {
-                ui.fill(
-                    Rect::new(heading.x - 10., heading.y + 4., 3., 16.),
-                    s.accent,
-                    1.5,
-                );
-            }
             ui.ellipsized_label(base, heading, case.title, 16., s.text, true, Align::Left);
             if copy.y >= viewport.y && copy.bottom() <= viewport.bottom() {
                 let name = if app.copied == Some((app.page, i)) {
@@ -190,9 +130,21 @@ pub fn draw(app: &Playground, ui: &mut Ui<Command>) {
                     ButtonFace::Push,
                 );
             }
+            if !case.hint.is_empty() {
+                let hint = Rect::new(x, title.bottom(), width, 20.);
+                ui.ellipsized_label(
+                    base + 1,
+                    hint,
+                    case.hint,
+                    s.body,
+                    secondary(s),
+                    false,
+                    Align::Left,
+                );
+            }
             let card = Rect::new(
                 x,
-                title.y + 30.,
+                title.y + case.header_height(),
                 width,
                 case.height + 24. + case.source_height(),
             );
@@ -262,12 +214,11 @@ fn sidebar(app: &Playground, ui: &mut Ui<Command>, bounds: Rect, s: SystemStyle)
         "Find a component",
     );
 
-    let row_height = ((bounds.h - 216.) / Page::ALL.len() as f32)
+    let row_height = ((bounds.h - 186.) / Page::ALL.len() as f32)
         .floor()
         .clamp(27., 38.);
     let mut y = 92.;
     let mut previous = "";
-    let mut count = 0;
     for page in app.visible() {
         if page.group() != previous {
             previous = page.group();
@@ -308,23 +259,7 @@ fn sidebar(app: &Playground, ui: &mut Ui<Command>, bounds: Rect, s: SystemStyle)
             Align::Left,
         );
         y += row_height;
-        count += 1;
     }
-    let footer = Rect::new(20., bounds.bottom() - 32., bounds.w - 40., 20.);
-    let caption = if count == 1 {
-        "1 component".into()
-    } else {
-        format!("{count} components")
-    };
-    ui.label(
-        7,
-        footer,
-        caption,
-        s.caption.max(11.),
-        secondary(s),
-        false,
-        Align::Left,
-    );
 }
 
 fn empty(ui: &mut Ui<Command>, detail: Rect, s: SystemStyle) {

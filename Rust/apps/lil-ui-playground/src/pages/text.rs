@@ -6,11 +6,10 @@ pub(crate) const SEARCH: u32 = 300;
 pub(crate) const FIELD: u32 = 320;
 pub(crate) const STYLED: u32 = 321;
 pub(crate) const EDITOR: u32 = 350;
-pub(crate) const SAMPLE: &str = "Edit this text or add a new line.\n\
-    Choose Reset page, then press ⌘Z to restore your edit.";
+pub(crate) const SAMPLE: &str = "Edit this text or add a new line.";
+const RESTORE: u32 = 353;
 
 pub(crate) const COMPACT: u32 = 3001;
-pub(crate) const CLIPPED: u32 = 3002;
 pub(crate) const EMPTY: u32 = 3201;
 pub(crate) const NUMBER: u32 = 3202;
 pub(crate) const TYPE: u32 = 3203;
@@ -22,16 +21,18 @@ const FIELDS: &[Case] = &[
         60.,
         r#"ui.field(FIELD, rect, &app.field, "Plain text");"#,
     )
+    .hint("Type a value and press Return to move to the next field.")
     .input(FIELD),
     Case::new(
         "Rounded corners and custom fill",
         60.,
         r#"let style = ButtonStyle {
-    fill: Color::rgb(0x493660), radius: 18.,
+    fill: Color::rgb(0x493660), radius: r.h / 2.,
     ..ButtonStyle::default()
 };
 ui.field_styled(STYLED, r, &app.styled, "Text", style);"#,
     )
+    .hint("Use half the field height as the radius to make a capsule.")
     .input(STYLED),
     Case::new(
         "Placeholder and character count",
@@ -40,18 +41,20 @@ ui.field_styled(STYLED, r, &app.styled, "Text", style);"#,
 ui.field(EMPTY, rect, value, "Enter text");
 let count = value.chars().count();"#,
     )
+    .hint("Enter some text, then erase it to reveal the prompt again.")
     .input(EMPTY),
     Case::new(
         "Numeric validation and focus ring",
         60.,
         r#"let t = app.input(NUMBER);
 let valid = t.is_empty() || t.parse::<i32>().is_ok();
-let style = ButtonStyle {
+ui.field_styled(NUMBER, r, t, "Integer", ButtonStyle {
+    fill: s.content.mix(s.text, 0.06), text: s.text,
     focus: if valid { s.focus } else { s.red },
-    radius: 0., ..ButtonStyle::default()
-};
-ui.field_styled(NUMBER, rect, t, "Integer", style);"#,
+    size: s.body, radius: 6., bold: false,
+});"#,
     )
+    .hint("Enter -42, then add a letter to see the error.")
     .input(NUMBER),
     Case::new(
         "Bold display text",
@@ -63,6 +66,7 @@ ui.field_styled(NUMBER, rect, t, "Integer", style);"#,
 ui.field_styled(TYPE, rect, app.input(TYPE),
     "Bold text", style);"#,
     )
+    .hint("The color, size and weight stay the same while you edit.")
     .input(TYPE),
 ];
 
@@ -73,37 +77,31 @@ const SEARCHES: &[Case] = &[
         r#"ui.search(SEARCH, rect, &app.search, "Name or city");
 let results = search_results(&app.search);"#,
     )
+    .hint("Search for “park”, use the arrow keys and press Return to select.")
     .input(SEARCH),
     Case::new(
         "Compact component filter",
-        56.,
+        78.,
         r#"let q = app.input(COMPACT);
 ui.search(COMPACT, rect, q, "Filter components");
-let n = Page::ALL.into_iter()
-    .filter(|page| page.matches(q)).count();"#,
+let names: Vec<_> = Page::ALL.into_iter()
+    .filter(|page| page.matches(q))
+    .map(Page::name).collect();"#,
     )
+    .hint("Type “text input” for three matches. Press Escape to clear.")
     .input(COMPACT),
-    Case::new(
-        "Clipped search field",
-        60.,
-        r#"let query = app.input(CLIPPED);
-let clip = Rect { w: r.w - 8., ..r };
-ui.with_clip(clip, |ui| {
-    ui.search(CLIPPED, r, query, "Search");
-});"#,
-    )
-    .input(CLIPPED),
 ];
 
 const EDITORS: &[Case] = &[
     Case::new(
         "Undoable replacement",
-        130.,
+        124.,
         r#"ui.editor_versioned(EDITOR, rect, &app.document,
     "Versioned text", app.revision);
 // Increment the revision on external replacements.
 // Keep it unchanged while typing."#,
     )
+    .hint("Edit the text, click Restore sample, then press ⌘Z to undo.")
     .input(EDITOR),
     Case::new(
         "Plain multiline text",
@@ -111,6 +109,7 @@ const EDITORS: &[Case] = &[
         r#"ui.editor(PLAIN, rect, app.input(PLAIN),
     "Enter multiple lines");"#,
     )
+    .hint("Press Return to add lines. Longer lines wrap as you type.")
     .input(PLAIN),
 ];
 
@@ -134,13 +133,6 @@ pub(super) fn draw(
         Page::Fields => field(app, ui, area, s, index),
         Page::Search if index == 0 => search(app, ui, area, s),
         Page::Search if index == 1 => compact(app, ui, area, s),
-        Page::Search if index == 2 => {
-            let r = centered(area, 360., 38.);
-            let clip = Rect { w: r.w - 8., ..r };
-            ui.with_clip(clip, |ui| {
-                ui.search(CLIPPED, r, app.input(CLIPPED), "Search");
-            });
-        }
         Page::Editor => editor(app, ui, area, s, index),
         _ => unreachable!(),
     }
@@ -278,19 +270,30 @@ fn place_row(ui: &mut Ui<Command>, rect: Rect, index: usize, selected: bool, s: 
 }
 
 fn compact(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle) {
-    let [input, total] = row(centered(area, 352., 32.), 16., [Weight(1.), Fixed(124.)]);
+    let [head, results] = column(centered(area, 352., 64.), 8., [Fixed(32.), Weight(1.)]);
+    let [input, total] = row(head, 16., [Weight(1.), Fixed(124.)]);
     let q = app.input(COMPACT);
     ui.search(COMPACT, input, q, "Filter components");
-    let n = Page::ALL.into_iter().filter(|page| page.matches(q)).count();
+    let names: Vec<_> = Page::ALL
+        .into_iter()
+        .filter(|page| page.matches(q))
+        .map(Page::name)
+        .collect();
     ui.label(
         308,
         total,
-        count(n, "component"),
+        count(names.len(), "component"),
         s.body,
         s.secondary,
         false,
         Align::Left,
     );
+    let summary = if names.is_empty() {
+        "No matching components".into()
+    } else {
+        names.join("  ·  ")
+    };
+    ui.ellipsized_label(309, results, summary, s.body, s.text, false, Align::Left);
 }
 
 fn field(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle, index: usize) {
@@ -304,7 +307,7 @@ fn field(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle, ind
             "Text",
             ButtonStyle {
                 fill: Color::rgb(0x493660),
-                radius: 18.,
+                radius: rect.h / 2.,
                 ..ButtonStyle::default()
             },
         ),
@@ -332,9 +335,12 @@ fn field(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle, ind
                 text,
                 "Integer",
                 ButtonStyle {
+                    fill: s.content.mix(s.text, 0.06),
+                    text: s.text,
                     focus: if valid { s.focus } else { s.red },
-                    radius: 0.,
-                    ..ButtonStyle::default()
+                    size: s.body,
+                    radius: 6.,
+                    bold: false,
                 },
             );
             let label = if text.is_empty() {
@@ -380,10 +386,10 @@ fn editor(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle, in
         }
         return;
     }
-    let [body, foot] = column(area, 8., [Weight(1.), Fixed(20.)]);
+    let [body, foot] = column(area, 8., [Weight(1.), Fixed(32.)]);
     let rect = paper(ui, body);
     ui.editor_versioned(EDITOR, rect, &app.document, "Versioned text", app.revision);
-    let [stats, shortcuts] = row(foot, 10., [Weight(1.), Fixed(174.)]);
+    let [stats, restore] = row(foot, 10., [Weight(1.), Fixed(130.)]);
     let words = app
         .document
         .split_whitespace()
@@ -393,14 +399,11 @@ fn editor(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle, in
     let text = format!("{}  ·  {}", count(words, "word"), count(lines, "line"));
     let size = s.caption.max(11.) + 1.;
     ui.label(351, stats, text, size, s.secondary, false, Align::Left);
-    ui.label(
-        352,
-        shortcuts,
-        "⌘Z  Undo     ⇧⌘Z  Redo",
-        size,
-        s.secondary,
-        false,
-        Align::Right,
+    ui.system_button(
+        RESTORE,
+        restore,
+        Control::button("Restore sample", Command::RestoreText).enabled(app.document != SAMPLE),
+        ButtonFace::Push,
     );
 }
 
@@ -490,20 +493,19 @@ mod tests {
         assert_eq!(rt.system_controls().widget(COMPACT), Some(Widget::Search));
         assert!(rt.input(NOW, edit(COMPACT, "Private query")).handled);
         assert!(has_label(&rt, 308, "0 components"));
+        assert!(has_label(&rt, 309, "No matching components"));
         assert!(!rt.inspect().contains("Private"));
         assert!(rt.input(NOW, edit(COMPACT, "ui.field_styled")).handled);
         assert!(has_label(&rt, 308, "1 component"));
+        assert!(has_label(&rt, 309, Page::Fields.name()));
+        assert!(rt.input(NOW, edit(COMPACT, "text input")).handled);
+        assert!(has_label(&rt, 308, "3 components"));
         assert_eq!(rt.model().search, "Seattle");
-        activate_case(&mut rt, "3", CLIPPED);
-        assert_eq!(rt.system_controls().widget(CLIPPED), None);
-        assert!(rt.input(NOW, edit(CLIPPED, "Private query")).handled);
-        assert!(!rt.inspect().contains("Private"));
         assert!(
             rt.input(NOW, Event::Key(KeyPress::new(Key::Escape)))
                 .handled
         );
-        assert_eq!(rt.field_value(CLIPPED), Some(""));
-        assert_eq!(rt.model().input(COMPACT), "ui.field_styled");
+        assert_eq!(rt.field_value(COMPACT), Some(""));
         assert_eq!(rt.model().search, "Seattle");
         rt.command(NOW, "reset").unwrap();
         assert!(!rt.model().changed());
@@ -538,6 +540,13 @@ mod tests {
     fn only_model_replacements_advance_the_document_revision() {
         let mut rt = open("editor");
         assert_eq!(rt.focused(), Some(EDITOR));
+        assert!(
+            !rt.elements()
+                .iter()
+                .find(|e| e.id == RESTORE)
+                .unwrap()
+                .enabled
+        );
         assert!(rt.input(NOW, edit(EDITOR, "秘密\n🌊")).handled);
         assert_eq!(rt.editor_revision(EDITOR), Some(0));
         assert!(has_label(&rt, 351, "1 word  ·  2 lines"));
@@ -553,12 +562,19 @@ mod tests {
         rt.command(NOW, "editor").unwrap();
         assert_eq!(rt.native_editors().document.unwrap().text, "Private draft");
         assert!(
-            rt.input(NOW, Event::Input(Input::Activate(crate::RESET)))
+            rt.input(NOW, Event::Input(Input::Activate(RESTORE)))
                 .handled
         );
         assert_eq!(rt.focused(), Some(EDITOR));
         assert_eq!(rt.editor_revision(EDITOR), Some(2));
         assert_eq!(rt.native_editors().document.unwrap().text, SAMPLE);
+        assert!(
+            !rt.elements()
+                .iter()
+                .find(|e| e.id == RESTORE)
+                .unwrap()
+                .enabled
+        );
     }
 
     #[test]
@@ -576,12 +592,18 @@ mod tests {
         activate_case(&mut rt, "1", EDITOR);
         assert_eq!(rt.native_editors().document.unwrap().id, EDITOR);
         assert!(!rt.input(NOW, edit(PLAIN, "Delayed")).handled);
+        assert!(rt.input(NOW, edit(EDITOR, "First draft")).handled);
+        assert!(
+            rt.input(NOW, Event::Input(Input::Activate(RESTORE)))
+                .handled
+        );
+        assert_eq!(rt.model().document, SAMPLE);
         activate_case(&mut rt, "2", PLAIN);
         assert_eq!(rt.native_editors().document.unwrap().text, "Private\ninput");
         for _ in 0..2 {
             rt.invoke(NOW, "type", Some("External change")).unwrap();
             assert_eq!(rt.editor_revision(PLAIN), Some(1));
-            assert_eq!(rt.model().revision, 0);
+            assert_eq!(rt.model().revision, 1);
         }
         rt.command(NOW, "reset").unwrap();
         assert!(!rt.model().changed());

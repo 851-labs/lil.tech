@@ -36,18 +36,25 @@ fn every_page_fits_at_the_minimum_size_and_across_resizes() {
             assert_eq!(rt.system_controls().widget(FIND), Some(Widget::Search));
             let cases = pages::cases(page);
             assert!(cases.len() >= 2);
-            if (width, height) == DEFAULT {
-                let last = cases[1].code.lines().count() as u32 - 1;
-                let line = rt.bounds(20_128 + last).unwrap();
-                assert_eq!(line.h, 18., "{page:?} second case");
-                assert!(line.bottom() + 10. <= height, "{page:?} second case");
+            assert!(
+                rt.bounds(7).is_none(),
+                "unexpected sidebar count on {page:?}"
+            );
+            // Browsing uses natural scrolling and the sidebar. The header
+            // contains only the page title and description at every size.
+            for element in rt.elements() {
+                if element.bounds.x >= view::viewport(Rect::new(0., 0., width, height)).x
+                    && element.bounds.y < rt.model().sections.viewport.y
+                {
+                    assert!(matches!(element.id, 4 | 5), "{page:?} {element:?}");
+                }
             }
             for (index, case) in cases.iter().enumerate() {
                 let name = case.title;
                 rt.invoke(NOW, "case", Some(name)).unwrap();
                 assert_eq!(rt.model().sections.index, index, "{page:?} {name}");
                 assert!(
-                    (1..=7).contains(&case.code.lines().count()),
+                    (1..=10).contains(&case.code.lines().count()),
                     "{page:?} {name}"
                 );
                 let base = 9000 + index as u32 * 10;
@@ -106,7 +113,7 @@ fn sidebar_and_script_commands_share_state_and_reset_only_one_example() {
     }
     rt.command(NOW, "buttons").unwrap();
     assert_eq!(rt.model().variant(Page::Buttons), 3);
-    activate(&mut rt, RESET);
+    rt.command(NOW, "reset").unwrap();
     assert!(!rt.model().changed());
     assert_eq!(rt.model().variant(Page::Switches), 7);
     rt.set_system_style(None);
@@ -217,7 +224,8 @@ fn custom_buttons_and_window_preview_are_live() {
     let unified = rt.bounds(82).unwrap();
     activate(&mut rt, 80);
     assert!(rt.bounds(82).unwrap().y > unified.y);
-    rt.invoke(NOW, "case", Some("4")).unwrap();
+    rt.invoke(NOW, "case", Some("Appearance and accessibility settings"))
+        .unwrap();
     rt.set_reduced_motion(true);
     assert!(
         rt.elements()
@@ -236,9 +244,9 @@ fn section_navigation_shares_scroll_position_and_filters_jump_to_matching_cases(
     key(&mut rt, Key::PageDown);
     assert_eq!(rt.model().sections.index, 1);
     assert_eq!(rt.bounds(9010), Some(first));
-    activate(&mut rt, 24);
+    rt.command(NOW, "next-case").unwrap();
     assert_eq!(rt.model().sections.index, 2);
-    activate(&mut rt, 23);
+    rt.command(NOW, "previous-case").unwrap();
     assert_eq!(rt.model().sections.index, 1);
     key(&mut rt, Key::PageUp);
     assert_eq!(rt.model().sections.index, 0);
@@ -284,30 +292,24 @@ fn section_navigation_shares_scroll_position_and_filters_jump_to_matching_cases(
     assert!(rt.bounds(77).is_some());
     activate(&mut rt, 77);
     assert_eq!(rt.model().get(77), 1);
-    activate(&mut rt, RESET);
+    rt.command(NOW, "reset").unwrap();
     assert!(!rt.model().changed());
 }
 
 #[test]
-fn case_picker_is_scoped_to_the_current_page_and_targets_editable_fields() {
+fn navigating_between_examples_targets_the_current_editable_field() {
     let mut rt = catalog();
     rt.command(NOW, "fields").unwrap();
-    let owner = 30_000 + 128 * Page::Fields.id();
-    let items = rt.system_controls().menu_entries();
-    assert_eq!(items.len(), pages::cases(Page::Fields).len());
-    assert!(items[0].selected);
-    assert_eq!(items[1].bounds, rt.bounds(25).unwrap());
-    assert!(rt.activate_menu(NOW, owner, owner + 2).handled);
+    assert!(rt.system_controls().menu_entries().is_empty());
+    rt.invoke(NOW, "case", Some("2")).unwrap();
     assert_eq!(rt.model().sections.index, 1);
     assert_eq!(rt.focused(), Some(text::STYLED));
-    assert!(rt.system_controls().menu_entries()[1].selected);
     let secret = "Private secondary field";
     rt.invoke(NOW, "type", Some(secret)).unwrap();
     assert_eq!(rt.model().field, TITLE);
     assert_eq!(rt.model().styled, secret);
     assert!(!rt.inspect().contains(secret));
     rt.command(NOW, "editor").unwrap();
-    assert!(!rt.activate_menu(NOW, owner, owner + 2).handled);
     assert_eq!(rt.focused(), Some(text::EDITOR));
     rt.invoke(NOW, "case", Some("2")).unwrap();
     assert_eq!(rt.focused(), Some(text::PLAIN));

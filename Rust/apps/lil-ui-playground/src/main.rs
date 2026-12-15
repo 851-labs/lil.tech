@@ -14,7 +14,6 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 const FIND: u32 = 1;
-const RESET: u32 = 2;
 const DEFAULT: (f32, f32) = (980., 680.);
 const MINIMUM: (f32, f32) = (780., 570.);
 const TITLE: &str = "Sample text";
@@ -32,7 +31,7 @@ enum Command {
     PreviousCase,
     Case,
     Copy(usize),
-    Jump(usize),
+    RestoreText,
     Set(u32, usize),
     Reset,
     SetValue,
@@ -352,7 +351,10 @@ impl App for Playground {
             ClearFilter => self.filter("")?,
             Next | Previous => self.navigate(command == Next)?,
             NextCase => self.choose_case(self.sections.index + 1)?,
-            Jump(index) => self.choose_case(index)?,
+            RestoreText => {
+                self.replace_document(text::SAMPLE);
+                self.focus = Some(text::EDITOR);
+            }
             Copy(index) => {
                 self.pending_copy = Some(pages::cases(self.page)[index].code.to_owned());
                 self.copied = Some((self.page, index));
@@ -455,10 +457,8 @@ impl App for Playground {
                 if cx.focused == Some(text::SEARCH) && !self.search.is_empty() {
                     return self.update(Command::ClearSearch).is_ok();
                 }
-                if let Some(id @ (text::COMPACT | text::CLIPPED)) = cx.focused
-                    && !self.input(id).is_empty()
-                {
-                    self.inputs.remove(&(self.page, id));
+                if cx.focused == Some(text::COMPACT) && !self.input(text::COMPACT).is_empty() {
+                    self.inputs.remove(&(self.page, text::COMPACT));
                     return true;
                 }
                 if !self.query.is_empty() {
