@@ -430,7 +430,8 @@ static NSRect fitted(NSControl *control, NSRect slot) {
     BOOL relabel = ![mount.label isEqual:label];
     BOOL newSymbol = ![mount.symbol isEqual:symbol];
     BOOL selected = (item.flags & LilSelected) != 0;
-    BOOL enabled = (item.flags & LilEnabled) != 0;
+    // LilImageView already ignores input. Disabling it also dims its tint.
+    BOOL enabled = item.kind == LilImage || (item.flags & LilEnabled) != 0;
     if (control.enabled != enabled && !(item.kind == LilSearch &&
         [(NSTextView *)control.currentEditor hasMarkedText])) control.enabled = enabled;
     if (relabel) {

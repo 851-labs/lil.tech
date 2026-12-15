@@ -51,6 +51,11 @@ static void keyAppearance(NSButton *key) {
 static void stableFrames(LilControls *controls, LilControlSpec *items, NSUInteger count, NSImageView *image) {
     NSButton *pin = (NSButton *)controls.children[3];
     NSButton *key = (NSButton *)controls.children[4];
+    assert(image.enabled && [image.contentTintColor isEqual:NSColor.secondaryLabelColor]);
+    assert(!image.isAccessibilityElement && ![controls.children containsObject:image]);
+    assert(![image hitTest:NSMakePoint(NSMidX(image.frame), NSMidY(image.frame))]);
+    [controls update:items count:count focused:7];
+    assert(!controls.focus && !image.target && !image.action);
     keyAppearance(key);
     Writes *writes = [Writes new];
     NSArray *observed = @[@[controls.children[0], @"state"], @[controls.children[1], @"selectedSegment"],
@@ -73,7 +78,7 @@ static void stableFrames(LilControls *controls, LilControlSpec *items, NSUIntege
     [controls update:items count:count focused:0];
     assert(writes.count && [pin.title isEqual:@"Unpin"] && [pin.toolTip isEqual:@"Unpin"]);
     assert([pin.image.accessibilityDescription isEqual:@"Unpin"]);
-    assert(image.image == original && [image.contentTintColor isEqual:NSColor.controlAccentColor]);
+    assert(image.enabled && image.image == original && [image.contentTintColor isEqual:NSColor.controlAccentColor]);
     assert(key.font.pointSize == 22 && [key.contentTintColor isEqual:NSColor.alternateSelectedControlTextColor]);
     for (NSArray *pair in observed) [pair[0] removeObserver:writes forKeyPath:pair[1]];
 }
