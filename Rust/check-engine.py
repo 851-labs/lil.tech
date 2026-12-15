@@ -47,10 +47,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--native", action="store_true", help="also verify hidden macOS windows and Metal")
     parser.add_argument("--wasi", action="store_true", help="also test wasm32-wasip1 using Node")
+    parser.add_argument("--export", type=Path, metavar="ZIP", help="save a copy of the tested engine sources")
     args = parser.parse_args()
     if args.native and sys.platform != "darwin":
         parser.error("--native needs a logged-in macOS session")
-    run(sys.executable, "-E", "tests/standalone.py")
+    export = ["--export", args.export.absolute()] if args.export else []
+    run(sys.executable, "-E", "tests/standalone.py", *export)
     apps = verify()
     if args.native:
         run("engine/lil-macos/tests/check.sh", "-fsanitize=address,undefined", "-fno-omit-frame-pointer")

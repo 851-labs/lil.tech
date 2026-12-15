@@ -1,18 +1,41 @@
 #!/usr/bin/env python3
 """Check dependency boundaries and build a standalone app from the public example."""
 
+import argparse
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 APPS = ("calculator", "files", "notes", "playground", "settings")
 
 
-def check(tmp):
+def copy_sources(sdk, export):
+    if not export:
+        shutil.copytree(ROOT / "engine", sdk / "engine", ignore=shutil.ignore_patterns("target"))
+        return
+    # Only include files tracked by Git. In particular, skip build output,
+    # scratch examples and any local configuration or credentials.
+    files = subprocess.check_output(["git", "ls-files", "-z", "--", "engine"], cwd=ROOT)
+    if not files:
+        raise SystemExit("Export needs a Git checkout with tracked engine sources.")
+    for name in files.rstrip(b"\0").split(b"\0"):
+        source = ROOT / os.fsdecode(name)
+        if source.is_symlink() or not source.is_file():
+            raise SystemExit(f"Expected an ordinary source file: {source}")
+        target = sdk / source.relative_to(ROOT)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(source, target)
+    shutil.copy(ROOT.parent / "LICENSE", sdk)
+    shutil.copy(ROOT / "rust-toolchain.toml", sdk)
+    shutil.copy(ROOT.parent / "docs/engine-archive.md", sdk / "README.md")
+
+
+def check(tmp, export):
     # Use the pinned compiler even if a system cargo precedes rustup on PATH.
     env = {
         k: v for k, v in os.environ.items()
@@ -45,23 +68,31 @@ def check(tmp):
 
     # An independent workspace contains only engine sources and inherited package fields.
     sdk = tmp / "sdk"
-    shutil.copytree(ROOT / "engine", sdk / "engine", ignore=shutil.ignore_patterns("target"))
-    manifest = """[workspace]
+    copy_sources(sdk, export)
+    package = packages[ROOT / "engine/lil-ui"]
+    manifest = f"""[workspace]
 resolver = "3"
 members = ["engine/*"]
 [workspace.package]
-version = "0.0.0"
-edition = "2024"
-license = "Apache-2.0"
-repository = "https://github.com/851-labs/lil.tech"
+version = {json.dumps(package["version"])}
+edition = {json.dumps(package["edition"])}
+license = {json.dumps(package["license"])}
+repository = {json.dumps(package["repository"])}
 publish = false
 [workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
 [workspace.dependencies]
 """
     for path in sorted(engine):
         manifest += f'{path.name} = {{ path = "engine/{path.name}" }}\n'
     (sdk / "Cargo.toml").write_text(manifest)
+    env["CARGO_TARGET_DIR"] = str(tmp / "build")
     cargo(sdk, "test", "-p", "lil-ui", "--no-default-features")
+    if export:
+        cargo(sdk, "test", "--locked", "--workspace", "--all-features")
+        cargo(sdk, "test", "--locked", "-p", "lil-ui", "--example", "counter")
+    del env["CARGO_TARGET_DIR"]
 
     # A sibling application has its own manifest, lockfile and build directory.
     app = tmp / "counter"
@@ -79,8 +110,22 @@ lil-ui = { path = "../sdk/engine/lil-ui" }
     if json.loads(reply) != {"ok": True, "status": "1"}:
         raise SystemExit(f"Unexpected counter reply: {reply}")
     print("Standalone counter passed.")
+    if export:
+        with zipfile.ZipFile(export, "x", compression=zipfile.ZIP_DEFLATED) as archive:
+            for source in sorted(sdk.rglob("*")):
+                if source.is_file():
+                    archive.write(source, Path("lil-engine") / source.relative_to(sdk))
+        print(f"Exported {export}")
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--export", type=Path, metavar="ZIP")
+    args = parser.parse_args()
+    if args.export:
+        if args.export.exists():
+            parser.error(f"{args.export} already exists")
+        if not args.export.parent.is_dir():
+            parser.error(f"Missing directory: {args.export.parent}")
     with tempfile.TemporaryDirectory(prefix="lil-standalone-") as directory:
-        check(Path(directory))
+        check(Path(directory), args.export)

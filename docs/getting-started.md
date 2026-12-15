@@ -8,6 +8,7 @@ Use the [pinned Rust toolchain](../Rust/rust-toolchain.toml). Opening a native w
 
 - [Run the counter](#run-the-counter)
 - [Start a separate project](#start-a-separate-project)
+- [Take just the engine](#take-just-the-engine)
 - [How the button works](#how-the-button-works)
 - [Draw a custom control](#draw-a-custom-control)
 - [Try the five apps](#try-the-five-apps)
@@ -54,6 +55,16 @@ From `Rust/`, this creates a temporary Cargo project and prints its path. It cop
 Move the project to a permanent directory if you want to keep it. Run `cargo run --offline` from there to open the window on a Mac. The library path in `Cargo.toml` must keep pointing to the checkout.
 
 For a headless-only build, add `default-features = false` alongside `path` in that dependency. The same model, controls, layout, scene drawing commands, CLI and MCP work without linking the macOS adapter.
+
+## Take just the engine
+
+From `Rust/` in a Git checkout, run the following command with a new output path.
+
+```sh
+python3 -E check-engine.py --export /tmp/lil-engine.zip
+```
+
+The check builds a separate workspace from the current contents of tracked engine files, tests it and creates a [source archive](engine-archive.md). It includes all eight libraries, the counter, a lockfile, the pinned toolchain settings and the license. The archive leaves out the apps and the multiplexer. Extract it and run the counter commands above from `lil-engine/`.
 
 ## How the button works
 
