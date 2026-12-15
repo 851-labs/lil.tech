@@ -9,6 +9,7 @@ We’re building a Rust UI engine with no third-party dependencies. These notes 
 - [Windows and input](#windows-and-input)
 - [Animation and gestures](#animation-and-gestures)
 - [Layout and text](#layout-and-text)
+- [Drawing and scheduling](#drawing-and-scheduling)
 
 ## Windows and input
 
@@ -59,3 +60,13 @@ A JavaScript library that measures text ahead of time so it can wrap a paragraph
 ### [Jetpack Compose](jetpack-compose.md)
 
 How Android’s declarative UI framework separates measuring a tab, placing it on screen and drawing it.
+
+## Drawing and scheduling
+
+### [Flutter](flutter.md)
+
+How Flutter can redraw a moving focus ring without repainting the text underneath it.
+
+### [Vello](vello.md)
+
+A Rust renderer for vector graphics. We looked at how it draws edges, rounded corners and overlapping translucent shapes.

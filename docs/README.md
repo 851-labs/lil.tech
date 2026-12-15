@@ -8,7 +8,7 @@ Our goal is a **native Rust engine with no third-party dependencies**. The proto
 
 | Page | What it covers |
 | --- | --- |
-| [Research](research/README.md) | 11 projects, with source links, trade-offs and examples. |
+| [Research](research/README.md) | 13 projects, with source links, trade-offs and examples. |
 
 ## Try the prototype
 
