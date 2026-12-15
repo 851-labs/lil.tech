@@ -6,17 +6,24 @@ use crate::{Color, Command, Quad, Rect, Scene};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Icon {
+    /// A sheet of paper with a folded upper-right corner.
     File = 1,
+    /// A folder with a tab at the upper left.
     Folder = 2,
+    /// A five-pointed star.
     Star = 3,
+    /// A magnifying glass with its handle pointing down and right.
     Search = 4,
+    /// A chevron pointing right.
     ChevronRight = 5,
+    /// A chevron pointing left.
     ChevronLeft = 6,
 }
 
 impl Scene {
-    /// Center an icon in the largest square inside its bounds. Clipping does
-    /// not shift or rescale it. The size and position are in window points.
+    /// Centre an icon in the largest square inside `bounds`, in window points.
+    /// Clipping preserves the square's size and position. Skip the command if
+    /// the square is fully clipped or the colour has nonpositive or nonfinite alpha.
     pub fn icon(&mut self, icon: Icon, bounds: Rect, color: Color) {
         if color.a <= 0.0 || !color.a.is_finite() {
             return;

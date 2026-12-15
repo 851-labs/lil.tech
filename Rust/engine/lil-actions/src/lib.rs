@@ -1,6 +1,10 @@
 //! Expose a chosen set of typed actions by name. A button can call the same
 //! handler as a script, and clients can discover the names with [Catalog::actions].
 //!
+//! Use [Catalog::run] for line-oriented commands or [Catalog::run_with_text]
+//! when any action takes a string. The `mcp` feature adds methods for serving
+//! the catalog over standard input and output with the Model Context Protocol.
+//!
 //!     use lil_actions::{Action, Catalog};
 //!
 //!     #[derive(Clone, Copy)]
@@ -36,14 +40,18 @@ use std::{collections::HashSet, fmt};
 /// The ID is the external name. The typed key and its representation stay local.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Action<K> {
+    /// Stable name used by scripts. [Catalog::new] checks its spelling and uniqueness.
     pub id: &'static str,
+    /// Public explanation shown when a client lists actions.
     pub description: &'static str,
+    /// Value passed to the app's handler when the caller supplies this ID.
     pub key: K,
-    /// Only these actions require an explicit string argument.
+    /// If true, callers must supply one string. If false, callers must omit it.
     pub takes_text: bool,
 }
 
 impl<K> Action<K> {
+    /// Describe an action that takes no argument.
     pub const fn new(id: &'static str, description: &'static str, key: K) -> Self {
         Self {
             id,
@@ -64,10 +72,14 @@ impl<K> Action<K> {
     }
 }
 
+/// A validation error carrying the first invalid ID found by [Catalog::new].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CatalogError {
+    /// The ID violates the naming rules or exceeds the command length limit.
     InvalidId(&'static str),
+    /// The runner uses this ID for the built-in `list` or `status` command.
     ReservedId(&'static str),
+    /// An earlier action in the same catalog already uses this ID.
     DuplicateId(&'static str),
 }
 
@@ -83,10 +95,14 @@ impl fmt::Display for CatalogError {
 
 impl std::error::Error for CatalogError {}
 
+/// A lookup or argument failure skips the handler. A rejection preserves its error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InvokeError<E> {
+    /// No registered action exactly matches the supplied ID.
     UnknownAction,
+    /// The caller omitted required text or supplied text to a parameterless action.
     InvalidArguments,
+    /// The app ran the handler and returned this error.
     Rejected(E),
 }
 
@@ -109,8 +125,14 @@ pub struct Catalog<'a, K> {
 }
 
 impl<'a, K: Copy> Catalog<'a, K> {
-    /// IDs begin with a lowercase ASCII letter and contain lowercase letters,
-    /// digits and single hyphens between words. The runner reserves list and status.
+    /// Validate and borrow the actions in registration order. An empty slice is valid.
+    ///
+    /// IDs must be unique and start with a lowercase ASCII letter. They may contain
+    /// lowercase ASCII letters, ASCII digits and single hyphens between words.
+    /// The runner reserves `list` and `status`. The ID and the separating space
+    /// required for a text action must fit within [MAX_LINE_BYTES] bytes.
+    ///
+    /// Returns the first [CatalogError] encountered. Different IDs may share a key.
     pub fn new(actions: &'a [Action<K>]) -> Result<Self, CatalogError> {
         let mut seen = HashSet::new();
         for action in actions {
@@ -141,6 +163,9 @@ impl<'a, K: Copy> Catalog<'a, K> {
         self.actions
     }
 
+    /// Return the key for an exact ID match or `None` for an unknown ID.
+    /// This includes keys for actions that require text. [Self::invoke_with_text]
+    /// checks argument presence when dispatching the action.
     pub fn resolve(&self, id: &str) -> Option<K> {
         self.find(id).map(|a| a.key)
     }
@@ -159,7 +184,9 @@ impl<'a, K: Copy> Catalog<'a, K> {
         Ok(())
     }
 
-    /// Invoke the handler once for a known ID. Preserve its result or rejection.
+    /// Call the handler once for an action that takes no argument.
+    /// A text action returns [InvokeError::InvalidArguments]. Use
+    /// [Self::invoke_with_text] to supply its argument.
     pub fn invoke<T, E>(
         &self,
         id: &str,
@@ -168,7 +195,10 @@ impl<'a, K: Copy> Catalog<'a, K> {
         self.invoke_with_text(id, None, |key, _| apply(key))
     }
 
-    /// Validate argument presence before passing a key and its text to the app.
+    /// Call the handler once with the registered key and the original argument.
+    /// Pass `Some("")` for an empty string and `None` to omit the argument.
+    /// The catalog checks the ID and argument presence before calling the handler.
+    /// The app decides which text values to accept.
     pub fn invoke_with_text<'t, T, E>(
         &self,
         id: &str,

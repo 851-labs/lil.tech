@@ -14,34 +14,44 @@
 
 #![forbid(unsafe_code)]
 
-/// A rectangle in window points: `x` grows to the right and `y` grows downwards.
+/// A rectangle in window points. Coordinates increase to the right and down.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
+    /// Left edge in points.
     pub x: f32,
+    /// Top edge in points.
     pub y: f32,
+    /// Width in points.
     pub w: f32,
+    /// Height in points.
     pub h: f32,
 }
 
 impl Rect {
+    /// Stores the top-left corner and size as supplied, even for negative widths or heights.
     pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
         Self { x, y, w, h }
     }
 
+    /// The horizontal coordinate of the right edge, `x + w`.
     pub fn right(&self) -> f32 {
         self.x + self.w
     }
 
+    /// The vertical coordinate of the bottom edge, `y + h`.
     pub fn bottom(&self) -> f32 {
         self.y + self.h
     }
 
-    /// A shared edge belongs to the rectangle on the right or below.
+    /// Tests a point against the rectangle, including the top and left edges
+    /// and excluding the bottom and right edges. Empty rectangles contain no points.
     pub fn contains(self, x: f32, y: f32) -> bool {
         self.x <= x && x < self.right() && self.y <= y && y < self.bottom()
     }
 
-    /// Edges that only touch have no area to draw.
+    /// Returns the overlap when it has positive area.
+    ///
+    /// Returns `None` for disjoint rectangles, touching edges or any nonfinite edge.
     pub fn intersection(self, other: Self) -> Option<Self> {
         let valid = |r: Self| {
             r.x.is_finite() && r.y.is_finite() && r.right().is_finite() && r.bottom().is_finite()
@@ -56,7 +66,8 @@ impl Rect {
         (w > 0.0 && h > 0.0).then(|| Self::new(x, y, w, h))
     }
 
-    /// Shrinks every side by `by`, down to nothing around the centre.
+    /// Moves each edge inward by `by` points. Negative values expand the rectangle.
+    /// Each dimension stops shrinking at zero, keeping its centre fixed.
     pub fn inset(&self, by: f32) -> Self {
         let dx = by.min(self.w / 2.0);
         let dy = by.min(self.h / 2.0);
@@ -68,11 +79,13 @@ impl Rect {
         )
     }
 
+    /// Offsets the origin by `(dx, dy)` points and keeps the same size.
     pub fn translated(&self, dx: f32, dy: f32) -> Self {
         Self::new(self.x + dx, self.y + dy, self.w, self.h)
     }
 
-    /// This rectangle at `t` = 0, `other` at `t` = 1.
+    /// Linearly interpolates position and size from `self` at zero to `other`
+    /// at one. Values of `t` outside that interval extrapolate.
     pub fn lerp(&self, other: Rect, t: f32) -> Self {
         let mix = |a: f32, b: f32| a + (b - a) * t;
         Self::new(
@@ -83,11 +96,12 @@ impl Rect {
         )
     }
 
+    /// Returns the origin and size in the order `[x, y, w, h]`.
     pub fn components(&self) -> [f32; 4] {
         [self.x, self.y, self.w, self.h]
     }
 
-    /// Where the rectangle starts along `axis`, and how long it is.
+    /// Returns `(x, w)` for the horizontal axis or `(y, h)` for the vertical axis.
     pub fn span(&self, axis: Axis) -> (f32, f32) {
         match axis {
             Axis::Horizontal => (self.x, self.w),
@@ -95,7 +109,7 @@ impl Rect {
         }
     }
 
-    /// The same rectangle with another start and length along `axis`.
+    /// Replaces the start and length along `axis` and preserves the other axis.
     pub fn with_span(&self, axis: Axis, start: f32, len: f32) -> Self {
         match axis {
             Axis::Horizontal => Self::new(start, self.y, len, self.h),
@@ -113,15 +127,21 @@ pub enum Axis {
     Vertical,
 }
 
+/// A direction along one axis of the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
+    /// Toward smaller x coordinates.
     Left,
+    /// Toward larger x coordinates.
     Right,
+    /// Toward smaller y coordinates.
     Up,
+    /// Toward larger y coordinates.
     Down,
 }
 
 impl Direction {
+    /// All four directions in left, right, up, down order.
     pub const ALL: [Direction; 4] = [
         Direction::Left,
         Direction::Right,
@@ -129,6 +149,7 @@ impl Direction {
         Direction::Down,
     ];
 
+    /// The axis along which the coordinate changes.
     pub fn axis(self) -> Axis {
         match self {
             Direction::Left | Direction::Right => Axis::Horizontal,
@@ -136,7 +157,7 @@ impl Direction {
         }
     }
 
-    /// Right and down: the way positions grow.
+    /// Returns true for right and down, the directions of increasing coordinates.
     pub fn is_forward(self) -> bool {
         matches!(self, Direction::Right | Direction::Down)
     }

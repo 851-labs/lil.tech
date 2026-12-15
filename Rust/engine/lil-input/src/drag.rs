@@ -8,6 +8,7 @@ pub struct DragSample {
     /// Object position in window points, retaining the initial grab offset.
     pub position: [f32; 2],
     /// Smoothed velocity in points per second, positive to the right and down.
+    /// Each axis is limited to 4,000 points per second before smoothing.
     pub velocity: [f32; 2],
     /// Once the threshold is crossed, returning to the start still counts as a drag.
     pub dragging: bool,
@@ -69,8 +70,9 @@ impl Default for Drag {
 }
 
 impl Drag {
-    /// Start moving when the distance from the press exceeds this many points.
-    /// The default is four. Pass zero to follow the first movement.
+    /// Start moving when the straight-line distance from the press exceeds
+    /// `threshold` window points. The default is four. Zero starts dragging
+    /// on the first movement. Negative values and NaN count as zero.
     pub fn new(threshold: f32) -> Self {
         Self {
             threshold: threshold.max(0.),
@@ -78,8 +80,9 @@ impl Drag {
         }
     }
 
-    /// Begin a new gesture at the object's visible position, replacing any previous one.
-    /// Non-finite coordinates cancel capture.
+    /// Capture the pointer and replace any previous gesture. Supply the pointer
+    /// and the object's visible origin as `[x, y]` in window points.
+    /// Returns `true` on capture. Non-finite coordinates cancel capture and return `false`.
     pub fn press(&mut self, at: Duration, pointer: [f32; 2], origin: [f32; 2]) -> bool {
         let valid = pointer.into_iter().chain(origin).all(f32::is_finite);
         self.contact = valid.then_some(Contact {
@@ -98,17 +101,22 @@ impl Drag {
         self.contact.is_some()
     }
 
+    /// Whether the current gesture has crossed the movement threshold.
+    /// Stays true when the pointer returns to the press position.
     pub fn dragging(&self) -> bool {
         self.contact.as_ref().is_some_and(|c| c.dragging)
     }
 
-    /// The latest position and velocity. Drawing never advances the estimator.
+    /// Read the latest sample without changing it, or `None` outside capture.
+    /// Until dragging starts, the object stays at its origin with zero velocity.
     pub fn sample(&self) -> Option<DragSample> {
         self.contact.as_ref().map(Contact::sample)
     }
 
-    /// Record one motion event. Late or tied timestamps update position in event
-    /// order without rewinding time or creating a velocity spike.
+    /// Record one motion event. Late or tied timestamps update the pointer
+    /// in event order and leave the velocity estimate unchanged.
+    /// Returns `None` outside capture. A non-finite pointer or resulting object
+    /// position cancels capture and returns `None`.
     pub fn update(&mut self, at: Duration, pointer: [f32; 2]) -> Option<DragSample> {
         let c = self.contact.as_mut()?;
         if !pointer.into_iter().all(f32::is_finite) {
@@ -138,8 +146,9 @@ impl Drag {
         Some(sample)
     }
 
-    /// Include the final position, then end capture. A click returns its original
-    /// position and zero velocity. A second release returns `None`.
+    /// Sample the final pointer position and end capture. The release itself
+    /// can cross the drag threshold. A click returns its original position
+    /// and zero velocity. A second release returns `None`.
     pub fn release(&mut self, at: Duration, pointer: [f32; 2]) -> Option<DragSample> {
         let end = self.update(at, pointer);
         self.cancel();

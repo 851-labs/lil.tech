@@ -27,8 +27,11 @@ pub use lil_geometry::Rect;
 /// A button in paint order. Keep its nonzero ID stable across frames and reordering.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Target {
+    /// Unique, nonzero ID within the focus group.
     pub id: u32,
+    /// Hit area in window points. The top and left edges belong to the button.
     pub bounds: Rect,
+    /// Disables focus and activation while blocking hits on buttons underneath.
     pub disabled: bool,
 }
 
@@ -46,41 +49,56 @@ impl Target {
 /// Semantic events. The host decides which native keys and modifiers map to these.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
+    /// Focus and capture the button under the pointer. A miss clears both.
     Press {
+        /// Horizontal position in window points, increasing to the right.
         x: f32,
+        /// Vertical position in window points, increasing downward.
         y: f32,
     },
-    /// `pressed` is the current primary button state. A move with it up ends a
-    /// missed drag without activating anything.
+    /// Update hover as the pointer moves, including during capture.
     Move {
+        /// Horizontal position in window points, increasing to the right.
         x: f32,
+        /// Vertical position in window points, increasing downward.
         y: f32,
+        /// Whether the primary button is down. Passing `false` cancels a pending click.
         pressed: bool,
     },
+    /// End capture and activate only if the pointer hits the captured button.
     Release {
+        /// Horizontal position in window points, increasing to the right.
         x: f32,
+        /// Vertical position in window points, increasing downward.
         y: f32,
     },
     /// Clear pointer state on capture loss. Keyboard focus survives.
     Cancel,
-    /// Move keyboard focus, wrapping at either end. Shift-Tab goes in reverse.
+    /// Move focus among enabled buttons, wrapping at either end. Cancel any pending click.
     Tab {
+        /// Set for Shift-Tab to traverse in reverse paint order.
         reverse: bool,
     },
+    /// Activate the focused button on the first Return key press.
     Return {
+        /// Set to `true` on automatic repeats to suppress another activation.
         repeated: bool,
     },
+    /// Activate the focused button on the first Space key press.
     Space {
+        /// Set to `true` on automatic repeats to suppress another activation.
         repeated: bool,
     },
-    /// An accessibility action for a specific button in the current frame.
+    /// Focus and activate an enabled button by ID, for example from accessibility input.
     Activate(u32),
 }
 
 /// One event's result. Activation is delivered once, never stored in widget state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Response {
+    /// ID of the button to invoke for this event, if any.
     pub activated: Option<u32>,
+    /// Whether the group consumed the event. Even a miss can require a redraw.
     pub handled: bool,
     /// An interaction style changed or the app received an activation.
     pub redraw: bool,
@@ -90,8 +108,11 @@ pub struct Response {
 /// while the pointer is over its current visible bounds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct State {
+    /// This button wins the hit test at the last pointer position.
     pub hovered: bool,
+    /// This button has pointer capture and wins the current hit test.
     pub pressed: bool,
+    /// Return and Space target this button.
     pub focused: bool,
 }
 
@@ -143,12 +164,14 @@ impl Buttons {
         &self.targets
     }
 
+    /// ID of the button with keyboard focus, or `None` when the group has no focus.
     pub fn focused(&self) -> Option<u32> {
         self.focused
     }
 
-    /// Give an enabled target keyboard focus without activating it. A focus
-    /// change cancels any pending click. Invalid requests leave focus alone.
+    /// Focus an enabled button without activating it. Success returns `true` and
+    /// cancels any pending click, even if this button already has focus.
+    /// An unavailable ID returns `false` and leaves focus and capture unchanged.
     pub fn focus(&mut self, id: u32) -> bool {
         if !self.enabled(id) {
             return false;
@@ -163,6 +186,7 @@ impl Buttons {
         self.capture
     }
 
+    /// Current drawing state for `id`. Unknown and disabled IDs have all flags clear.
     pub fn state(&self, id: u32) -> State {
         let [hovered, pressed, focused] = self.styles();
         State {

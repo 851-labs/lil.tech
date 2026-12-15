@@ -25,13 +25,18 @@ pub use lil_geometry::Rect;
 /// Straight RGBA, each channel from 0 to 1.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Color {
+    /// Red intensity.
     pub r: f32,
+    /// Green intensity.
     pub g: f32,
+    /// Blue intensity.
     pub b: f32,
+    /// Opacity, from transparent at 0 to opaque at 1.
     pub a: f32,
 }
 
 impl Color {
+    /// Transparent black, also the default colour.
     pub const TRANSPARENT: Self = Self {
         r: 0.0,
         g: 0.0,
@@ -39,7 +44,7 @@ impl Color {
         a: 0.0,
     };
 
-    /// An opaque colour from `0xRRGGBB`.
+    /// An opaque colour from `0xRRGGBB`. The high byte is ignored.
     pub const fn rgb(value: u32) -> Self {
         let [_, r, g, b] = value.to_be_bytes();
         Self {
@@ -50,6 +55,7 @@ impl Color {
         }
     }
 
+    /// Multiply the existing alpha by `factor` clamped to 0–1. RGB stays unchanged.
     pub fn opacity(self, factor: f32) -> Self {
         Self {
             a: self.a * factor.clamp(0.0, 1.0),
@@ -57,7 +63,8 @@ impl Color {
         }
     }
 
-    /// Mixes all four channels, from this colour at 0 to `other` at 1.
+    /// Interpolate each RGBA channel from `self` at 0 to `other` at 1.
+    /// Values of `t` outside this range use the nearer endpoint.
     pub fn mix(self, other: Self, t: f32) -> Self {
         let t = t.clamp(0.0, 1.0);
         let mix = |a: f32, b: f32| a * (1.0 - t) + b * t;
@@ -70,23 +77,33 @@ impl Color {
     }
 }
 
+/// A filled or outlined rectangle, or the square canvas for an [`Icon`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Quad {
+    /// Original rectangle in window points, before clipping.
     pub bounds: Rect,
+    /// Intersection of the rectangle with the viewport and enclosing clips.
     pub clip: Rect,
+    /// Interior colour for a rectangle or ink colour for an icon.
     pub fill: Color,
+    /// Corner radius in points. Zero gives square corners.
     pub radius: f32,
-    /// Width of the stroke inside the rounded rectangle.
+    /// Stroke width in points, measured inward from the edge.
     pub border: f32,
+    /// Border colour. A zero-width border ignores this colour.
     pub stroke: Color,
-    /// An icon uses the fill as its ink and the bounds as its square canvas.
+    /// The outline to draw. `None` draws a rectangle.
     pub icon: Option<Icon>,
 }
 
+/// Horizontal alignment of a line within its original layout bounds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align {
+    /// Start the line at the left edge.
     Left,
+    /// Centre the line between the two edges.
     Center,
+    /// End the line at the right edge.
     Right,
 }
 
@@ -94,30 +111,45 @@ pub enum Align {
 /// where the ellipsis belongs as a row scrolls into view.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextOverflow {
+    /// Align the full line and clip any ink outside the bounds.
     #[default]
     Clip,
+    /// Show a prefix followed by an ellipsis on overflow or a hard line break.
+    /// If the ellipsis alone is too wide, the line is empty.
     Ellipsis,
 }
 
 /// A single line centred vertically in `bounds`, with horizontal alignment set by `align`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Text {
+    /// Layout rectangle in window points, used for alignment and fitting.
     pub bounds: Rect,
+    /// Portion of the layout rectangle visible through all enclosing clips.
     pub clip: Rect,
+    /// Full input string, including any text the renderer elides.
     pub text: String,
+    /// Font size in points.
     pub size: f32,
+    /// Foreground colour for the glyphs.
     pub color: Color,
+    /// Request a bold font face.
     pub bold: bool,
+    /// Horizontal placement within [`bounds`](Self::bounds).
     pub align: Align,
+    /// How the renderer fits the line to its layout width.
     pub overflow: TextOverflow,
 }
 
+/// One drawing operation in a [`Scene`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
+    /// Paint a rectangle or icon.
     Quad(Quad),
+    /// Paint a single line of text.
     Text(Text),
 }
 
+/// Drawing commands for a single frame. Later commands paint over earlier ones.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene {
     viewport: Rect,
@@ -126,6 +158,7 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// Start an empty frame with `viewport` as the initial clip in window points.
     pub fn new(viewport: Rect) -> Self {
         Self {
             viewport,
@@ -134,16 +167,19 @@ impl Scene {
         }
     }
 
+    /// The original viewport, even inside [`with_clip`](Self::with_clip).
     pub fn viewport(&self) -> Rect {
         self.viewport
     }
 
+    /// Recorded operations in back-to-front drawing order.
     pub fn commands(&self) -> &[Command] {
         &self.commands
     }
 
     /// Restrict drawing to the part of `rect` still visible through the enclosing clips.
-    /// Skip the closure when none of it is visible.
+    /// Skip the closure if the intersection has no area. Restore the previous
+    /// clip when the closure returns. Coordinates stay in window points.
     pub fn with_clip(&mut self, rect: Rect, draw: impl FnOnce(&mut Self)) {
         let previous = self.clip;
         if let Some(clip) = previous.intersection(rect) {
@@ -153,10 +189,17 @@ impl Scene {
         }
     }
 
+    /// Record a filled rectangle with square corners and no border.
+    /// Skip transparent fills and rectangles outside the current clip.
     pub fn rect(&mut self, bounds: Rect, fill: Color) {
         self.quad(bounds, fill, 0.0, 0.0, Color::TRANSPARENT);
     }
 
+    /// Record a rounded rectangle with an optional inner stroke.
+    ///
+    /// Clamp the radius and border width in points to the range from zero to
+    /// half the shorter side of `bounds`. A visible stroke can surround a
+    /// transparent fill. Skip the command if both are invisible or fully clipped.
     pub fn quad(&mut self, bounds: Rect, fill: Color, radius: f32, border: f32, stroke: Color) {
         let Some(clip) = self.clip.intersection(bounds) else {
             return;
@@ -176,6 +219,8 @@ impl Scene {
         }
     }
 
+    /// Record one vertically centred line with [`TextOverflow::Clip`].
+    /// See [`text_with_overflow`](Self::text_with_overflow) for fitting options.
     pub fn text(
         &mut self,
         bounds: Rect,
@@ -188,7 +233,11 @@ impl Scene {
         self.text_with_overflow(bounds, text, size, color, bold, align, TextOverflow::Clip);
     }
 
-    /// Record the full string and let the renderer fit it using its own fonts.
+    /// Record a single line at the given font size in points. The renderer fits
+    /// the full string to the width of `bounds` before applying the clip.
+    ///
+    /// Skip empty strings, transparent text, fully clipped bounds and font
+    /// sizes that are nonpositive or nonfinite.
     #[allow(clippy::too_many_arguments)]
     pub fn text_with_overflow(
         &mut self,

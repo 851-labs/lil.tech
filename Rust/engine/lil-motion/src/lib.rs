@@ -27,20 +27,22 @@ mod animations;
 
 pub use animations::Animations;
 
-/// How a spring feels: how fast it is, and how much it bounces.
+/// The frequency and damping used by [`Spring::step`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpringParams {
     /// Undamped angular frequency, in radians per second.
     omega: f32,
-    /// Damping ratio: 1 is critically damped (no overshoot), less than 1 bounces.
+    /// Damping ratio. One gives critical damping and smaller values allow oscillation.
     zeta: f32,
 }
 
 impl SpringParams {
-    /// A spring that takes about `duration` seconds to look settled.
+    /// Sets the spring's undamped period to `duration` seconds, with a minimum of 1 ms.
+    /// Settling time also depends on damping, initial motion and precision.
     ///
-    /// `bounce` is 0 for no overshoot (critically damped), and approaches 1 for more and more
-    /// bounce. A negative `bounce` is overdamped: slower to arrive than no bounce at all.
+    /// `bounce` is clamped to `-0.9..=0.95`. Zero gives critical damping.
+    /// From rest, positive values allow overshoot and negative values give
+    /// a slower approach to the target.
     pub fn new(duration: f32, bounce: f32) -> Self {
         let bounce = bounce.clamp(-0.9, 0.95);
         Self {
@@ -54,7 +56,8 @@ impl SpringParams {
     }
 }
 
-/// A value on a spring.
+/// A scalar moving toward a target. Choose one unit for both values, such as
+/// window points or a fraction of a control's width.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spring {
     value: f32,
@@ -72,7 +75,7 @@ impl Spring {
         }
     }
 
-    /// A spring at rest at `value` that's about to head for `target`.
+    /// Starts at `value` with zero velocity and heads toward `target` on the next step.
     pub const fn from_to(value: f32, target: f32) -> Self {
         Self {
             value,
@@ -81,24 +84,27 @@ impl Spring {
         }
     }
 
+    /// The current value, which can overshoot the target.
     pub fn value(&self) -> f32 {
         self.value
     }
 
+    /// The signed rate of change in value units per second.
     pub fn velocity(&self) -> f32 {
         self.velocity
     }
 
+    /// The value the spring will settle on.
     pub fn target(&self) -> f32 {
         self.target
     }
 
-    /// Heads for `target` from here: the value and the velocity are kept.
+    /// Changes the destination while preserving the current value and velocity.
     pub fn set_target(&mut self, target: f32) {
         self.target = target;
     }
 
-    /// Moves to `value` at once and rests there. For direct manipulation, such as a drag.
+    /// Sets both the current value and target to `value` and clears velocity.
     pub fn jump(&mut self, value: f32) {
         *self = Self::at(value);
     }
@@ -108,26 +114,26 @@ impl Spring {
         self.jump(self.target);
     }
 
-    /// Stops where it is.
+    /// Stops at the current value and makes it the new target.
     pub fn halt(&mut self) {
         *self = Self::at(self.value);
     }
 
     /// Moves the value by `delta` and keeps the velocity and the target.
     ///
-    /// For a value that's an offset from something that just jumped: shifting the offset the
-    /// other way keeps what's on screen where it was, and the spring then closes the gap.
+    /// If layout moves an item by 20 points, shifting its animated offset by
+    /// `-20.0` keeps the item in place until the spring closes the gap.
     pub fn shift(&mut self, delta: f32) {
         self.value += delta;
     }
 
-    /// Gives it a velocity and keeps the value and the target. For letting go of something that
-    /// was moved by hand: the spring carries on at the speed the hand had.
+    /// Sets the signed velocity in value units per second while preserving
+    /// position and target. Use a drag's release velocity to carry its motion forward.
     pub fn set_velocity(&mut self, velocity: f32) {
         self.velocity = velocity;
     }
 
-    /// The same motion, scaled by `factor`.
+    /// Returns a copy with value, target and velocity multiplied by `factor`.
     pub fn scaled(&self, factor: f32) -> Self {
         Self {
             value: self.value * factor,
@@ -136,16 +142,18 @@ impl Spring {
         }
     }
 
-    /// At rest on its target.
+    /// Returns true when the value equals the target and velocity is exactly zero.
     pub fn is_settled(&self) -> bool {
         self.value == self.target && self.velocity == 0.0
     }
 
-    /// Advances by `dt` seconds. Returns whether it's still moving.
+    /// Advances by `dt` seconds and returns whether to request another frame.
+    /// A nonpositive interval still checks whether the spring can settle.
     ///
-    /// The spring lands on its target, exactly, once it's within `precision` of it and barely
-    /// moving. `precision` is in the value's own unit: half a pixel for a position, far less for
-    /// a fraction that gets multiplied by a width.
+    /// Supply `precision` in the same units as the value. The spring lands exactly
+    /// on its target when the remaining distance is below `precision` and its
+    /// speed is below `precision` times the undamped angular frequency.
+    /// A precision of zero disables this final adjustment.
     pub fn step(&mut self, dt: f32, params: SpringParams, precision: f32) -> bool {
         if self.is_settled() {
             return false;
