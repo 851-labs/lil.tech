@@ -24,6 +24,7 @@ API_AVAILABLE(macos(14.0))
     LilFileWatch *_watch;
     uint32_t _fieldID;
 }
+@property (nonatomic) BOOL managedFocus;
 - (uint32_t)send:(uint32_t)kind event:(NSEvent *)event key:(uint32_t)key
            field:(uint32_t)field text:(NSString *)text;
 @end
@@ -65,11 +66,33 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
         _field = nil;
         if (identifier) {
             _field = [[LilField alloc] initWithContext:(__bridge void *)self callback:fieldEvent];
+            if (_managedFocus) {
+                __weak LilView *view = self;
+                _field.onTab = ^BOOL(BOOL reverse) {
+                    NSEvent *key = NSApp.currentEvent;
+                    LilEvent tab = {
+                        .kind = LilKeyDown, .key = NSTabCharacter,
+                        .modifiers = reverse ? LilShift : 0,
+                        .repeat = key.type == NSEventTypeKeyDown && key.isARepeat,
+                    };
+                    return ([view deliver:tab] & LilHandled) != 0;
+                };
+            }
             [_field showIn:self frame:frame text:@(value) placeholder:@(placeholder)];
         }
     } else if (identifier) {
         _field.frame = frame;
+        if (_managedFocus) [_field syncText:@(value)];
     }
+}
+
+- (BOOL)focusEditor:(BOOL)focused {
+    if (!_editor) return NO;
+    NSResponder *current = self.window.firstResponder;
+    if ((current == _editor.textView) == focused) return YES;
+    if ([current isKindOfClass:NSTextView.class] && [(NSTextView *)current hasMarkedText]) return NO;
+    NSResponder *target = focused ? (NSResponder *)_editor.textView : self;
+    return [self.window makeFirstResponder:target] && self.window.firstResponder == target;
 }
 
 - (BOOL)editorIsComposing { return _editor.textView.hasMarkedText; }
@@ -100,7 +123,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
         }];
         _editorID = identifier;
         [self addSubview:_editor];
-        [self.window makeFirstResponder:_editor.textView];
+        if (!_managedFocus) [self.window makeFirstResponder:_editor.textView];
     }
     _revision = revision;
     return YES;
@@ -166,12 +189,8 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 
 - (uint32_t)send:(uint32_t)kind event:(NSEvent *)event key:(uint32_t)key
            field:(uint32_t)field text:(NSString *)text {
-    if (self != activeView) return 0;
-    NSSize size = self.bounds.size;
     LilEvent e = {
-        .time = CACurrentMediaTime(), .kind = kind, .key = key,
-        .width = size.width, .height = size.height, .scale = _surface.contentsScale,
-        .reduce_motion = _reduceMotion, .field_id = kind == LilEdit ? (field ?: _fieldID) : 0,
+        .kind = kind, .key = key, .field_id = kind == LilEdit ? (field ?: _fieldID) : 0,
         .text = text.UTF8String, .text_len = [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding],
     };
     NSEventModifierFlags flags = event.modifierFlags;
@@ -195,12 +214,48 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
             e.scroll = -event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 32);
         if (event.type == NSEventTypeMouseExited) e.x = e.y = -1;
     }
+    return [self deliver:e];
+}
+
+- (uint32_t)deliver:(LilEvent)e {
+    if (self != activeView) return 0;
+    e.time = CACurrentMediaTime();
+    e.width = self.bounds.size.width;
+    e.height = self.bounds.size.height;
+    e.scale = _surface.contentsScale;
+    e.reduce_motion = _reduceMotion;
     uint32_t response = _input(_context, &e);
     if (response & LilCloseWindow) {
         // A resize callback can run during setup, before NSApp starts.
         dispatch_async(dispatch_get_main_queue(), ^{ [self.window close]; });
     } else if (response & LilRedraw) [self requestFrame];
     return response;
+}
+
+// AppKit owns text selection. Let the app focus the matching control
+// without treating the click as a second press in the surrounding view.
+- (void)editorPressed:(NSEvent *)event {
+    if (!_editor || event.window != self.window) return;
+    NSPoint p = [self.superview convertPoint:event.locationInWindow fromView:nil];
+    NSView *hit = [self hitTest:p];
+    if ([hit isDescendantOf:_editor.textView])
+        [self send:LilActivateControl event:nil key:_editorID field:0 text:nil];
+}
+
+- (BOOL)handleKey:(NSEvent *)event {
+    NSResponder *responder = self.window.firstResponder;
+    if ([responder isKindOfClass:NSTextView.class]) {
+        NSEventModifierFlags flags = event.modifierFlags;
+        if (!(flags & NSEventModifierFlagCommand)) return NO;
+        if (_managedFocus) {
+            if ([(NSTextView *)responder hasMarkedText]) return NO;
+            NSString *key = event.charactersIgnoringModifiers.lowercaseString;
+            NSString *editing = (flags & NSEventModifierFlagShift) ? @"z" : @"acvxz";
+            if (!(flags & (NSEventModifierFlagControl | NSEventModifierFlagOption)) &&
+                key.length == 1 && [editing containsString:key]) return NO;
+        }
+    }
+    return ([self send:LilKeyDown event:event] & LilHandled) != 0;
 }
 
 - (void)mouseDown:(NSEvent *)event {
@@ -305,14 +360,13 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 
     // Handle equivalents once, before AppKit turns Cmd-W or Ctrl-Tab into
     // native window actions. Unbound keys still reach the app menu.
-    id keys = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
-        handler:^NSEvent *(NSEvent *event) {
-            // Hand typing and composition to the focused native text view.
-            if ([window.firstResponder isKindOfClass:NSTextView.class] &&
-                !(event.modifierFlags & NSEventModifierFlagCommand)) return event;
-            if (window.keyWindow && ([self send:LilKeyDown event:event] & LilHandled)) return nil;
-            return event;
-        }];
+    NSEventMask mask = NSEventMaskKeyDown;
+    if (_managedFocus && !_smoke) mask |= NSEventMaskLeftMouseDown;
+    id keys = [NSEvent addLocalMonitorForEventsMatchingMask:mask handler:^NSEvent *(NSEvent *event) {
+        if (event.type == NSEventTypeLeftMouseDown) [self editorPressed:event];
+        else if (window.keyWindow && [self handleKey:event]) return nil;
+        return event;
+    }];
     NSNotificationCenter *center = NSWorkspace.sharedWorkspace.notificationCenter;
     [center addObserver:self selector:@selector(motionChanged:)
                    name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
@@ -395,6 +449,7 @@ int lil_window_run(void *context, void *device, LilWindowOptions options,
         [window center];
         if (!options.smoke_ms) app.mainMenu = applicationMenu(window);
         LilView *view = [[LilView alloc] initWithFrame:rect];
+        view.managedFocus = options.managed_focus;
         return [view run:window device:gpu smoke:options.smoke_ms context:context input:input frame:frame];
     }
 }
@@ -462,4 +517,11 @@ void lil_window_view_accessibility(const LilAXItem *items, size_t count,
         if (NSThread.isMainThread)
             [activeView updateViewAccessibility:items count:count labels:labels focused:focused];
     }
+}
+
+bool lil_window_focus_editor(bool focused) {
+    if (@available(macOS 14.0, *)) {
+        return NSThread.isMainThread && [activeView focusEditor:focused];
+    }
+    return false;
 }

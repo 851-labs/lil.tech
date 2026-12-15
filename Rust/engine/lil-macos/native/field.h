@@ -9,9 +9,13 @@ enum {
 typedef void (*LilFieldCallback)(void *context, uint32_t kind, const char *utf8);
 
 @interface LilField : NSTextField <NSTextFieldDelegate>
+// Optional host navigation after the input method has handled the key.
+@property (nonatomic, copy) BOOL (^onTab)(BOOL reverse);
 - (instancetype)initWithContext:(void *)context callback:(LilFieldCallback)callback;
 // Text and placeholder are initial values. Use setFrame: for subsequent layout.
 - (void)showIn:(NSView *)host frame:(NSRect)frame text:(NSString *)text
    placeholder:(NSString *)placeholder;
+// Apply a model change without echoing it. Never interrupt marked text.
+- (void)syncText:(NSString *)text;
 - (void)close;
 @end

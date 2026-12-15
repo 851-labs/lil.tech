@@ -72,7 +72,10 @@ pub struct TextField<'a> {
     pub placeholder: &'a str,
 }
 
-/// A new ID initializes the text. Subsequent calls only move the editor.
+/// A new ID initializes the text. By default, subsequent calls only move
+/// the field. With [WindowOptions::managed_focus], pass the current model
+/// in `initial` each frame. Changes apply without echoing [Input::Edit] or
+/// interrupting marked text.
 pub fn set_field(field: Option<TextField<'_>>) {
     let Some(field) = field else {
         // SAFETY: Closing the editor ignores both strings.
@@ -123,6 +126,14 @@ pub fn set_editor(editor: Option<TextEditor<'_>>) -> bool {
             editor.revision,
         )
     }
+}
+
+/// Give the mounted multiline editor keyboard focus or return it to the
+/// window. Moving focus preserves selection and undo. Returns false if the
+/// editor is absent or an input method is still composing text.
+pub fn focus_editor(focused: bool) -> bool {
+    // SAFETY: The bridge checks thread affinity and the active window.
+    unsafe { lil_window_focus_editor(focused) }
 }
 
 /// On the main thread, reports whether the multiline editor has marked text.
@@ -183,6 +194,7 @@ pub struct WindowOptions<'a> {
     height: f32,
     min_width: f32,
     min_height: f32,
+    managed_focus: bool,
 }
 
 impl<'a> WindowOptions<'a> {
@@ -195,6 +207,7 @@ impl<'a> WindowOptions<'a> {
             height,
             min_width: 1.,
             min_height: 1.,
+            managed_focus: false,
         }
     }
 
@@ -203,6 +216,15 @@ impl<'a> WindowOptions<'a> {
     pub fn min_size(mut self, width: f32, height: f32) -> Self {
         self.min_width = width;
         self.min_height = height;
+        self
+    }
+
+    /// Opt in to app-managed focus. Single-line fields send Tab and Shift-Tab
+    /// as [Input::Key]. Clicking the multiline editor sends [Input::ActivateControl]
+    /// with its ID. Mounting it leaves focus alone until [focus_editor] is called.
+    #[must_use]
+    pub fn managed_focus(mut self, enabled: bool) -> Self {
+        self.managed_focus = enabled;
         self
     }
 
@@ -246,6 +268,7 @@ impl<'a> WindowOptions<'a> {
             min_width: self.min_width,
             min_height: self.min_height,
             smoke_ms,
+            managed_focus: self.managed_focus,
         };
         // SAFETY: AppKit rejects nested and off-main runs. The UTF-8 title,
         // device and callback state live through the call, which detaches all
@@ -342,6 +365,7 @@ struct NativeOptions {
     min_width: f32,
     min_height: f32,
     smoke_ms: u32,
+    managed_focus: bool,
 }
 
 #[repr(C)]
@@ -478,6 +502,7 @@ unsafe extern "C" {
         revision: u64,
     ) -> bool;
     fn lil_window_editor_is_composing() -> bool;
+    fn lil_window_focus_editor(focused: bool) -> bool;
     fn lil_window_wake();
     fn lil_window_watch(path: *const c_char) -> bool;
     fn lil_window_run(

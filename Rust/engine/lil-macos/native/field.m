@@ -49,6 +49,27 @@
     [self.currentEditor.inputContext invalidateCharacterCoordinates];
 }
 
+- (void)syncText:(NSString *)text {
+    if ([_reported isEqualToString:text]) return;
+    NSTextView *editor = (NSTextView *)self.currentEditor;
+    if (!editor) {
+        _reported = [text copy];
+        self.stringValue = text;
+        return;
+    }
+    if (editor.hasMarkedText || ![_reported isEqualToString:editor.string]) return;
+
+    // Keep the change in the field's own undo history. AppKit may notify
+    // the delegate synchronously, so advance the reported value first.
+    NSString *prior = _reported;
+    _reported = [text copy];
+    [editor breakUndoCoalescing];
+    if (![editor performValidatedReplacementInRange:NSMakeRange(0, editor.string.length)
+            withAttributedString:[[NSAttributedString alloc] initWithString:text]])
+        _reported = prior;
+    [editor breakUndoCoalescing];
+}
+
 - (void)close {
     // Resigning first responder can commit marked text. Don't call back
     // into the host while it is dismissing this field.
@@ -70,6 +91,8 @@
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)editor
     doCommandBySelector:(SEL)command {
     if (editor.hasMarkedText) return NO;
+    if (_onTab && (command == @selector(insertTab:) || command == @selector(insertBacktab:)))
+        return _onTab(command == @selector(insertBacktab:));
     uint32_t kind;
     if (command == @selector(insertNewline:)) kind = LilFieldSubmit;
     else if (command == @selector(cancelOperation:)) kind = LilFieldCancel;
@@ -82,9 +105,9 @@
 
 // lil has no Edit menu. Keep the native editor responsible for the edits.
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
-    NSText *editor = self.currentEditor;
+    NSTextView *editor = (NSTextView *)self.currentEditor;
     NSEventModifierFlags flags = event.modifierFlags;
-    if (!editor || !(flags & NSEventModifierFlagCommand) ||
+    if (!editor || editor.hasMarkedText || !(flags & NSEventModifierFlagCommand) ||
         (flags & (NSEventModifierFlagControl | NSEventModifierFlagOption)))
         return [super performKeyEquivalent:event];
 

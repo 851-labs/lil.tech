@@ -61,6 +61,8 @@ int main(){@autoreleasepool {
     [w display];
     assert(host.layer==layer && field.layer && field.layer.superlayer==layer);
     assert(editor && w.firstResponder==editor && field.editable && field.selectable);
+    assert(![field control:field textView:editor doCommandBySelector:@selector(insertTab:)]);
+    assert(![field control:field textView:editor doCommandBySelector:@selector(insertBacktab:)]);
     assert(editor.allowsUndo && editor.undoManager);
     assert(NSEqualRanges(editor.selectedRange,NSMakeRange(4,0)));
     NSRange here=NSMakeRange(NSNotFound,0);

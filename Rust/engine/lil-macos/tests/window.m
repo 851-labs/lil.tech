@@ -77,10 +77,47 @@ static void accessibility(void) {
     assert(![children[2] accessibilityPerformPress]);
 }
 
+static NSEvent *keyEvent(unsigned short code, NSString *key, NSEventModifierFlags flags) {
+    return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:flags timestamp:0 windowNumber:activeView.window.windowNumber context:nil
+        characters:key charactersIgnoringModifiers:key isARepeat:NO keyCode:code];
+}
+
+static void navigation(NSTextView *field) {
+    assert(activeView.managedFocus);
+    NSEvent *tab = keyEvent(48, @"\t", 0);
+    NSEvent *backtab = keyEvent(48, @"\x19", NSEventModifierFlagShift);
+    assert(![activeView handleKey:tab] && ![activeView handleKey:backtab]);
+    [field interpretKeyEvents:@[tab]];
+    assert(last.kind == LilKeyDown && last.key == 9 && !last.modifiers && !last.repeat);
+    [field interpretKeyEvents:@[backtab]];
+    assert(last.kind == LilKeyDown && last.key == 9 && last.modifiers == LilShift);
+    assert(field == activeView.window.firstResponder);
+    NSEventModifierFlags cmd = NSEventModifierFlagCommand;
+    assert(![activeView handleKey:keyEvent(0, @"a", cmd)]);
+    assert(![activeView handleKey:keyEvent(6, @"Z", cmd | NSEventModifierFlagShift)]);
+    assert([activeView handleKey:keyEvent(45, @"n", cmd)] && last.key == 'n');
+    [field setMarkedText:@"に" selectedRange:NSMakeRange(1, 0) replacementRange:NSMakeRange(0, 0)];
+    assert(field.hasMarkedText);
+    assert(![activeView handleKey:keyEvent(45, @"n", cmd)]);
+    LilField *owner = (LilField *)field.delegate;
+    assert(![owner control:owner textView:field doCommandBySelector:@selector(insertTab:)]);
+    assert(![owner control:owner textView:field doCommandBySelector:@selector(insertBacktab:)]);
+    assert(last.key == 'n' && field.hasMarkedText);
+    lil_window_field(1, 50, 40, 240, 22, "", "Search");
+    assert(last.key == 'n' && field.hasMarkedText && [field.string isEqual:@"にsplit"]);
+    [field insertText:@"" replacementRange:field.markedRange];
+    assert(!field.hasMarkedText);
+    field.selectedRange = NSMakeRange(field.string.length, 0);
+}
+
 static void multiline(void) {
     const uint8_t initial[] = "one\n🌊\0two";
     const uint8_t model[] = "updated";
+    assert(!lil_window_focus_editor(true));
     assert(lil_window_editor(12, 90, 80, 300, 180, initial, sizeof(initial) - 1, 1));
+    assert(activeView.window.firstResponder == activeView);
+    assert(lil_window_focus_editor(true));
     NSTextView *body = (NSTextView *)activeView.window.firstResponder;
     assert([body isKindOfClass:NSTextView.class] && body.string.length == 10);
     assert(activeView.accessibilityFocusedUIElement == body);
@@ -89,11 +126,30 @@ static void multiline(void) {
     assert(last.text_len == sizeof(initial) && [query isEqual:body.string]);
 
     body.selectedRange = NSMakeRange(4, 2);
+    assert(lil_window_focus_editor(false) && activeView.window.firstResponder == activeView);
     assert(lil_window_editor(12, 90, 80, 420, 200, model, sizeof(model) - 1, 1));
-    assert(activeView.window.firstResponder == body && [body.string isEqual:query]);
+    assert(activeView.window.firstResponder == activeView && [body.string isEqual:query]);
+    assert(NSEqualRanges(body.selectedRange, NSMakeRange(4, 2)) && body.undoManager.canUndo);
+    NSPoint here = [body convertPoint:NSMakePoint(24, 24) toView:nil];
+    NSEvent *down = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:here
+        modifierFlags:0 timestamp:0 windowNumber:activeView.window.windowNumber context:nil
+        eventNumber:0 clickCount:1 pressure:0.5];
+    [activeView editorPressed:down];
+    assert(last.kind == LilActivateControl && last.key == 12);
+    assert(lil_window_focus_editor(true) && activeView.window.firstResponder == body);
+    assert(![activeView handleKey:keyEvent(6, @"z", NSEventModifierFlagCommand)]);
+    assert([activeView handleKey:keyEvent(45, @"n", NSEventModifierFlagCommand)]);
+    assert(lil_window_focus_editor(true));
     assert(NSEqualRanges(body.selectedRange, NSMakeRange(4, 2)));
+    NSEventModifierFlags cmd = NSEventModifierFlagCommand;
+    assert([activeView.window performKeyEquivalent:keyEvent(6, @"z", cmd)]);
+    assert(body.string.length == 10 && [body.string isEqual:query]);
+    assert([activeView.window performKeyEquivalent:keyEvent(6, @"Z", cmd | NSEventModifierFlagShift)]);
+    assert(body.string.length == 11 && [body.string isEqual:query]);
+    body.selectedRange = NSMakeRange(4, 2);
     [body setMarkedText:@"じ" selectedRange:NSMakeRange(1, 0) replacementRange:body.selectedRange];
     assert(lil_window_editor_is_composing());
+    assert(!lil_window_focus_editor(false) && activeView.window.firstResponder == body);
     assert(!lil_window_editor(12, 90, 80, 420, 200, model, sizeof(model) - 1, 2));
     assert(!lil_window_editor(13, 90, 80, 420, 200, model, sizeof(model) - 1, 1));
     assert(!lil_window_editor(0, 0, 0, 0, 0, NULL, 0, 0));
@@ -105,6 +161,7 @@ static void multiline(void) {
     assert(lil_window_editor(12, 90, 80, 420, 200, model, sizeof(model) - 1, 2));
     assert([body.string isEqual:@"updated"] && query == committed && body.undoManager.canUndo);
     assert(lil_window_editor(13, 90, 80, 420, 200, initial, sizeof(initial) - 1, 1));
+    assert(activeView.window.firstResponder == activeView && lil_window_focus_editor(true));
     NSTextView *next = (NSTextView *)activeView.window.firstResponder;
     assert(next != body && !next.undoManager.canUndo && next.string.length == 10);
     assert(lil_window_editor(0, 0, 0, 0, 0, NULL, 0, 0));
@@ -143,10 +200,30 @@ static void events(void) {
     lil_window_field(1, 50, 40, 200, 22, "split", "Search");
     NSTextView *editor = (NSTextView *)activeView.window.firstResponder;
     assert([editor isKindOfClass:NSTextView.class]);
+    navigation(editor);
     [editor insertText:@" down" replacementRange:NSMakeRange(NSNotFound, 0)];
     assert(last.kind == LilEdit && last.field_id == 1 && last.key == LilFieldChanged && [query isEqual:@"split down"]);
-    lil_window_field(1, 50, 40, 260, 22, "stale", "Search");
+    editor.selectedRange = NSMakeRange(2, 3);
+    lil_window_field(1, 50, 40, 260, 22, "split down", "Search");
     assert(editor == activeView.window.firstResponder && [editor.string isEqual:query]);
+    assert(NSEqualRanges(editor.selectedRange, NSMakeRange(2, 3)));
+    // Test a model clear in its own editing session.
+    lil_window_field(2, 50, 40, 260, 22, "split down", "Search");
+    editor = (NSTextView *)activeView.window.firstResponder;
+    [editor doCommandBySelector:@selector(cancelOperation:)];
+    assert(last.kind == LilEdit && last.key == LilFieldCancel);
+    lil_window_field(2, 50, 40, 260, 22, "", "Search");
+    assert(editor == activeView.window.firstResponder && editor.string.length == 0);
+    assert(last.key == LilFieldCancel && [query isEqual:@"split down"]);
+    assert([activeView.window performKeyEquivalent:keyEvent(6, @"z", cmd)]);
+    assert([editor.string isEqual:@"split down"] && [editor.string isEqual:query] && last.key == LilFieldChanged);
+    assert([activeView.window performKeyEquivalent:keyEvent(6, @"Z", cmd | shift)]);
+    assert(editor.string.length == 0 && query.length == 0 && last.key == LilFieldChanged);
+    lil_window_field(2, 50, 40, 260, 22, "探す 🔎", "Search");
+    assert([editor.string isEqual:@"探す 🔎"] && query.length == 0);
+
+    // Without managed focus the value is still an initial seed only.
+    activeView.managedFocus = NO;
     lil_window_field(5, 40, 245, 440, 22, "See you", "Reply");
     editor = (NSTextView *)activeView.window.firstResponder;
     [editor insertText:@" at noon" replacementRange:NSMakeRange(NSNotFound, 0)];
@@ -159,6 +236,7 @@ static void events(void) {
     assert([editor.string isEqual:@"See you"]);
     lil_window_field(0, 0, 0, 0, 0, NULL, NULL);
     assert(activeView.window.firstResponder == activeView);
+    activeView.managedFocus = YES;
     multiline();
     [activeView.window setContentSize:NSMakeSize(1050, 700)];
 }
@@ -208,7 +286,7 @@ int main(void) {
     @autoreleasepool {
         LilWindowOptions options = {
             .title = "手紙 ✉️", .width = 820, .height = 560,
-            .min_width = 380, .min_height = 260, .smoke_ms = 1800,
+            .min_width = 380, .min_height = 260, .smoke_ms = 1800, .managed_focus = true,
         };
         LilWindowOptions invalid = options;
         invalid.title = "\xff";

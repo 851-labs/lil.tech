@@ -40,6 +40,7 @@ typedef struct {
     const char *title; // Borrowed UTF-8.
     float width, height, min_width, min_height; // Content sizes in points.
     uint32_t smoke_ms;
+    bool managed_focus;
 } LilWindowOptions;
 
 // Main thread only. Borrows context and the optional MTLDevice until return.
@@ -54,7 +55,8 @@ void lil_window_wake(void);
 // Install once on the main thread. Copies the path. NULL stops the current watch.
 bool lil_window_watch(const char *path);
 
-// A new ID mounts the editor. The same ID only updates geometry. Zero closes it.
+// A new ID mounts the field. The same ID updates geometry and, when
+// managed_focus is enabled, synchronizes the model value. Zero closes it.
 void lil_window_field(uint32_t identifier, float x, float y, float width, float height,
                       const char *value, const char *placeholder);
 
@@ -63,3 +65,4 @@ void lil_window_field(uint32_t identifier, float x, float y, float width, float 
 bool lil_window_editor(uint32_t identifier, float x, float y, float width, float height,
                        const uint8_t *text, size_t length, uint64_t revision);
 bool lil_window_editor_is_composing(void);
+bool lil_window_focus_editor(bool focused);
