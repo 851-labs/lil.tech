@@ -119,11 +119,28 @@ pub struct ContextItem {
     pub symbol: Option<&'static str>,
 }
 
-/// Native presentation requests for this layout. Iterate the runtime's
-/// elements in declaration order to group segments and resolve titles.
+// An offscreen segment still determines the width, index and selection
+// of its visible siblings. Keep its label for layout without adding a
+// focus stop, pointer target or action to the runtime.
+enum Source {
+    Visible(usize),
+    HiddenSegment(Box<Element>),
+}
+
+struct Slot {
+    widget: Widget,
+    frame: Rect,
+    source: Source,
+}
+
+/// Native presentation requests for this layout. Use
+/// [Runtime::system_widgets](crate::Runtime::system_widgets) for drawing
+/// and [Runtime::elements](crate::Runtime::elements) for visible targets.
 #[derive(Default)]
 pub struct SystemControls {
-    pub(crate) widgets: HashMap<u32, Widget>,
+    slots: Vec<Slot>,
+    // Decorations and hidden segment cells have a clip but no input target.
+    placements: HashMap<u32, (Rect, Option<Widget>)>,
     pub(crate) decorations: Vec<(u32, Rect, Decoration)>,
     pub(crate) menu: Vec<ContextItem>,
     // The insertion point of each button reference among standalone rows.
@@ -134,10 +151,29 @@ pub struct SystemControls {
 impl SystemControls {
     /// Presentation for a visible control. A missing ID stays on the canvas.
     pub fn widget(&self, id: u32) -> Option<Widget> {
-        self.widgets.get(&id).copied()
+        self.placements.get(&id)?.1
     }
 
-    /// Decorative views in paint order.
+    /// The enclosing viewport in window points, including nested clips.
+    /// Size a native view from its original frame and clip it to this area.
+    pub fn clip(&self, id: u32) -> Option<Rect> {
+        self.placements.get(&id).map(|p| p.0)
+    }
+
+    pub(crate) fn widgets<'a>(
+        &'a self,
+        elements: &'a [Element],
+    ) -> impl Iterator<Item = (&'a Element, Widget, Rect)> {
+        self.slots.iter().map(|slot| {
+            let element = match &slot.source {
+                Source::Visible(index) => &elements[*index],
+                Source::HiddenSegment(element) => element.as_ref(),
+            };
+            (element, slot.widget, slot.frame)
+        })
+    }
+
+    /// Decorative views in paint order, with their full layout frames.
     pub fn decorations(&self) -> &[(u32, Rect, Decoration)] {
         &self.decorations
     }
@@ -152,13 +188,6 @@ impl SystemControls {
     pub fn menu_entries(&self) -> &[MenuEntry] {
         &self.menu_entries
     }
-}
-
-// Match the regular system controls at their original position as they
-// scroll through a clip. Only the visible portion accepts input.
-fn fitted(slot: Rect) -> Rect {
-    let h = slot.h.min(24.);
-    Rect::new(slot.x, slot.y + ((slot.h - h) * 0.5).floor(), slot.w, h)
 }
 
 const SWITCH_WIDTH: f32 = 54.;
@@ -179,13 +208,20 @@ pub(crate) fn switch_label(scene: &mut Scene, state: ControlState<'_>, size: f32
 
 impl<A> Ui<A> {
     fn hosted(&self, rect: Rect) -> bool {
-        self.system.is_some()
-            && rect.w > 0.
-            && rect.h > 0.
-            && rect.x >= self.clip.x
-            && rect.y >= self.clip.y
-            && rect.right() <= self.clip.right()
-            && rect.bottom() <= self.clip.bottom()
+        self.system.is_some() && self.clip.intersection(rect).is_some()
+    }
+
+    // Called immediately after the corresponding visible element is laid out.
+    fn mount(&mut self, id: u32, frame: Rect, widget: Widget) {
+        debug_assert_eq!(self.elements.last().map(|e| e.id), Some(id));
+        self.controls
+            .placements
+            .insert(id, (self.clip, Some(widget)));
+        self.controls.slots.push(Slot {
+            widget,
+            frame,
+            source: Source::Visible(self.elements.len() - 1),
+        });
     }
 
     fn style(&self) -> ButtonStyle {
@@ -203,13 +239,13 @@ impl<A> Ui<A> {
         }
     }
 
-    /// Request a native button. A portable or clipped view draws a
+    /// Request a native button. A portable view draws a
     /// labeled button with the same ID and action.
     pub fn system_button(&mut self, id: u32, rect: Rect, button: Control<A>, face: ButtonFace) {
         assert_eq!(button.role, Role::Button, "expected Control::button");
         self.stock_control(id, rect, button, self.style());
         if self.hosted(rect) {
-            self.controls.widgets.insert(id, Widget::Button(face));
+            self.mount(id, rect, Widget::Button(face));
         }
     }
 
@@ -229,40 +265,13 @@ impl<A> Ui<A> {
     /// A [Control::toggle] that can be disabled with [Control::enabled].
     /// The label and switch share the same enabled state and action.
     pub fn system_switch_control(&mut self, id: u32, rect: Rect, control: Control<A>) {
-        let Role::Toggle { checked } = control.role else {
-            panic!("expected Control::toggle");
-        };
-        let native = self.hosted(rect);
-        if let Some(s) = self.system
-            && !native
-        {
-            self.custom(id, rect, control, move |scene, state| {
-                let alpha = if state.element.enabled { 1. } else { 0.44 };
-                switch_label(scene, state, s.body, s.text.opacity(alpha));
-                let w = rect.w.min(SWITCH_WIDTH);
-                let track = fitted(Rect::new(rect.right() - w, rect.y, w, rect.h));
-                let fill = if checked {
-                    s.accent
-                } else {
-                    s.text.opacity(0.12)
-                };
-                let border = if state.input.focused { 2. } else { 0. };
-                scene.quad(track, state.background(fill), track.h / 2., border, s.focus);
-                let x = if checked { track.x + w / 3. } else { track.x };
-                let thumb = Rect::new(x, track.y, w * 2. / 3., track.h).inset(2.);
-                scene.quad(
-                    thumb,
-                    Color::rgb(0xffffff),
-                    thumb.h / 2.,
-                    0.,
-                    Color::TRANSPARENT,
-                );
-            });
-            return;
-        }
+        assert!(
+            matches!(control.role, Role::Toggle { .. }),
+            "expected Control::toggle"
+        );
         self.stock_control(id, rect, control, self.style());
-        if native {
-            self.controls.widgets.insert(id, Widget::Switch);
+        if self.hosted(rect) {
+            self.mount(id, rect, Widget::Switch);
         }
     }
 
@@ -306,38 +315,27 @@ impl<A> Ui<A> {
                 "expected at most one selected segment"
             );
             has_selection |= selected;
-            if let Some(s) = self.system
-                && !native
-            {
-                // Each cell clips the same track. Keep the label centered
-                // when its selection moves between AppKit and the canvas.
-                self.custom(id, cell, choice, move |scene, state| {
-                    let track = state.background(s.text.opacity(0.10));
-                    scene.quad(fitted(rect), track, 7., 0., Color::TRANSPARENT);
-                    let frame = fitted(cell);
-                    let (fill, text) = if selected {
-                        (state.background(s.selection), s.selected_text)
-                    } else {
-                        (Color::TRANSPARENT, s.text)
-                    };
-                    let border = if state.input.focused { 2. } else { 0. };
-                    scene.quad(frame, fill, 7., border, s.focus);
-                    let alpha = if state.element.enabled { 1. } else { 0.44 };
-                    scene.text_with_overflow(
-                        frame,
-                        &state.element.label,
-                        s.body,
-                        text.opacity(alpha),
-                        false,
-                        Align::Center,
-                        TextOverflow::Ellipsis,
-                    );
+            if native && cell.intersection(self.clip).is_none() {
+                // Keep a uniform cell width across horizontal scrolling. The
+                // action goes away but the native group keeps every index.
+                self.reserve_noninteractive(id);
+                self.controls.placements.insert(id, (self.clip, None));
+                self.controls.slots.push(Slot {
+                    widget: Widget::Segment(group),
+                    frame: cell,
+                    source: Source::HiddenSegment(Box::new(Element {
+                        id,
+                        role: choice.role,
+                        bounds: Rect::default(),
+                        label: choice.label,
+                        enabled: false,
+                    })),
                 });
                 continue;
             }
             self.stock_control(id, cell, choice, self.style());
             if native {
-                self.controls.widgets.insert(id, Widget::Segment(group));
+                self.mount(id, cell, Widget::Segment(group));
             }
         }
     }
@@ -356,11 +354,11 @@ impl<A> Ui<A> {
     }
 
     /// Keep a system search field mounted even while it lacks keyboard focus.
-    /// A partially clipped field uses [Ui::field] until it fits again.
+    /// Scrolling clips the field without resizing its editor.
     pub fn search(&mut self, id: u32, rect: Rect, value: &str, placeholder: &str) {
         if self.hosted(rect) {
             self.field_styled(id, rect, value, placeholder, self.style());
-            self.controls.widgets.insert(id, Widget::Search);
+            self.mount(id, rect, Widget::Search);
         } else {
             self.field(id, rect, value, placeholder);
         }
@@ -376,7 +374,8 @@ impl<A> Ui<A> {
         {
             return false;
         }
-        self.reserve_decoration(id);
+        self.reserve_noninteractive(id);
+        self.controls.placements.insert(id, (self.clip, None));
         self.controls.decorations.push((id, rect, decoration));
         true
     }

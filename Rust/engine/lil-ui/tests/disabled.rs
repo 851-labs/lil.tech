@@ -115,28 +115,35 @@ fn scrolling_clips_system_controls_without_repositioning_their_labels() {
         height,
     };
     rt.input(NOW, resize(45.));
-    assert_eq!(rt.system_controls().widget(2), None);
+    assert_eq!(rt.system_controls().widget(2), Some(Widget::Switch));
     let clipped = rt.draw_hosted(NOW, DrawOptions::default());
     label.clip.h = 15.;
     assert!(clipped.commands().contains(&Command::Text(label)));
-    assert!(clipped.commands().iter().any(|cmd| matches!(cmd,
-        Command::Quad(q) if q.bounds == Rect::new(186., 33., 54., 24.)
-            && q.clip.bottom() == 45. && q.fill == palette.accent.opacity(0.44)
-    )));
+    assert!(
+        !clipped
+            .commands()
+            .iter()
+            .any(|cmd| matches!(cmd, Command::Quad(_)))
+    );
+    let (toggle, _, slot) = rt.system_widgets().find(|(el, _, _)| el.id == 2).unwrap();
+    assert!(!toggle.enabled);
+    assert_eq!(toggle.bounds, Rect::new(0., 30., 240., 15.));
+    assert_eq!(slot, Rect::new(0., 30., 240., 30.));
 
     rt.input(NOW, resize(105.));
-    assert_eq!(rt.system_controls().widget(2), Some(Widget::Switch));
-    assert_eq!(rt.system_controls().widget(6), None);
+    assert_eq!(rt.system_controls().widget(6), Some(Widget::Segment(4)));
+    let (choice, _, slot) = rt.system_widgets().find(|(el, _, _)| el.id == 6).unwrap();
+    assert_eq!(choice.role, Role::Choice { selected: true });
+    assert!(!choice.enabled);
+    assert_eq!(choice.bounds, Rect::new(120., 90., 60., 15.));
+    assert_eq!(slot, Rect::new(120., 90., 60., 30.));
     let frame = rt.draw_hosted(NOW, DrawOptions::default());
-    let selected = Rect::new(120., 93., 60., 24.);
-    assert!(frame.commands().iter().any(|cmd| matches!(cmd,
-        Command::Quad(q) if q.bounds == selected && q.fill == palette.selection.opacity(0.44)
-    )));
-    assert!(frame.commands().iter().any(|cmd| matches!(cmd,
-        Command::Text(t) if t.text == "6" && t.bounds == selected && t.clip.bottom() == 105.
-            && t.size == palette.body && t.align == Align::Center
-            && t.color == palette.selected_text.opacity(0.44)
-    )));
+    assert!(
+        !frame
+            .commands()
+            .iter()
+            .any(|cmd| matches!(cmd, Command::Text(t) if t.text=="6"))
+    );
     assert!(
         !rt.input(NOW, Event::Input(Input::Press { x: 90., y: 110. }))
             .handled
@@ -265,7 +272,7 @@ fn disabling_the_focused_segment_cancels_capture_and_moves_focus_within_the_grou
 }
 
 #[test]
-fn portable_and_clipped_choices_skip_disabled_options_until_the_group_mounts() {
+fn portable_and_clipped_native_groups_both_skip_disabled_choices() {
     for (width, appearance) in [(240., None), (220., Some(style()))] {
         let mut rt = Runtime::new(
             Form {
@@ -276,14 +283,26 @@ fn portable_and_clipped_choices_skip_disabled_options_until_the_group_mounts() {
             150.,
         );
         rt.set_system_style(appearance);
-        assert_eq!(rt.system_controls().widget(4), None);
         let frame = rt.draw_hosted(NOW, DrawOptions::default());
-        let label = if appearance.is_some() { "6" } else { "✓ 6" };
-        assert!(frame.commands().iter().any(|cmd| {
-            matches!(cmd, Command::Text(t) if t.text == label && t.color.a == 0.44)
-        }));
-        for id in [3, 5, 7] {
-            tab(&mut rt, false, id);
+        if appearance.is_some() {
+            assert_eq!(rt.system_controls().widget(4), Some(Widget::Segment(4)));
+            assert_eq!(rt.bounds(7), Some(Rect::new(180., 90., 40., 30.)));
+            assert!(
+                !frame
+                    .commands()
+                    .iter()
+                    .any(|cmd| matches!(cmd, Command::Text(t) if t.text == "6"))
+            );
+            tab(&mut rt, false, 3);
+            tab(&mut rt, false, 5);
+        } else {
+            assert_eq!(rt.system_controls().widget(4), None);
+            assert!(frame.commands().iter().any(
+                |cmd| matches!(cmd, Command::Text(t) if t.text == "✓ 6" && t.color.a == 0.44)
+            ));
+            for id in [3, 5, 7] {
+                tab(&mut rt, false, id);
+            }
         }
         rt.set_system_style(Some(style()));
         rt.input(

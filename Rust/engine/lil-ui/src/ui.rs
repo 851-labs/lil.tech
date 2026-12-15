@@ -93,6 +93,9 @@ impl Default for ButtonStyle {
 pub struct Editor {
     /// Stable ID for [crate::Event::Edit] and [crate::Event::Submit].
     pub id: u32,
+    /// Full layout rectangle in window points. Size the text view from this
+    /// rectangle so scrolling past an edge never reflows the document.
+    pub frame: Rect,
     /// Visible bounds in window points after clipping.
     pub bounds: Rect,
     /// The app's committed value. Do not overwrite uncommitted input.
@@ -534,6 +537,7 @@ impl<A> Ui<A> {
         self.edit(
             Editor {
                 id,
+                frame: rect,
                 bounds: rect,
                 text: value.into(),
                 placeholder: placeholder.into(),
@@ -586,6 +590,7 @@ impl<A> Ui<A> {
         self.edit(
             Editor {
                 id,
+                frame: rect,
                 bounds: rect,
                 text: value.into(),
                 placeholder: placeholder.into(),
@@ -598,7 +603,7 @@ impl<A> Ui<A> {
     }
 
     fn edit(&mut self, mut editor: Editor, style: ButtonStyle) {
-        let rect = editor.bounds;
+        let rect = editor.frame;
         let role = if editor.multiline {
             Role::Editor
         } else {
@@ -619,10 +624,10 @@ impl<A> Ui<A> {
         }
     }
 
-    pub(crate) fn reserve_decoration(&mut self, id: u32) {
+    pub(crate) fn reserve_noninteractive(&mut self, id: u32) {
         assert!(
             id != 0 && self.bindings.insert(id, Binding::Label).is_none(),
-            "expected a unique, nonzero decoration id, got {id}"
+            "expected a unique, nonzero control id, got {id}"
         );
     }
 

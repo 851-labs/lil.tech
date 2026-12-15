@@ -117,19 +117,17 @@ pub fn draw(app: &Playground, ui: &mut Ui<Command>) {
 
             let [heading, copy] = row(title, 12., [Weight(1.), Fixed(94.)]);
             ui.ellipsized_label(base, heading, case.title, 16., s.text, true, Align::Left);
-            if copy.y >= viewport.y && copy.bottom() <= viewport.bottom() {
-                let name = if app.copied == Some((app.page, i)) {
-                    "Copied"
-                } else {
-                    "Copy code"
-                };
-                ui.system_button(
-                    base + 8,
-                    copy,
-                    Control::button(name, Command::Copy(i)),
-                    ButtonFace::Push,
-                );
-            }
+            let name = if app.copied == Some((app.page, i)) {
+                "Copied"
+            } else {
+                "Copy code"
+            };
+            ui.system_button(
+                base + 8,
+                copy,
+                Control::button(name, Command::Copy(i)),
+                ButtonFace::Push,
+            );
             if !case.hint.is_empty() {
                 let hint = Rect::new(x, title.bottom(), width, 20.);
                 ui.ellipsized_label(

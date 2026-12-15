@@ -109,6 +109,14 @@ impl<A: App> Runtime<A> {
         &self.ui.controls
     }
 
+    /// Native controls in declaration order, with each element, widget and
+    /// full layout frame. Apply [SystemControls::clip](crate::SystemControls::clip)
+    /// to the frame. Fully hidden segments in a visible group keep their
+    /// indices but have empty bounds and cannot be activated.
+    pub fn system_widgets(&self) -> impl Iterator<Item = (&Element, Widget, Rect)> {
+        self.ui.controls.widgets(self.elements())
+    }
+
     /// Snapshot the cumulative counters without resetting them.
     pub fn statistics(&self) -> Statistics {
         self.stats
@@ -265,8 +273,8 @@ impl<A: App> Runtime<A> {
         self.dirty = true;
         self.sync_segment_focus();
         for target in &self.ui.targets {
-            // The host draws hover and press feedback. A previously clipped
-            // control may still have a canvas animation when it mounts.
+            // The host draws hover and press feedback. Retire any existing
+            // canvas animation when the control mounts.
             if self.ui.controls.widget(target.id).is_some() {
                 self.motion.remove(&target.id);
                 continue;

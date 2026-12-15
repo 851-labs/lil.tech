@@ -650,48 +650,96 @@ mod tests {
         assert_eq!(rt.model().variant(Page::Segments), 2);
     }
 
+    fn material(rt: &Runtime<Playground>, id: u32) -> Option<Rect> {
+        rt.system_controls()
+            .decorations()
+            .iter()
+            .find(|d| d.0 == id && d.2 == Decoration::Glass)
+            .map(|d| d.1)
+    }
+
+    fn scroll(rt: &mut Runtime<Playground>, delta: f32) {
+        let v = rt.model().sections.viewport;
+        let event = Event::Scroll {
+            x: v.x + v.w / 2.,
+            y: v.y + v.h / 2.,
+            delta,
+        };
+        assert!(rt.input(NOW, event).handled);
+    }
+
     #[test]
-    fn partial_clips_keep_controls_on_the_canvas_and_preserve_their_actions() {
-        struct Fixture(u32);
-        impl lil_ui::App for Fixture {
-            type Action = u32;
-            fn view(&self, ui: &mut Ui<u32>) {
-                ui.with_clip(Rect::new(0., 0., 180., 160.), |ui| {
-                    let r = Rect::new(0., 0., 200., 36.);
-                    ui.system_button(1, r, Control::button("Press", 1), ButtonFace::Push);
-                    ui.system_switch(2, r.translated(0., 40.), "Bold", false, 2);
-                    ui.segmented(
-                        r.translated(0., 80.),
-                        [(3, "Left", 3), (4, "Right", 4)],
-                        Some(3),
-                    );
-                    let bar = r.translated(0., 120.);
-                    assert!(!ui.decorate(5, bar, Decoration::Glass));
-                    ui.system_button(
-                        6,
-                        Rect::new(28., 122., 144., 32.),
-                        Control::button("Lock", 6),
-                        ButtonFace::Push,
-                    );
-                });
-            }
-            fn update(&mut self, id: u32) -> Result<(), String> {
-                self.0 = id;
-                Ok(())
-            }
+    fn scrolling_glass_under_the_header_clips_hits_without_changing_the_material() {
+        let mut rt = page(Page::Glass);
+        let viewport = rt.model().sections.viewport;
+        let bar = material(&rt, 183).unwrap();
+        let list = rt.bounds(181).unwrap();
+        let distance = bar.y + bar.h / 2. - viewport.y;
+        scroll(&mut rt, distance);
+
+        let moved = bar.translated(0., -distance);
+        assert_eq!(material(&rt, 183), Some(moved));
+        for id in 180..=182 {
+            assert_eq!(rt.system_controls().widget(id), Some(Widget::Segment(180)));
         }
-        let mut rt = Runtime::new(Fixture(0), 220., 160.);
-        rt.set_system_style(Some(SystemStyle::default()));
-        assert!(rt.system_controls().decorations().is_empty());
+        let visible = rt.bounds(181).unwrap();
+        assert_eq!((visible.y, visible.h), (viewport.y, list.h / 2.));
+        let frame = rt.draw_hosted(NOW, DrawOptions::default());
+        assert!(!frame.commands().iter().any(|cmd| matches!(cmd,
+            scene::Command::Quad(q) if q.bounds == moved
+        )));
+
+        let x = visible.x + visible.w / 2.;
+        for (y, selected) in [(viewport.y - 1., 0), (viewport.y + 1., 1)] {
+            for input in [Input::Press { x, y }, Input::Release { x, y }] {
+                rt.input(NOW, Event::Input(input));
+            }
+            assert_eq!(rt.model().variant(Page::Glass), selected);
+        }
+        scroll(&mut rt, -distance);
+        assert_eq!(material(&rt, 183), Some(bar));
+        assert_eq!(rt.bounds(181), Some(list));
+        assert_eq!(rt.focused(), Some(181));
+
+        // When the whole bar leaves the viewport, the switch below it
+        // is still visible and should keep its native presentation.
+        let toggle = rt.bounds(188).unwrap();
+        scroll(&mut rt, toggle.y + toggle.h / 2. - viewport.y);
+        assert_eq!(material(&rt, 183), None);
+        assert_eq!(rt.system_controls().widget(181), None);
+        assert_eq!(rt.bounds(181), None);
+        assert_eq!(rt.system_controls().widget(188), Some(Widget::Switch));
+        assert_eq!(rt.bounds(188).unwrap().h, toggle.h / 2.);
+    }
+
+    #[test]
+    fn partial_copy_and_symbol_buttons_keep_their_native_faces_and_actions() {
+        let mut rt = page(Page::Buttons);
+        show(&mut rt, "Symbol and tooltip");
+        let top = rt.model().sections.viewport.y;
+        let copy = rt.bounds(9018).unwrap();
+        scroll(&mut rt, copy.y + copy.h / 2. - top);
+        assert_eq!(rt.bounds(9018).unwrap().h, copy.h / 2.);
         assert_eq!(
-            rt.system_controls().widget(6),
+            rt.system_controls().widget(9018),
             Some(Widget::Button(ButtonFace::Push))
         );
-        for id in 1..=4 {
-            assert!(rt.system_controls().widget(id).is_none());
-            assert!(rt.input(NOW, Event::Input(Input::Activate(id))).handled);
-            assert_eq!(rt.model().0, id);
-        }
+        press(&mut rt, 9018);
+        assert_eq!(rt.take_clipboard_text().as_deref(), Some(BUTTONS[1].code));
+
+        let star = rt.bounds(102).unwrap();
+        scroll(&mut rt, star.y + star.h / 2. - top);
+        assert_eq!(rt.bounds(9018), None);
+        assert_eq!(rt.bounds(102).unwrap().h, star.h / 2.);
+        assert_eq!(
+            rt.system_controls().widget(102),
+            Some(Widget::Button(ButtonFace::Symbol("star")))
+        );
+        press(&mut rt, 102);
+        assert_eq!(
+            rt.system_controls().widget(102),
+            Some(Widget::Button(ButtonFace::Symbol("star.fill")))
+        );
     }
 
     #[test]
@@ -718,18 +766,18 @@ mod tests {
     #[test]
     fn solid_background_and_reduced_transparency_preserve_the_toolbar() {
         let mut rt = page(Page::Glass);
-        let material = |rt: &Runtime<Playground>, id| {
-            rt.system_controls()
-                .decorations()
-                .iter()
-                .find(|d| d.0 == id && d.2 == Decoration::Glass)
-                .map(|d| d.1)
-        };
         let bar = material(&rt, 183).unwrap();
         for id in 180..=182 {
             let slot = rt.bounds(id).unwrap();
             assert_eq!(bar.intersection(slot), Some(slot));
         }
+        // The first point behind the header should leave glass intact.
+        // Reduce Transparency or an explicit choice can still override it.
+        let viewport = rt.model().sections.viewport;
+        let offset = bar.y - viewport.y + 1.;
+        scroll(&mut rt, offset);
+        let bar = bar.translated(0., -offset);
+        assert_eq!(material(&rt, 183), Some(bar));
         rt.set_system_style(Some(SystemStyle {
             reduce_transparency: true,
             ..Default::default()
@@ -742,7 +790,8 @@ mod tests {
             scene
                 .commands()
                 .iter()
-                .any(|cmd| matches!(cmd,scene::Command::Quad(q) if q.bounds==bar && q.fill.a==1.))
+                .any(|cmd| matches!(cmd, scene::Command::Quad(q)
+                    if q.bounds == bar && q.fill.a == 1. && Some(q.clip) == bar.intersection(viewport)))
         );
         press(&mut rt, 182);
         assert_eq!(rt.model().variant(Page::Glass), 2);

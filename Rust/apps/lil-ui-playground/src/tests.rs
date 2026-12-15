@@ -59,12 +59,20 @@ fn every_page_fits_at_the_minimum_size_and_across_resizes() {
                 );
                 let base = 9000 + index as u32 * 10;
                 assert_eq!(rt.bounds(base).unwrap().h, 24.);
+                assert_eq!(rt.bounds(base + 8).unwrap().h, 24.);
                 assert!(!case.hint.is_empty(), "missing hint for {page:?} {name}");
                 assert_eq!(rt.bounds(base + 1).unwrap().h, 20.);
+                // A neighboring heading may just enter the viewport. Its
+                // Copy button should appear in the same strip as its title.
+                for other in 0..cases.len() {
+                    let heading = 9000 + other as u32 * 10;
+                    let line = |id| rt.bounds(id).map(|r| (r.y, r.h));
+                    assert_eq!(line(heading), line(heading + 8), "{page:?} {name}");
+                }
                 for (i, el) in rt.elements().iter().enumerate() {
                     let r = el.bounds;
                     if [DEFAULT, MINIMUM].contains(&(width, height))
-                        && el.id >= 40
+                        && (40..9000).contains(&el.id)
                         && el.role != Role::Label
                     {
                         let viewport = rt.model().sections.viewport;

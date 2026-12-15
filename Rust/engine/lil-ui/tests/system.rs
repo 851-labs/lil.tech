@@ -63,9 +63,17 @@ fn controls_keep_their_semantics_on_and_off_the_canvas() {
     assert_eq!(rt.field_value(4), Some("unpublished"));
     assert!(!rt.inspect().contains("unpublished"));
     assert_eq!(rt.system_controls().menu()[0].target, 5);
-    assert_eq!(rt.system_controls().widget(7), None);
+    assert_eq!(
+        rt.system_controls().widget(7),
+        Some(Widget::Button(ButtonFace::Push))
+    );
+    let clip = Rect::new(10., 180., 70., 30.);
+    assert_eq!(rt.bounds(7), Some(clip));
+    assert_eq!(rt.system_controls().clip(7), Some(clip));
+    let (_, _, original) = rt.system_widgets().find(|(el, _, _)| el.id == 7).unwrap();
+    assert_eq!(original, Rect::new(10., 180., 200., 30.));
     let frame = rt.draw_hosted(now, DrawOptions::default());
-    assert!(text(&frame, "Compact") && text(&frame, "Clipped"));
+    assert!(text(&frame, "Compact") && !text(&frame, "Clipped"));
     assert!(!text(&frame, "Red") && !text(&frame, "Reset") && !text(&frame, "unpublished"));
     assert!(rt.input(now, Event::Input(Input::Activate(3))).handled);
     assert_eq!(rt.model().0, 3);
@@ -133,7 +141,7 @@ fn fields_keep_their_canvas_appearance_while_editing() {
 }
 
 #[test]
-fn clipped_search_uses_the_regular_field_background_until_fully_visible() {
+fn clipped_search_keeps_native_appearance_focus_and_full_layout_width() {
     let now = Duration::ZERO;
     let mut rt = Runtime::new(Form(0), 180., 220.);
     let content = Color::rgb(0xffffff);
@@ -143,7 +151,7 @@ fn clipped_search_uses_the_regular_field_background_until_fully_visible() {
         body: 13.,
         ..Default::default()
     }));
-    assert_eq!(rt.system_controls().widget(4), None);
+    assert_eq!(rt.system_controls().widget(4), Some(Widget::Search));
     assert!(rt.input(now, Event::Input(Input::Activate(4))).handled);
     let field = rt.native_editors().field.unwrap();
     let bounds = field.bounds;
@@ -159,7 +167,10 @@ fn clipped_search_uses_the_regular_field_background_until_fully_visible() {
         Command::Quad(q) if q.clip == bounds => Some(q.fill),
         _ => None,
     });
-    assert_eq!(background, Some(content));
+    assert_eq!(background, None);
+    assert_eq!(bounds, Rect::new(10., 70., 170., 30.));
+    let (_, _, original) = rt.system_widgets().find(|(el, _, _)| el.id == 4).unwrap();
+    assert_eq!(original, Rect::new(10., 70., 200., 30.));
     assert!(!text(&frame, "unpublished"));
     rt.input(
         now,
@@ -266,11 +277,16 @@ fn cancelled_or_rejected_segments_do_not_retarget_the_next_space() {
 }
 
 #[test]
-fn portable_and_clipped_choices_keep_individual_tab_stops() {
+fn clipped_native_choices_keep_a_single_tab_stop() {
     for (width, style) in [(220., None), (130., Some(SystemStyle::default()))] {
         let mut rt = Runtime::new(Form(3), width, 220.);
         rt.set_system_style(style);
-        for expected in [1, 2, 3, 4] {
+        let stops: &[u32] = if style.is_some() {
+            &[1, 3, 4]
+        } else {
+            &[1, 2, 3, 4]
+        };
+        for &expected in stops {
             rt.input(Duration::ZERO, Event::Input(Input::Tab { reverse: false }));
             assert_eq!(rt.focused(), Some(expected));
         }
@@ -292,7 +308,7 @@ fn only_canvas_controls_animate_their_hover_and_press() {
     assert!(rt.is_animating());
     rt.set_system_style(Some(SystemStyle::default()));
     assert!(!rt.is_animating(), "mounting must retire the old spring");
-    for y in [10., 45., 80., 115.] {
+    for y in [10., 45., 80., 115., 190.] {
         rt.input(now, hover(y));
         rt.input(now, Event::Input(Input::Press { x: 20., y }));
         assert!(rt.captured().is_some());
@@ -300,10 +316,65 @@ fn only_canvas_controls_animate_their_hover_and_press() {
         assert!(!rt.needs_frame());
         rt.input(now, Event::Input(Input::Cancel));
     }
-    for y in [190., 235.] {
-        rt.input(now, hover(y));
-        assert!(rt.is_animating(), "clipped and custom controls still draw");
-        rt.input(now, Event::Input(Input::Cancel));
-        assert!(!rt.is_animating());
+    rt.input(now, hover(235.));
+    assert!(
+        rt.is_animating(),
+        "the custom control still draws on the canvas"
+    );
+    rt.input(now, Event::Input(Input::Cancel));
+    assert!(!rt.is_animating());
+}
+
+#[test]
+fn horizontal_clipping_preserves_segment_indices_without_exposing_invisible_actions() {
+    struct Toolbar;
+    impl App for Toolbar {
+        type Action = ();
+        fn view(&self, ui: &mut Ui<()>) {
+            ui.with_clip(Rect::new(105., 4., 115., 48.), |ui| {
+                ui.with_clip(Rect::new(80., 12., 120., 40.), |ui| {
+                    ui.segmented(
+                        Rect::new(0., 0., 300., 36.),
+                        [(11, "One", ()), (12, "Two", ()), (13, "Three", ())],
+                        Some(11),
+                    );
+                });
+            });
+        }
+        fn update(&mut self, _: ()) -> Result<(), String> {
+            Ok(())
+        }
     }
+    let mut rt = Runtime::new(Toolbar, 360., 80.);
+    rt.set_system_style(Some(SystemStyle::default()));
+    assert_eq!(rt.elements().len(), 1);
+    assert_eq!(rt.bounds(12), Some(Rect::new(105., 12., 95., 24.)));
+    let slots: Vec<_> = rt.system_widgets().collect();
+    assert_eq!(slots.len(), 3);
+    for (index, (el, widget, frame)) in slots.into_iter().enumerate() {
+        assert_eq!(widget, Widget::Segment(11));
+        assert_eq!(el.id, 11 + index as u32);
+        assert_eq!(el.enabled, index == 1);
+        assert_eq!(
+            el.role,
+            Role::Choice {
+                selected: index == 0
+            }
+        );
+        assert_eq!(frame, Rect::new(index as f32 * 100., 0., 100., 36.));
+        assert_eq!(
+            rt.system_controls().clip(el.id),
+            Some(Rect::new(105., 12., 95., 40.))
+        );
+    }
+    for id in [11, 13] {
+        assert_eq!(rt.bounds(id), None);
+        assert!(rt.system_controls().widget(id).is_none());
+        assert!(
+            !rt.input(Duration::ZERO, Event::Input(Input::Activate(id)))
+                .handled
+        );
+    }
+    rt.input(Duration::ZERO, Event::Input(Input::Tab { reverse: false }));
+    assert_eq!(rt.focused(), Some(12));
 }

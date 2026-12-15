@@ -4,7 +4,7 @@ use crate::{App, ButtonFace, Decoration, MenuEntry, MenuRole, Role, Runtime, Tin
 use lil_macos::controls::{self, Control, Kind};
 
 pub(super) fn sync<A: App>(rt: &Runtime<A>) {
-    controls::update(&views(rt), rt.focused());
+    controls::update_clipped(&views(rt), rt.focused(), |id| rt.system_controls().clip(id));
 }
 
 pub(super) fn views<A: App>(rt: &Runtime<A>) -> Vec<Control<'_>> {
@@ -24,10 +24,7 @@ pub(super) fn views<A: App>(rt: &Runtime<A>) -> Vec<Control<'_>> {
             enabled: false,
         });
     }
-    for el in rt.elements() {
-        let Some(widget) = controls.widget(el.id) else {
-            continue;
-        };
+    for (el, widget, bounds) in rt.system_widgets() {
         let kind = match widget {
             Widget::Button(ButtonFace::Push) => Kind::Button,
             Widget::Button(ButtonFace::Prominent) => Kind::Prominent,
@@ -47,7 +44,7 @@ pub(super) fn views<A: App>(rt: &Runtime<A>) -> Vec<Control<'_>> {
         };
         views.push(Control {
             id: el.id,
-            bounds: el.bounds,
+            bounds,
             label: &el.label,
             kind,
             selected: matches!(

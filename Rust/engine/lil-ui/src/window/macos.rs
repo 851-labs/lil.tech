@@ -256,8 +256,8 @@ fn publish_accessibility<A: App>(rt: &Runtime<A>) {
     access::publish_view_controls(&controls, focused);
 }
 
-// A partially scrolled field may have less than twelve points left on screen.
-// Keep the native field inside that strip without collapsing it to zero.
+// Apply padding to the full layout slot. The host clips the resulting
+// line box separately, even if only a strip of padding is visible.
 fn field_bounds(rect: crate::Rect, style: Option<crate::ButtonStyle>) -> crate::Rect {
     let mut inner = rect.inset(6_f32.min(rect.w.min(rect.h) * 0.25));
     if let Some(style) = style {
@@ -275,31 +275,33 @@ fn editors<A: App>(rt: &Runtime<A>) {
     let field = mounted
         .field
         .filter(|e| rt.system_controls().widget(e.id).is_none());
-    let document = mounted.document;
-    let editor = document.map(|e| TextEditor {
-        id: e.id.try_into().unwrap(),
-        bounds: e.bounds,
-        text: &e.text,
-        revision: e.revision,
-    });
     if field.is_none() {
         window::set_field(None);
     }
-    if !window::set_editor(editor) {
-        return;
-    }
-    if let Some(doc) = document {
+    if let Some(doc) = mounted.document {
+        let editor = TextEditor {
+            id: doc.id.try_into().unwrap(),
+            bounds: doc.frame,
+            text: &doc.text,
+            revision: doc.revision,
+        };
+        if !window::set_editor_clipped(editor, doc.bounds) {
+            return;
+        }
         window::set_editor_label(&doc.placeholder);
         window::focus_editor(rt.focused() == Some(doc.id));
+    } else if !window::set_editor(None) {
+        return;
     }
     if let Some(field) = field {
         let id = field.id.try_into().unwrap();
-        window::set_field(Some(TextField {
+        let input = TextField {
             id,
-            bounds: field_bounds(field.bounds, field.field_style),
+            bounds: field_bounds(field.frame, field.field_style),
             initial: &field.text,
             placeholder: &field.placeholder,
-        }));
+        };
+        window::set_field_clipped(input, field.bounds);
         if let Some(style) = field.field_style {
             window::set_field_style(id, style.text, style.size, style.bold);
         }
@@ -391,13 +393,14 @@ fn render<A: App>(
         let editor = rt
             .native_editors()
             .document
-            .map(|e| (e.bounds, e.text.as_str()));
-        lil_macos::controls::paint_preview(
+            .map(|e| (e.frame, e.text.as_str(), e.bounds));
+        lil_macos::controls::paint_preview_clipped(
             &mut image,
             scale,
             p.dark,
             &controls::views(rt),
             editor,
+            |id| rt.system_controls().clip(id),
         )?;
     }
     for pixel in image.pixels.as_chunks_mut::<4>().0 {
@@ -472,7 +475,7 @@ mod tests {
     }
 
     #[test]
-    fn field_padding_leaves_space_inside_a_partial_clip() {
+    fn field_padding_leaves_space_inside_small_slots() {
         use crate::Rect;
         let full = Rect::new(10., 8., 160., 36.);
         assert_eq!(field_bounds(full, None), full.inset(6.));
@@ -484,6 +487,45 @@ mod tests {
             let native = field_bounds(strip, style);
             assert_eq!(strip.intersection(native), Some(native));
         }
+    }
+
+    #[test]
+    fn a_clip_changes_visible_editor_bounds_without_resizing_native_text() {
+        use crate::Rect;
+        struct Form {
+            field: Rect,
+            document: Rect,
+            clip: Rect,
+        }
+        impl App for Form {
+            type Action = ();
+            fn view(&self, ui: &mut Ui<()>) {
+                ui.with_clip(self.clip, |ui| {
+                    ui.field(1, self.field, "Heading", "Title");
+                    ui.editor(2, self.document, "Text", "Body");
+                });
+            }
+            fn update(&mut self, (): ()) -> Result<(), String> {
+                Ok(())
+            }
+        }
+        let form = Form {
+            field: Rect::new(20., 10., 250., 36.),
+            document: Rect::new(20., 60., 250., 160.),
+            clip: Rect::new(60., 45., 150., 95.),
+        };
+        let mut rt = Runtime::new(form, 300., 240.);
+        rt.input(Duration::ZERO, Event::Input(Input::Activate(1)));
+        let editors = rt.native_editors();
+        let field = editors.field.unwrap();
+        let document = editors.document.unwrap();
+        assert_eq!(field.frame, rt.model().field);
+        assert_eq!(field.bounds, Rect::new(60., 45., 150., 1.));
+        // Only padding is visible. The text must stay above the viewport.
+        let line = field_bounds(field.frame, field.field_style);
+        assert!(line.intersection(field.bounds).is_none());
+        assert_eq!(document.frame, rt.model().document);
+        assert_eq!(document.bounds, Rect::new(60., 60., 150., 80.));
     }
 
     #[derive(Default)]
