@@ -78,6 +78,13 @@ name = "lil-motion"
 version = "0.0.0"
 
 [[package]]
+name = "lil-notes"
+version = "0.0.0"
+dependencies = [
+ "lil-ui",
+]
+
+[[package]]
 name = "lil-scene"
 version = "0.0.0"
 dependencies = [
