@@ -320,16 +320,23 @@ impl<A: App> Runtime<A> {
             self.control(Input::Cancel);
         }
         if custom || resize.is_some() {
-            if matches!(
-                event,
+            match event {
+                // A drag can start on a control before the app takes over.
+                // Track exits and reentries without delivering a click.
+                Event::Input(drag @ Input::Move { pressed: true, .. })
+                    if self.captured().is_some() =>
+                {
+                    self.buttons.input(drag);
+                }
                 Event::Input(
                     Input::Release { .. }
-                        | Input::Cancel
-                        | Input::Press { .. }
-                        | Input::Move { pressed: false, .. }
-                )
-            ) {
-                self.buttons.input(Input::Cancel);
+                    | Input::Cancel
+                    | Input::Press { .. }
+                    | Input::Move { pressed: false, .. },
+                ) => {
+                    self.buttons.input(Input::Cancel);
+                }
+                _ => {}
             }
             self.changed(bounds);
             return true;
