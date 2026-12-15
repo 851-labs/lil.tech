@@ -96,3 +96,30 @@ fn shifted_keys_do_not_type_digits_and_command_shortcuts_pass_through() {
         );
     }
 }
+
+#[test]
+fn holding_a_key_repeats_only_backspace() {
+    let mut rt = Runtime::new(Calculator::default(), 340., 474.);
+    click(&mut rt, "1");
+    click(&mut rt, "2");
+    let repeat = |key| {
+        Event::Key(KeyPress {
+            repeated: true,
+            ..KeyPress::new(key)
+        })
+    };
+    for key in [Key::Char('2'), Key::Char('+'), Key::Space, Key::Escape] {
+        rt.input(NOW, repeat(key));
+    }
+    assert_eq!(rt.model().display(), "12");
+    assert_eq!(rt.model().pending(), None);
+    rt.input(NOW, repeat(Key::Backspace));
+    assert_eq!(rt.model().display(), "1");
+    for key in [Key::Char('+'), Key::Char('3'), Key::Enter] {
+        rt.input(NOW, Event::Key(KeyPress::new(key)));
+    }
+    for key in [Key::Enter, Key::Char('='), Key::Space] {
+        rt.input(NOW, repeat(key));
+    }
+    assert_eq!(rt.model().display(), "4");
+}

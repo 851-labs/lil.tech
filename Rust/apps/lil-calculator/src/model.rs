@@ -122,7 +122,13 @@ impl Calculator {
             Percent => {
                 let n = self.value();
                 let part = match self.pending {
-                    Some((base, Add | Subtract)) => divide(base.checked_mul(n)?, SCALE * 100)?,
+                    Some((base, Add | Subtract)) => {
+                        // Split base * n / 100 so a valid percentage can fit even
+                        // when multiplying the two operands first would overflow.
+                        let whole = (base / 100).checked_mul(n)?;
+                        let remainder = (base % 100) * n / 100;
+                        divide(whole.checked_add(remainder)?, SCALE)?
+                    }
                     _ => divide(n, 100)?,
                 };
                 self.show(part)?;
@@ -180,7 +186,7 @@ impl Calculator {
                 let text = &self.display;
                 let decimals = text.split_once('.').map_or(0, |(_, tail)| tail.len());
                 let digits = text.replace('.', "").parse::<i128>().unwrap();
-                digits * 10_i128.pow((DIGITS - decimals) as u32)
+                digits * 10_i128.pow((PLACES - decimals) as u32)
             }
             Input::Error => unreachable!(),
         }
@@ -217,30 +223,44 @@ fn symbol(op: Key) -> &'static str {
 }
 
 // Fixed-point arithmetic keeps decimal input exact. The display has 12 digits
-// total while calculations retain 12 fractional places between operations.
+// total while calculations retain 13 fractional places between operations.
 const DIGITS: usize = 12;
-const SCALE: i128 = 10_i128.pow(DIGITS as u32);
+const PLACES: usize = 13;
+const SCALE: i128 = 10_i128.pow(PLACES as u32);
+const LIMIT: i128 = 10_i128.pow(DIGITS as u32) * SCALE;
 
 fn divide(a: i128, b: i128) -> Option<i128> {
     let quotient = a.checked_div(b)?;
-    Some(if (a % b).abs() * 2 >= b.abs() {
-        quotient + a.signum() * b.signum()
-    } else {
+    if (a % b).abs() * 2 < b.abs() {
+        return Some(quotient);
+    }
+    let rounded = quotient + a.signum() * b.signum();
+    // Landing exactly on a display midpoint would make render round away
+    // from zero a second time. Stay on the original side of that midpoint.
+    let unit = display_unit(rounded.abs());
+    Some(if rounded.abs() % unit == unit / 2 {
         quotient
+    } else {
+        rounded
     })
+}
+
+fn display_unit(magnitude: i128) -> i128 {
+    let whole_digits = (magnitude / SCALE).checked_ilog10().unwrap_or(0) + 1;
+    10_i128.pow(whole_digits + (PLACES - DIGITS) as u32)
 }
 
 fn render(n: i128) -> Option<String> {
     let magnitude = n.checked_abs()?;
-    if magnitude >= SCALE * SCALE {
+    if magnitude >= LIMIT {
         return None;
     }
-    let unit = 10_i128.pow((magnitude / SCALE).to_string().len() as u32);
+    let unit = display_unit(magnitude);
     let rounded = (magnitude + unit / 2) / unit * unit;
-    if rounded >= SCALE * SCALE {
+    if rounded >= LIMIT {
         return None;
     }
     let sign = if n < 0 && rounded > 0 { "-" } else { "" };
-    let text = format!("{sign}{}.{:0DIGITS$}", rounded / SCALE, rounded % SCALE);
+    let text = format!("{sign}{}.{:0PLACES$}", rounded / SCALE, rounded % SCALE);
     Some(text.trim_end_matches('0').trim_end_matches('.').into())
 }
