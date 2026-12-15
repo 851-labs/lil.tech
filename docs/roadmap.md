@@ -52,6 +52,7 @@ The [app design](apps.md) covers discovery, permissions and how to check the res
 - [x] Change the [mail filter](experiments/mail-filter.md) while a reply is open. Keep the editor and the reader’s scroll position while updating the list.
 - [x] Keep the last working result on a build failure. Revert a successful change without touching the edited file.
 - [x] Handle multiple saves during a build, including an editor replacing the original file.
+- [x] Expose [Mail status, selection and rollback](commands.md#control-the-sample-inbox) to a local client without exposing the draft.
 - [ ] Isolate third-party builds and apps before accepting untrusted source.
 
 Before distributing apps, work through permissions, isolated builds, source updates, local edits and rollback. A store can then ship the same source a user or agent edits locally.

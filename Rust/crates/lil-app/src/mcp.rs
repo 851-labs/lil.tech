@@ -1,10 +1,10 @@
-//! Only `lil --mcp PATH` enters this stdio loop. The bridge shares the CLI's
+//! Only `lil --mcp PATH [--mail]` enters this stdio loop. The bridge shares the CLI's
 //! socket client. The workspace and its actions stay in the running app.
 
 use std::{io, path::Path};
 
 #[cfg(not(target_os = "macos"))]
-pub fn serve(_: &Path) -> io::Result<()> {
+pub fn serve(_: &Path, _: bool) -> io::Result<()> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "MCP requires macOS",
@@ -12,7 +12,7 @@ pub fn serve(_: &Path) -> io::Result<()> {
 }
 
 #[cfg(target_os = "macos")]
-pub fn serve(path: &Path) -> io::Result<()> {
+pub fn serve(path: &Path, mail: bool) -> io::Result<()> {
     use lil_session::catalog::{Argument, OPERATIONS};
     use std::ffi::{CStr, CString, c_char, c_int, c_void};
 
@@ -32,6 +32,7 @@ pub fn serve(path: &Path) -> io::Result<()> {
             request: Request,
             tools: *const Tool,
             count: usize,
+            mail_count: usize,
         ) -> c_int;
     }
 
@@ -69,17 +70,30 @@ pub fn serve(path: &Path) -> io::Result<()> {
             CString::new(op.verb)?,
             CString::new(op.description)?,
             CString::new(argument)?,
+            op.read_only(),
+            op.destructive(),
         ));
     }
-    let tools: Vec<_> = OPERATIONS
+    if mail {
+        use crate::mail::Operation;
+        for op in crate::mail::OPERATIONS {
+            strings.push((
+                CString::new(op.verb())?,
+                CString::new(op.description())?,
+                CString::new(if op.takes_id() { "id" } else { "" })?,
+                *op == Operation::Status,
+                *op == Operation::Rollback,
+            ));
+        }
+    }
+    let tools: Vec<_> = strings
         .iter()
-        .zip(&strings)
-        .map(|(op, (verb, desc, arg))| Tool {
+        .map(|(verb, desc, arg, read_only, destructive)| Tool {
             verb: verb.as_ptr(),
             description: desc.as_ptr(),
             argument: arg.as_ptr(),
-            read_only: op.read_only(),
-            destructive: op.destructive(),
+            read_only: *read_only,
+            destructive: *destructive,
         })
         .collect();
     // SAFETY: Client, tools and their strings stay alive for the blocking call.
@@ -89,7 +103,8 @@ pub fn serve(path: &Path) -> io::Result<()> {
             (&raw mut client).cast(),
             request,
             tools.as_ptr(),
-            tools.len(),
+            OPERATIONS.len(),
+            tools.len() - OPERATIONS.len(),
         )
     } {
         0 => Ok(()),

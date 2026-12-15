@@ -23,7 +23,7 @@ const COMMAND_LIMIT: u64 = 8 * 1024;
 
 const USAGE: &str = "lil [--demo | --mail | --mail-filter PATH] [--palette] [--smoke MS] [--listen PATH]
 lil --socket PATH COMMAND
-lil --mcp PATH
+lil --mcp PATH [--mail]
 lil --render [demo|tabs|hold|palette|mail] [--scale 1|2]
 lil --headless
 
@@ -54,8 +54,18 @@ fn run() -> Result<ExitCode, String> {
                 };
                 println!("  {}{}    {}", op.verb, arg, op.description);
             }
+            #[cfg(target_os = "macos")]
+            {
+                println!("\nMail commands in a running inbox");
+                for op in mail::OPERATIONS {
+                    let arg = if op.takes_id() { " <id>" } else { "" };
+                    println!("  {}{}    {}", op.verb(), arg, op.description());
+                }
+            }
         }
-        ["--mcp", path] => mcp::serve(path_arg(path)?).map_err(|e| e.to_string())?,
+        ["--mcp", path] | ["--mcp", path, "--mail"] => {
+            mcp::serve(path_arg(path)?, args.len() == 3).map_err(|e| e.to_string())?
+        }
         #[cfg(unix)]
         ["--socket", path, command @ ..] if !command.is_empty() => {
             let reply = ipc::request(path_arg(path)?, &command.join(" "))

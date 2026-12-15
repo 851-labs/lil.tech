@@ -55,10 +55,10 @@ static NSString *command(NSDictionary *tool, NSDictionary *args) {
     NSString *verb = [tool[@"name"] stringByReplacingOccurrencesOfString:@"_" withString:@" "];
     if (!fields.count) return verb;
     if (fields[@"id"]) {
-        NSNumber *tab = args[@"id"];
-        if (!integer(tab) || [tab compare:@1] == NSOrderedAscending ||
-            [tab compare:fields[@"id"][@"maximum"]] == NSOrderedDescending) return nil;
-        return [verb stringByAppendingFormat:@" %u", tab.unsignedIntValue];
+        NSNumber *identifier = args[@"id"];
+        if (!integer(identifier) || [identifier compare:@1] == NSOrderedAscending ||
+            [identifier compare:fields[@"id"][@"maximum"]] == NSOrderedDescending) return nil;
+        return [verb stringByAppendingFormat:@" %u", identifier.unsignedIntValue];
     }
     NSString *side = args[@"direction"];
     if (!string(side) || ![fields[@"direction"][@"enum"] containsObject:side]) return nil;
@@ -177,9 +177,19 @@ static NSDictionary *dispatchMessage(Bridge *bridge, id message, NSArray *catalo
     return @{@"jsonrpc": @"2.0", @"id": rid, @"result": result};
 }
 
-int lil_mcp_serve(void *client, Request request, const Tool *entries, size_t count) {
+// Only an explicit --mail opts into one read-only probe at startup. The host
+// also checks availability on every call, including after a socket replacement.
+static BOOL hasMail(Bridge *bridge) {
+    NSDictionary *probe = execute(bridge, @"mail status");
+    NSNumber *revision = probe[@"structuredContent"][@"revision"];
+    return ![probe[@"isError"] boolValue] && integer(revision) && [revision compare:@0] != NSOrderedAscending;
+}
+
+int lil_mcp_serve(void *client, Request request, const Tool *entries, size_t count, size_t mailCount) {
     @autoreleasepool {
         Bridge bridge = {client, request, Fresh};
+        // Only locally defined operations can enter the catalog.
+        if (mailCount && hasMail(&bridge)) count += mailCount;
         NSArray *catalog = tools(entries, count);
         unsigned char bytes[64 * 1024];
         for (;;) @autoreleasepool {

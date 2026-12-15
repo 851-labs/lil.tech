@@ -16,6 +16,37 @@ mod paint;
 #[cfg(test)]
 mod tests;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Operation {
+    Status,
+    Select,
+    Rollback,
+}
+
+pub const OPERATIONS: &[Operation] = &[Operation::Status, Operation::Select, Operation::Rollback];
+
+impl Operation {
+    pub fn verb(self) -> &'static str {
+        match self {
+            Self::Status => "mail status",
+            Self::Select => "mail select",
+            Self::Rollback => "mail rollback",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Status => "Read the filter revision and sample message IDs.",
+            Self::Select => "Open a message by ID from the filtered inbox.",
+            Self::Rollback => "Restore the previous filter result without editing the source.",
+        }
+    }
+
+    pub fn takes_id(self) -> bool {
+        self == Self::Select
+    }
+}
+
 #[derive(Default)]
 struct Letter {
     draft: String,
@@ -127,14 +158,22 @@ impl Mail {
 
     /// Never return draft text, source paths or compiler output to a socket.
     pub fn command(&mut self, line: &str) -> Reply {
-        let mut words = line.split_whitespace();
-        let op = (words.next(), words.next(), words.next(), words.next());
-        let (ok, redraw) = match op {
-            (Some("mail"), Some("status"), None, None) => (true, false),
-            (Some("mail"), Some("select"), Some(id), None) => {
-                (id.parse().is_ok_and(|id| self.select(id)), true)
+        let words: Vec<_> = line.split_whitespace().collect();
+        let operation = OPERATIONS.iter().find(|op| {
+            words.len() == 2 + usize::from(op.takes_id())
+                && op.verb().split_whitespace().eq(words[..2].iter().copied())
+        });
+        let (ok, redraw) = match operation {
+            Some(Operation::Status) => (true, false),
+            Some(Operation::Select) => {
+                let id = words[2];
+                (
+                    id.bytes().all(|b| b.is_ascii_digit())
+                        && id.parse().is_ok_and(|id| self.select(id)),
+                    true,
+                )
             }
-            (Some("mail"), Some("rollback"), None, None) => (self.rollback(), true),
+            Some(Operation::Rollback) => (self.rollback(), true),
             _ => (false, false),
         };
         Reply {

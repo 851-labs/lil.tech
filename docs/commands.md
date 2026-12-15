@@ -51,6 +51,20 @@ On macOS the [bridge](../Rust/crates/lil-app/src/mcp.m) uses Foundation to parse
 
 Anyone you let use this connection can run **all workspace commands**, including close. The read-only and destructive hints tell the client what an operation does. They don’t enforce permissions. The bridge exposes no generic shell, file or keyboard input.
 
+## Control the sample inbox
+
+Start the window with `--mail --listen "$socket"` to try the built-in inbox. Or [start a trusted filter](experiments/mail-filter.md#try-it-in-a-pane) and add `--listen "$socket"` to that command. The three [Mail operations](../Rust/crates/lil-app/src/mail.rs) are available on the socket while the pane is open, even on another tab.
+
+| CLI command | MCP tool | Effect |
+| --- | --- | --- |
+| `mail status` | `mail_status` | Read the active revision, matching IDs, open message ID, build progress, failure and rollback availability. |
+| `mail select 1` | `mail_select` with `{"id":1}` | Open a message in the current result without changing the active tab. |
+| `mail rollback` | `mail_rollback` | Restore one previous successful result. Leave the file on disk unchanged. |
+
+The MCP client can opt in with `target/debug/lil --mcp "$socket" --mail`. At startup, the bridge asks whether the inbox is available. The usual 16 workspace tools are joined by three Mail tools only if that check succeeds. If the pane closes, calls fail and the next connection omits the Mail tools.
+
+These commands return no draft text, source paths or compiler diagnostics. A socket client cannot choose a file to run. A separate process with permission to write the trusted file can still change the code that runs when you save.
+
 On a logged-in Mac, run the [protocol checks](../Rust/crates/lil-app/tests/mcp.py) and the [end-to-end check](../Rust/crates/lil-app/tests/live.py) after building the app.
 
 ```sh

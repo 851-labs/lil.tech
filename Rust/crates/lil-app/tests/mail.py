@@ -8,6 +8,9 @@ import sys
 import tempfile
 import time
 
+sys.dont_write_bytecode = True
+from mcp import exchange, initialize, rpc
+
 
 WORK = 'pub fn matches(u: bool, s: &str) -> bool { u && s.ends_with("@work.example") }'
 UNREAD = 'pub fn matches(u: bool, _: &str) -> bool { u }'
@@ -55,7 +58,7 @@ def check(program, directory):
         initial = wait_for("initial filter", lambda r: r["revision"] > 0)
         assert initial == dict(ok=True, revision=1, pending=False, failed=False,
                                ids=[1, 4], selected=4, can_rollback=True), initial
-        for invalid in ("mail draft", "mail source", "mail select 99", "mail select 1 extra",
+        for invalid in ("mail draft", "mail source", "mail select 99", "mail select +1", "mail select 1 extra",
                         f"mail reload {other}", f"mail rollback {other}", f"mail status {other}"):
             command(invalid, ok=False)
         assert command("mail status") == initial
@@ -86,11 +89,30 @@ def check(program, directory):
         saved = wait_for("rename save", lambda r: r["revision"] > broad["revision"])
         assert saved == dict(broad, revision=saved["revision"], selected=4), saved
         assert command("status") == returned
+
+        start = [initialize(), rpc("notifications/initialized"), rpc("tools/list", 2)]
+        _, plain = exchange(path, start)
+        assert not any(t["name"].startswith("mail_") for t in plain["result"]["tools"])
+        _, listing, status, opened, reverted = exchange(path, [
+            *start, rpc("tools/call", 3, name="mail_status"),
+            rpc("tools/call", 4, name="mail_select", arguments={"id": 1}),
+            rpc("tools/call", 5, name="mail_rollback"),
+        ], mail=True)
+        assert len(listing["result"]["tools"]) == len(plain["result"]["tools"]) + 3
+        assert status["result"]["structuredContent"] == saved
+        assert opened["result"]["structuredContent"] == dict(saved, selected=1)
+        assert reverted["result"]["structuredContent"] == dict(restored, selected=1)
+        assert command("mail status") == reverted["result"]["structuredContent"]
+        assert command("status") == returned
+        command("pane select 1")
+        command("pane close")
+        command("mail status", ok=False)
+        assert exchange(path, start, mail=True)[1] == plain
         _, log = app.communicate(timeout=7)
         assert app.returncode == 0, log
         assert not path.exists(), "window left its socket behind"
         assert not list(directory.glob("lil-mail-*")), "worker files were left behind"
-        print("Mail reload, selection, inactive tab, failed edit, rollback and rename save passed.")
+        print("Mail reload, selection, inactive tab, failed edit, rollback, atomic save and live MCP passed.")
     finally:
         if app.poll() is None:
             app.kill()

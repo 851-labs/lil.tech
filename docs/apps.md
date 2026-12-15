@@ -24,7 +24,7 @@ For example, a mail client might expose three operations.
 | `save_filter` | Checks the filter’s version and write permission, then returns the new version. |
 | `send_message` | Requires a separate grant. A preview gets no access to this action. |
 
-An agent should be able to discover the available actions, inspect the current state and subscribe to changes. [Diri](https://github.com/cristicretu/diri/blob/d809808c9e739feead6ab33c74276dc0125dd1a3/diri-odin/src/mcp_diri.odin#L11-L29) has examples of tools for reading a session and splitting a pane. To test the UI itself, send pointer and keyboard events and check which action the app performs.
+Today the [sample inbox](commands.md#control-the-sample-inbox) exposes three operations. A click, `mail select 4` and the `mail_select` tool all open the same message. An agent can inspect state on demand. Subscribing to changes is still a design question. [Diri](https://github.com/cristicretu/diri/blob/d809808c9e739feead6ab33c74276dc0125dd1a3/diri-odin/src/mcp_diri.odin#L11-L29) has examples of tools for reading a session and splitting a pane.
 
 ## Checking the result
 

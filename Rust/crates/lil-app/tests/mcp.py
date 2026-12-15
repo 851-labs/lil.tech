@@ -21,8 +21,11 @@ def initialize(version="2025-11-25"):
                clientInfo={"name": "probe", "version": "1"})
 
 
-def exchange(path, frames):
-    result = subprocess.run([sys.argv[1], "--mcp", path], input=b"\n".join(frames) + b"\n",
+def exchange(path, frames, mail=False):
+    command = [sys.argv[1], "--mcp", path]
+    if mail:
+        command.append("--mail")
+    result = subprocess.run(command, input=b"\n".join(frames) + b"\n",
                             capture_output=True, check=True, timeout=8)
     rows = [json.loads(line) for line in result.stdout.splitlines()]
     assert all(row["jsonrpc"] == "2.0" for row in rows)
@@ -56,6 +59,18 @@ def protocols(path):
     assert unreachable["result"]["isError"] is True and unreachable["result"]["resultType"] == "complete"
 
 
+def against_host(path, listener, frames, replies, mail=False):
+    # Require exactly one connection per expected command, in order.
+    with ThreadPoolExecutor(1) as pool:
+        task = pool.submit(exchange, path, frames, mail)
+        for command, response in replies:
+            with listener.accept()[0] as peer:
+                peer.settimeout(3)
+                assert peer.makefile("rb").readline() == command.encode() + b"\n"
+                peer.sendall(json.dumps(response).encode() + b"\n")
+        return task.result()
+
+
 def calls(path, listener):
     frames = [rpc("tools/list", 0), initialize(), rpc("tools/list", 2),
               rpc("notifications/initialized"), rpc("tools/list", 3),
@@ -82,18 +97,9 @@ def calls(path, listener):
             {"direction": words[2]} if len(words) == 3 else {})
         frames.append(rpc("tools/call", 100 + i, name=name, arguments=args))
 
-    # One connection per validated tool. No notification or invalid request can reach this socket.
-    with ThreadPoolExecutor(1) as pool:
-        task = pool.submit(exchange, path, frames)
-        for command in commands:
-            with listener.accept()[0] as peer:
-                peer.settimeout(3)
-                assert peer.makefile("rb").readline() == command.encode() + b"\n"
-                response = json.dumps({"ok": command != "tab close", "command": command})
-                if command == "pane close":
-                    response = '{"ok":1}'
-                peer.sendall(response.encode() + b"\n")
-        rows = task.result()
+    replies = [(cmd, {"ok": 1} if cmd == "pane close" else
+                {"ok": cmd != "tab close", "command": cmd}) for cmd in commands]
+    rows = against_host(path, listener, frames, replies)
     assert len(rows) == 13 + len(invalid) + len(commands)
     assert [row["error"]["code"] for row in rows[:12] if "error" in row] == [
         -32602, -32602, -32601, -32602, -32602, -32700, -32600, -32700, -32700, -32600]
@@ -114,6 +120,52 @@ def calls(path, listener):
             assert result["structuredContent"] == json.loads(result["content"][0]["text"])
 
 
+def mail_tools(path, listener):
+    start = [initialize(), rpc("notifications/initialized"), rpc("tools/list", 2)]
+    query = [*start, rpc("tools/call", 3, name="mail_status")]
+    _, baseline, unknown = against_host(path, listener, query, [])
+    assert unknown["error"]["code"] == -32602
+    for probe in ({"ok": False, "error": "mail_disabled"}, {"ok": True},
+                  {"ok": 1, "revision": 1}, {"ok": True, "revision": False}):
+        _, listing, unknown = against_host(path, listener, query, [("mail status", probe)], mail=True)
+        assert listing == baseline and unknown["error"]["code"] == -32602
+
+    meta = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {}}
+    invalid = [("mail_status", {"path": "fixture"}), ("mail_rollback", {"source": "fixture"}),
+               ("mail_select", {"id": 4, "draft": "fixture"}), ("mail_select", {})]
+    invalid += [("mail_select", {"id": bad}) for bad in (True, 0, -1, 1.5, "4", 2**32)]
+    frames = [*start, rpc("tools/list", 3, _meta=meta), rpc("tools/call", 4, name="mail_reload"),
+              rpc("tools/call", name="mail_rollback")]
+    frames.extend(rpc("tools/call", 10 + i, name=name, arguments=args)
+                  for i, (name, args) in enumerate(invalid))
+    frames.extend([rpc("tools/call", 30, name="mail_status"),
+                   rpc("tools/call", 31, name="mail_select", arguments={"id": 4}, _meta=meta),
+                   rpc("tools/call", 32, name="mail_rollback")])
+    status = {"ok": True, "revision": 7, "ids": [1, 4]}
+    replies = [("mail status", {"ok": True, "revision": 0, "tools": ["mail_reload"]}),
+               ("mail status", status), ("mail select 4", {**status, "selected": 4}),
+               ("mail rollback", {"ok": False, "error": "no_previous_revision"})]
+    _, listing, modern, unknown, *calls = against_host(path, listener, frames, replies, mail=True)
+    tools = listing["result"]["tools"]
+    assert tools == modern["result"]["tools"] and tools[:-3] == baseline["result"]["tools"]
+    assert [tool["name"] for tool in tools[-3:]] == ["mail_status", "mail_select", "mail_rollback"]
+    for tool in tools[-3:]:
+        schema = tool["inputSchema"]
+        assert tool["annotations"]["readOnlyHint"] is (tool["name"] == "mail_status")
+        assert tool["annotations"]["destructiveHint"] is (tool["name"] == "mail_rollback")
+        assert schema["additionalProperties"] is False
+        assert schema["required"] == (["id"] if tool["name"] == "mail_select" else [])
+    assert tools[-2]["inputSchema"]["properties"]["id"]["type"] == "integer"
+    assert unknown["error"]["code"] == -32602
+    assert len(calls) == len(invalid) + 3
+    assert all(row["result"]["isError"] is True for row in calls[:-3])
+    for row, (_, expected) in zip(calls[-3:], replies[1:]):
+        result = row["result"]
+        assert result["isError"] is (not expected["ok"])
+        assert result["structuredContent"] == json.loads(result["content"][0]["text"]) == expected
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="lil-") as directory:
         path = str(Path(directory) / "socket")
@@ -123,4 +175,5 @@ if __name__ == "__main__":
             listener.listen()
             listener.settimeout(5)
             calls(path, listener)
-    print("MCP discovery, negotiation, validation and all 34 workspace commands passed.")
+            mail_tools(path, listener)
+    print("MCP discovery, negotiation, all 34 workspace commands and opt-in Mail tools passed.")
