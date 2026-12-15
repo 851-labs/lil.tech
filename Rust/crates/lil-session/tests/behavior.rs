@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use lil_layout::{Rect, TabId};
+use lil_layout::{Direction, PaneId, Rect, TabId};
 use lil_session::{Action, Session};
 
 const NEXT: Action = Action::NextTab { forward: true };
@@ -94,4 +94,98 @@ fn repeats_work_without_a_redraw_and_a_late_event_cannot_rewind_motion() {
     session.dispatch(start, NEXT);
     assert_eq!(session.time(), later);
     assert_eq!(session.workspace().active_tab(), TabId(5));
+}
+
+fn split() -> Session {
+    let mut session = Session::default();
+    session.set_bounds(
+        Rect::new(80., 0., 920., 36.),
+        Rect::new(4., 40., 992., 656.),
+    );
+    session.dispatch(Duration::ZERO, Action::Split(Direction::Right));
+    session
+}
+
+fn panes(session: &Session) -> Vec<(PaneId, Rect)> {
+    let frame = session.workspace().frame();
+    let content = frame.tabs[0].content.as_ref().unwrap();
+    content
+        .panes
+        .iter()
+        .map(|pane| (pane.id, pane.rect))
+        .collect()
+}
+
+#[test]
+fn interrupted_split_agrees_across_redraw_schedules() {
+    // Just before, on and after the 50 ms frame at 60 Hz, plus the original 65 ms case.
+    for micros in [32_000, 49_990, 50_000, 50_010, 65_000, 70_000, 85_000] {
+        let widths = RATES.map(|hz| {
+            let mut session = split();
+            let opening = session.workspace().focused_pane();
+            let close = Duration::from_micros(micros);
+            let end = Duration::from_millis(100);
+            let mut display = Display::new(Duration::ZERO, hz);
+            display.before(&mut session, close);
+            session.dispatch(close, Action::ClosePane);
+            display.before(&mut session, end);
+            session.advance_to(end);
+            let (_, rect) = panes(&session)
+                .into_iter()
+                .find(|(id, _)| *id == opening)
+                .unwrap();
+            rect.w
+        });
+        assert!(widths.iter().all(|&w| 0. < w && w < 992.));
+        let min = widths.into_iter().fold(f32::INFINITY, f32::min);
+        let max = widths.into_iter().fold(f32::NEG_INFINITY, f32::max);
+        assert!(max - min < 0.01, "Closed at {micros} µs, widths {widths:?}");
+    }
+}
+
+#[test]
+fn closing_a_pane_moves_focus_before_the_pane_disappears() {
+    let mut session = split();
+    let opening = session.workspace().focused_pane();
+    session.dispatch(Duration::from_millis(65), Action::ClosePane);
+    let focused = session.workspace().focused_pane();
+    assert_ne!(focused, opening);
+    assert_eq!(session.workspace().pane_ids(), [focused]);
+    assert!(panes(&session).iter().any(|(id, _)| *id == opening));
+    assert!(!session.advance_to(Duration::from_secs(2)));
+    assert_eq!(panes(&session).len(), 1);
+    assert_eq!(panes(&session)[0].0, focused);
+}
+
+#[test]
+fn reading_a_frame_twice_preserves_geometry_and_focus() {
+    let mut session = split();
+    session.advance_to(Duration::from_millis(65));
+    let snapshot = || {
+        let workspace = session.workspace();
+        (
+            workspace.active_tab(),
+            workspace.focused_pane(),
+            panes(&session),
+        )
+    };
+    let before = snapshot();
+    assert_eq!(before.2.len(), 2);
+    assert_eq!(before, snapshot());
+}
+
+#[test]
+fn repeats_follow_the_binding_even_when_motion_is_in_progress() {
+    let mut session = split();
+    let now = Duration::from_secs(1);
+    let focus = Action::FocusNext { forward: true };
+    session.dispatch(now, focus);
+    assert!(!session.repeat(now, focus));
+    assert!(session.repeat(now + Duration::from_secs(1), focus));
+    let now = session.time();
+    assert!(session.repeat(now, Action::Split(Direction::Down)));
+    assert_eq!(session.workspace().pane_ids().len(), 3);
+    session.dispatch(now, Action::ToggleZoom);
+    assert!(!session.repeat(now, Action::ToggleZoom));
+    assert!(session.workspace().is_zoomed());
 }

@@ -3,19 +3,13 @@
 
 #![forbid(unsafe_code)]
 
+mod action;
+
 use std::time::Duration;
 
 use lil_layout::{Rect, Workspace};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Action {
-    NewTab,
-    NextTab {
-        forward: bool,
-    },
-    /// The tab at this place in the tab bar, counting from zero.
-    GoToTab(usize),
-}
+pub use action::Action;
 
 #[derive(Default)]
 pub struct Session {
@@ -59,22 +53,10 @@ impl Session {
         if at > self.time {
             self.advance_to(at);
         }
-        if repeated {
-            let ready = match action {
-                Action::NewTab | Action::NextTab { .. } => self.workspace.shows_active_tab(),
-                Action::GoToTab(_) => false,
-            };
-            if !ready {
-                return false;
-            }
+        if repeated && !action.can_repeat(&self.workspace) {
+            return false;
         }
-        match action {
-            Action::NewTab => {
-                self.workspace.new_tab();
-            }
-            Action::NextTab { forward } => self.workspace.next_tab(forward),
-            Action::GoToTab(index) => self.workspace.go_to_tab(index),
-        }
+        action.apply(&mut self.workspace);
         true
     }
 }
