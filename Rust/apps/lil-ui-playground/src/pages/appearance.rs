@@ -182,6 +182,8 @@ ui.text(bottom, text, s.body, s.text,
         "Hard line breaks",
         58.,
         r#"let text = "First line\nSecond line";
+ui.monospace(source, text.escape_debug().to_string(),
+    s.body, s.secondary, Align::Left);
 ui.ellipsized_label(665, r, text, s.body,
     s.text, false, Align::Left);"#,
     ),
@@ -776,22 +778,15 @@ fn typography(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle
         }
         7 => {
             let [source, result] = row(area, 18., [Weight(1.), Weight(1.)]);
+            let text = "First line\nSecond line";
             ui.monospace(
                 source,
-                r"First line\nSecond line",
+                text.escape_debug().to_string(),
                 s.body,
                 s.secondary,
                 Align::Left,
             );
-            ui.ellipsized_label(
-                665,
-                result,
-                "First line\nSecond line",
-                s.body,
-                s.text,
-                false,
-                Align::Left,
-            );
+            ui.ellipsized_label(665, result, text, s.body, s.text, false, Align::Left);
         }
         _ => unreachable!(),
     }

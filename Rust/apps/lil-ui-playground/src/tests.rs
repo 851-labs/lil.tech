@@ -37,7 +37,10 @@ fn every_page_fits_at_the_minimum_size_and_across_resizes() {
             let cases = pages::cases(page);
             assert!(cases.len() >= 2);
             if (width, height) == DEFAULT {
-                assert!(rt.bounds(9010).is_some(), "{page:?} second case");
+                let last = cases[1].code.lines().count() as u32 - 1;
+                let line = rt.bounds(20_128 + last).unwrap();
+                assert_eq!(line.h, 18., "{page:?} second case");
+                assert!(line.bottom() + 10. <= height, "{page:?} second case");
             }
             for (index, case) in cases.iter().enumerate() {
                 let name = case.title;

@@ -169,6 +169,13 @@ pub fn draw(app: &Playground, ui: &mut Ui<Command>) {
             }
 
             let [heading, copy] = row(title, 12., [Weight(1.), Fixed(94.)]);
+            if i == index {
+                ui.fill(
+                    Rect::new(heading.x - 10., heading.y + 4., 3., 16.),
+                    s.accent,
+                    1.5,
+                );
+            }
             ui.ellipsized_label(base, heading, case.title, 16., s.text, true, Align::Left);
             if copy.y >= viewport.y && copy.bottom() <= viewport.bottom() {
                 let name = if app.copied == Some((app.page, i)) {

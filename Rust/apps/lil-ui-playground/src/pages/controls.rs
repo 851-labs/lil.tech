@@ -589,16 +589,19 @@ fn glass(app: &Playground, ui: &mut Ui<Command>, area: Rect, s: SystemStyle, ind
         1 => {
             material(ui, 184, bar, s, true);
             let slots = row(bar.inset(8.), 8., [Weight(1.); 3]);
-            for (i, (title, icon, selected)) in [
-                ("Favorite", "star", "star.fill"),
-                ("Like", "heart", "heart.fill"),
-                ("Bookmark", "bookmark", "bookmark.fill"),
+            for (i, (off, on)) in [
+                (("Favorite", "star"), ("Unfavorite", "star.fill")),
+                (("Like", "heart"), ("Unlike", "heart.fill")),
+                (
+                    ("Bookmark", "bookmark"),
+                    ("Remove bookmark", "bookmark.fill"),
+                ),
             ]
             .into_iter()
             .enumerate()
             {
                 let id = 185 + i as u32;
-                let name = if app.get(id) == 0 { icon } else { selected };
+                let (title, name) = if app.get(id) == 0 { off } else { on };
                 ui.system_button(
                     id,
                     slots[i],
@@ -750,6 +753,12 @@ mod tests {
             rt.input(NOW, Event::Input(input));
         }
         assert_eq!(element(&rt, 122).role, Role::Toggle { checked: true });
+        show(&mut rt, "Keyboard focus");
+        press(&mut rt, 125);
+        rt.input(NOW, Event::Input(Input::Tab { reverse: false }));
+        assert_eq!(rt.focused(), Some(126));
+        rt.input(NOW, Event::Input(Input::Space { repeated: false }));
+        assert_eq!(element(&rt, 126).role, Role::Toggle { checked: true });
     }
 
     #[test]
@@ -769,6 +778,12 @@ mod tests {
         show(&mut rt, "Five segments");
         press(&mut rt, 153);
         assert_eq!(rt.model().get(149), 4);
+        show(&mut rt, "Keyboard navigation");
+        press(&mut rt, 155);
+        rt.input(NOW, Event::Input(Input::Tab { reverse: false }));
+        assert!(!matches!(rt.focused(), Some(154..=156)));
+        rt.input(NOW, Event::Input(Input::Tab { reverse: true }));
+        assert_eq!(rt.focused(), Some(155));
     }
 
     #[test]
@@ -783,6 +798,27 @@ mod tests {
             assert!(rt.system_controls().widget(id).is_none());
             press(&mut rt, id);
             assert_eq!(rt.model().get(key), 1);
+        }
+    }
+
+    #[test]
+    fn glass_symbols_update_the_accessible_action_with_the_image() {
+        let mut rt = page(Page::Glass);
+        show(&mut rt, "Symbol buttons");
+        for (id, tooltip, image) in [
+            (185, "Unfavorite", "star.fill"),
+            (186, "Unlike", "heart.fill"),
+            (187, "Remove bookmark", "bookmark.fill"),
+        ] {
+            let original = element(&rt, id).label.clone();
+            press(&mut rt, id);
+            assert_eq!(element(&rt, id).label, tooltip);
+            assert_eq!(
+                rt.system_controls().widget(id),
+                Some(Widget::Button(ButtonFace::Symbol(image)))
+            );
+            press(&mut rt, id);
+            assert_eq!(element(&rt, id).label, original);
         }
     }
 

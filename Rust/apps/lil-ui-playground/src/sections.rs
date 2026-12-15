@@ -46,6 +46,16 @@ impl Sections {
         self.offset = y.min(self.limit(page));
     }
 
+    pub fn reveal(&mut self, page: Page, index: usize) {
+        let cases = pages::cases(page);
+        let start: f32 = cases[..index].iter().map(|c| c.stride()).sum();
+        let end = start + cases[index].stride();
+        self.index = index;
+        if start < self.offset || end > self.offset + self.viewport.h {
+            self.jump(page, index);
+        }
+    }
+
     pub fn scroll_to(&mut self, page: Page, offset: f32) {
         let limit = self.limit(page);
         if limit <= 0. || !offset.is_finite() {

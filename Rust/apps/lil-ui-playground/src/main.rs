@@ -156,7 +156,12 @@ impl Playground {
     fn filter(&mut self, query: &str) -> Result<(), String> {
         single_line(query)?;
         query.clone_into(&mut self.query);
-        if !self.page.matches(query) {
+        if let Some(page) = Page::ALL
+            .into_iter()
+            .find(|page| page.name().eq_ignore_ascii_case(query.trim()))
+        {
+            self.page = page;
+        } else if !self.page.matches(query) {
             let first = self.visible().next();
             if let Some(page) = first {
                 self.page = page;
@@ -441,8 +446,11 @@ impl App for Playground {
             }
             Event::Submit(FIND) if self.page.matches(&self.query) => self.open(self.page),
             Event::Submit(text::SEARCH) => return self.search_result(Key::Enter),
-            Event::Submit(text::FIELD) => self.focus = Some(text::STYLED),
-            Event::Submit(text::STYLED) => self.focus = Some(text::FIELD),
+            Event::Submit(id @ (text::FIELD | text::STYLED)) => {
+                self.sections
+                    .reveal(self.page, usize::from(*id == text::FIELD));
+                self.focus = Some(self.primary_focus());
+            }
             Event::Key(key) if key.key == Key::Escape => {
                 if cx.focused == Some(text::SEARCH) && !self.search.is_empty() {
                     return self.update(Command::ClearSearch).is_ok();
