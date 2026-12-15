@@ -1,7 +1,7 @@
 //! The only part of lil-ui that calls a particular operating system.
 mod paragraph;
 
-use super::Window;
+use super::{Window, live::Live};
 use crate::{App, Event, Input, Key, KeyPress, Role, Runtime, Scene};
 use lil_macos::{
     access::{self, ViewControl},
@@ -23,13 +23,14 @@ pub(super) fn run<A: App>(
             let scene = rt.frame(Duration::ZERO, false, Some(paragraph::paint));
             return render(scene, scale);
         }
-        ["--smoke", duration] => Mode::Smoke(
+        [.., "--smoke", duration] => Mode::Smoke(
             duration
                 .parse()
                 .map_err(|_| "expected --smoke followed by a positive duration in milliseconds")?,
         ),
         _ => Mode::Interactive,
     };
+    let live = Live::start::<A>(args, window::wake)?;
     let bounds = rt.ui.bounds();
     WindowOptions::new(options.title, bounds.w, bounds.h)
         .min_size(options.minimum.0, options.minimum.1)
@@ -38,6 +39,7 @@ pub(super) fn run<A: App>(
             &mut Host {
                 app: rt,
                 origin: None,
+                live,
             },
             mode,
         )
@@ -46,6 +48,7 @@ pub(super) fn run<A: App>(
 struct Host<A: App> {
     app: Runtime<A>,
     origin: Option<Duration>,
+    live: Option<Live>,
 }
 
 impl<A: App> Host<A> {
@@ -61,6 +64,14 @@ impl<A: App> window::Window for Host<A> {
         let at = self.elapsed(at);
         let rt = &mut self.app;
         rt.set_reduced_motion(reduce_motion);
+        // The first resize also services any call queued before the window
+        // was ready to receive wake notifications.
+        if matches!(input, Native::Wake | Native::Resize { .. })
+            && let Some(live) = &self.live
+            && live.dispatch(rt, at, window::editor_is_composing())
+        {
+            editors(rt);
+        }
         let drag = matches!(input, Native::Press { y, .. } if y < 32.);
         // A delayed arrow or Escape from the previous focus owner must not
         // become a shortcut in the current document.
@@ -273,6 +284,7 @@ mod tests {
         let mut host = Host {
             app: Runtime::new(Timer::default(), 100., 80.),
             origin: None,
+            live: None,
         };
         let uptime = Duration::from_secs(48_000);
         host.input(uptime, Native::Cancel, false);

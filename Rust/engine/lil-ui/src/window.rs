@@ -1,11 +1,15 @@
 use crate::{App, Catalog, Event, Runtime};
 use std::time::Duration;
 
+#[cfg(any(test, all(feature = "native", target_os = "macos")))]
+mod live;
 #[cfg(all(feature = "native", target_os = "macos"))]
 mod macos;
 
 /// A standalone app entry point. `--headless`, `--mcp` and `--inspect` work
 /// without a window server. Each invocation owns its own model.
+/// Only --live-cli and --live-mcp connect stdio to the interactive window.
+/// Closing stdin leaves the window running. Closing the window ends the app.
 #[derive(Clone, Debug)]
 pub struct Window<'a> {
     title: &'a str,
@@ -98,15 +102,23 @@ impl<'a> Window<'a> {
             }
             ["--help"] | ["-h"] => {
                 println!(
-                    "{} [--size WIDTH HEIGHT] [--action 'ID [TEXT]']... [--headless | --mcp | --inspect | --smoke MS | --render [1|2]]",
+                    "{} [--size WIDTH HEIGHT] [--action 'ID [TEXT]']... [--headless | --mcp | --inspect | --live-cli | --live-mcp | --smoke MS | --render [1|2]]",
                     self.title
                 );
                 println!(
                     "Read one action per line in headless mode. Use list to discover actions and status to inspect the model."
                 );
+                println!(
+                    "Use --live-cli or --live-mcp for stdio on the running window. Append --smoke MS for an invisible timed run."
+                );
                 Ok(())
             }
-            [] | ["--smoke", _] | ["--render"] | ["--render", "1" | "2"] => {
+            []
+            | ["--smoke", _]
+            | ["--render"]
+            | ["--render", "1" | "2"]
+            | ["--live-cli" | "--live-mcp"]
+            | ["--live-cli" | "--live-mcp", "--smoke", _] => {
                 #[cfg(all(feature = "native", target_os = "macos"))]
                 {
                     macos::run(self, runtime, &args)
