@@ -1,0 +1,187 @@
+//! AppKit supplies the same monotonic clock for input and drawing.
+
+use std::num::NonZeroU32;
+use std::time::Duration;
+
+use lil_layout::Axis;
+use lil_macos::window::{self, Cursor, Input, Mode, Response, Window};
+use lil_scene::Scene;
+
+use crate::scene::Hit;
+use crate::view::{Pointer, View};
+
+pub fn open(demo: bool, smoke: Option<NonZeroU32>) -> Result<(), String> {
+    let (width, height) = if demo { (820., 560.) } else { (1040., 680.) };
+    let lead = demo.then_some(if smoke.is_some() { 0. } else { 4. });
+    let mut app = App::new(View::new(width, height, lead));
+    window::run(
+        &mut app,
+        width,
+        height,
+        smoke.map_or(Mode::Interactive, Mode::Smoke),
+    )?;
+    if smoke.is_some() {
+        eprintln!(
+            "Frames drawn {}. Active tab {}, focused pane {}.",
+            app.frames,
+            app.view.session.selection().active_tab.0,
+            app.view.session.selection().focused_pane.0
+        );
+    }
+    Ok(())
+}
+
+struct App {
+    view: View,
+    last: Option<Duration>,
+    frames: usize,
+}
+
+impl App {
+    fn new(view: View) -> Self {
+        Self {
+            view,
+            last: None,
+            frames: 0,
+        }
+    }
+
+    /// A key between draws accounts for time up to the key. The next draw
+    /// only consumes the remainder. Long stalls leave some animation to see,
+    /// but dragging needs the whole interval to measure release velocity.
+    fn advance(&mut self, at: Duration) -> bool {
+        let previous = self.last.unwrap_or(at);
+        self.last = Some(at.max(previous));
+        let elapsed = at.saturating_sub(previous);
+        let dt = if self.view.session.workspace().held_tab().is_some() {
+            elapsed
+        } else {
+            elapsed.min(Duration::from_millis(50))
+        };
+        self.view.step(dt.as_secs_f32())
+    }
+
+    fn pause(&mut self, moving: bool) {
+        if !moving && !self.view.session.has_pointer_capture() {
+            self.last = None;
+        }
+    }
+}
+
+impl Window for App {
+    fn input(&mut self, at: Duration, input: Input, reduce_motion: bool) -> Response {
+        self.view.reduce_motion = reduce_motion;
+        let moving = self.advance(at);
+        let mut reply = Response::default();
+        let view = &mut self.view;
+        let changed = match input {
+            Input::Key {
+                key,
+                modifiers,
+                repeated,
+            } => {
+                reply.handled = view.key(key, modifiers, repeated);
+                reply.handled
+            }
+            Input::Press { x, y } => {
+                reply.drag_window = view.hit(x, y) == Hit::TitleBar;
+                view.pointer(Pointer::Press, x, y)
+            }
+            Input::Move { x, y, pressed } => {
+                if let Hit::Divider(divider) = view.hit(x, y) {
+                    reply.cursor = match divider.axis {
+                        Axis::Horizontal => Cursor::Column,
+                        Axis::Vertical => Cursor::Row,
+                    };
+                }
+                view.pointer(Pointer::Move { pressed }, x, y)
+            }
+            Input::Release { x, y } => view.pointer(Pointer::Release, x, y),
+            Input::Cancel => view.cancel(),
+            Input::Resize { width, height } => {
+                view.resize(width, height);
+                true
+            }
+            Input::MotionPreference => true,
+            Input::Wake => false,
+        };
+        reply.redraw = moving || changed;
+        self.pause(reply.redraw);
+        reply
+    }
+
+    fn frame(&mut self, at: Duration, width: f32, height: f32) -> (Scene, bool) {
+        self.view.resize(width, height);
+        let more = self.advance(at);
+        self.pause(more);
+        self.frames += 1;
+        (self.view.draw(), more)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::CMD;
+
+    fn ms(v: u64) -> Duration {
+        Duration::from_millis(v)
+    }
+
+    fn key(c: char) -> Input {
+        Input::Key {
+            key: c as u32,
+            modifiers: CMD,
+            repeated: false,
+        }
+    }
+
+    #[test]
+    fn a_key_between_frames_only_consumes_its_share_of_elapsed_time() {
+        let mut app = App::new(View::new(820., 560., None));
+        assert!(!app.frame(ms(0), 820., 560.).1);
+        assert!(app.input(ms(1000), key('d'), false).redraw);
+        assert!(app.frame(ms(1050), 820., 560.).1);
+        assert!(app.input(ms(1065), key('w'), false).handled);
+        assert_eq!(app.view.session.time().as_millis(), 65);
+        app.frame(ms(1067), 820., 560.);
+        assert_eq!(app.view.session.time().as_millis(), 67);
+        app.frame(ms(2000), 820., 560.);
+        assert_eq!(app.view.session.time().as_millis(), 117);
+        app.input(ms(2000), Input::MotionPreference, true);
+        assert!(!app.frame(ms(2016), 820., 560.).1);
+        assert!(app.last.is_none());
+    }
+
+    #[test]
+    fn an_idle_drag_keeps_elapsed_time_until_the_pointer_is_cancelled() {
+        let mut app = App::new(View::new(820., 560., None));
+        let press = Input::Press { x: 108., y: 18. };
+        app.input(ms(0), press, false);
+        let drag = Input::Move {
+            x: 144.,
+            y: 18.,
+            pressed: true,
+        };
+        app.input(ms(10), drag, false);
+        assert!(app.view.session.workspace().held_tab().is_some());
+        app.frame(ms(20), 820., 560.);
+        app.input(ms(1020), Input::Cancel, false);
+        assert_eq!(app.view.session.time().as_millis(), 1020);
+        assert!(app.view.session.workspace().held_tab().is_none());
+        assert!(!app.view.session.has_pointer_capture());
+    }
+
+    #[test]
+    fn window_drag_and_resize_do_not_create_extra_panes() {
+        let mut app = App::new(View::new(820., 560., None));
+        let press = Input::Press { x: 760., y: 20. };
+        assert!(app.input(ms(0), press, false).drag_window);
+        let (scene, more) = app.frame(ms(10), 1000., 600.);
+        assert!(!more);
+        assert_eq!(scene.viewport().w, 1000.);
+        assert_eq!(scene.viewport().h, 600.);
+        assert!(!app.input(ms(20), key('q'), false).handled);
+        assert_eq!(app.view.session.workspace().pane_ids().len(), 1);
+    }
+}

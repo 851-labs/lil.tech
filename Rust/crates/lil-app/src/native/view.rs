@@ -60,6 +60,21 @@ impl View {
         view
     }
 
+    pub fn resize(&mut self, width: f32, height: f32) {
+        if (self.width, self.height) != (width, height) {
+            self.width = width;
+            self.height = height;
+            let (bar, content) = scene::bounds(width, height);
+            self.session.set_bounds(bar, content);
+        }
+    }
+
+    pub fn cancel(&mut self) -> bool {
+        self.cursor = None;
+        let hovered = std::mem::take(&mut self.overlay.hover) != Hit::None;
+        self.session.cancel_pointer(self.session.time()) || hovered
+    }
+
     fn toggle_demo(&mut self, lead: f32) {
         self.demo = if self.demo.is_some() {
             None

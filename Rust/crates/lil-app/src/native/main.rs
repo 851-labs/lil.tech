@@ -3,6 +3,8 @@
 mod commands;
 #[path = "../demo.rs"]
 mod demo;
+#[cfg(target_os = "macos")]
+mod host;
 mod offscreen;
 mod scene;
 mod theme;
@@ -13,10 +15,20 @@ fn run() -> Result<(), String> {
     use lil_macos::Renderer;
     use std::io::{self, Write};
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let mut args = args.iter().map(String::as_str).peekable();
-    let usage = "usage: lil-native --render [demo|tabs|hold] [--scale 1|2]";
-    if args.next() != Some("--render") {
-        return Err(usage.into());
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let usage = "usage: lil-native [--demo] [--smoke MS] | --render [demo|tabs|hold] [--scale 1|2]";
+    let mut args = args.into_iter().peekable();
+    if args.next_if_eq(&"--render").is_none() {
+        let demo = args.next_if_eq(&"--demo").is_some();
+        let smoke = if args.next_if_eq(&"--smoke").is_some() {
+            Some(args.next().and_then(|s| s.parse().ok()).ok_or(usage)?)
+        } else {
+            None
+        };
+        if args.next().is_some() {
+            return Err(usage.into());
+        }
+        return host::open(demo, smoke);
     }
     let name = args.next_if(|arg| !arg.starts_with('-'));
     let scene = offscreen::Scene::named(name).ok_or(usage)?;
