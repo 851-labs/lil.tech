@@ -147,6 +147,17 @@ impl Buttons {
         self.focused
     }
 
+    /// Give an enabled target keyboard focus without activating it. A focus
+    /// change cancels any pending click. Invalid requests leave focus alone.
+    pub fn focus(&mut self, id: u32) -> bool {
+        if !self.enabled(id) {
+            return false;
+        }
+        self.focused = Some(id);
+        self.capture = None;
+        true
+    }
+
     /// Capture persists while dragging outside, until release or cancellation.
     pub fn captured(&self) -> Option<u32> {
         self.capture

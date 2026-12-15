@@ -19,6 +19,30 @@ fn pointer(x: f32, pressed: bool) -> Event {
 }
 
 #[test]
+fn a_focus_request_never_clicks_the_previous_or_new_target() {
+    let mut b = buttons();
+    b.input(DOWN);
+    assert!(!b.focus(0));
+    assert_eq!(b.captured(), Some(A.id));
+    assert!(b.focus(B.id));
+    assert_eq!(b.captured(), None);
+    assert_eq!(b.input(UP).activated, None);
+    assert_eq!(b.focused(), Some(B.id));
+    b.reconcile(
+        &[
+            Target {
+                disabled: true,
+                ..A
+            },
+            B,
+        ],
+        WINDOW,
+    );
+    assert!(!b.focus(A.id));
+    assert_eq!(b.focused(), Some(B.id));
+}
+
+#[test]
 fn capture_survives_drag_out_and_back_and_release_fires_once() {
     let mut b = buttons();
     assert!(b.input(pointer(2., false)).redraw);
