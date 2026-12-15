@@ -1,5 +1,7 @@
 [package]
 name = "lil-ui"
+description = "Build native apps with stock or custom controls and a headless runtime"
+repository.workspace = true
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -53,6 +53,7 @@ members = ["engine/*"]
 version = "0.0.0"
 edition = "2024"
 license = "Apache-2.0"
+repository = "https://github.com/851-labs/lil.tech"
 publish = false
 [workspace.lints.clippy]
 [workspace.dependencies]
