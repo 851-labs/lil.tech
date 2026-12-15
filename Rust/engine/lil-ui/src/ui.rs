@@ -651,23 +651,27 @@ impl<A> Ui<A> {
                             if editor.multiline {
                                 let line_height = style.size * 1.35;
                                 let area = Rect::new(r.x + 20., r.y + 16., r.w - 40., r.h - 32.);
-                                if let Some(draw) = &mut options.paragraph {
-                                    s.with_clip(area, |s| {
-                                        draw(s, area, value, style.size, color, line_height)
-                                    });
-                                    return;
-                                }
-                                let mut line = Rect {
-                                    h: line_height,
-                                    ..area
-                                };
-                                for t in value.lines() {
-                                    if line.y >= r.bottom() {
-                                        break;
+                                s.with_clip(area, |s| {
+                                    if let Some(draw) = &mut options.paragraph {
+                                        return draw(
+                                            s,
+                                            area,
+                                            value,
+                                            style.size,
+                                            color,
+                                            line_height,
+                                        );
                                     }
-                                    s.text(line, t, style.size, color, false, Align::Left);
-                                    line.y += line_height;
-                                }
+                                    for (index, t) in value.lines().enumerate() {
+                                        let y = index as f32 * line_height;
+                                        if y + line_height > area.h {
+                                            break;
+                                        }
+                                        let line =
+                                            Rect::new(area.x, area.y + y, area.w, line_height);
+                                        s.text(line, t, style.size, color, false, Align::Left);
+                                    }
+                                });
                             } else {
                                 s.text(
                                     r.inset(8.),

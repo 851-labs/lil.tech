@@ -139,3 +139,43 @@ fn paragraph_painters_see_only_the_text_the_host_needs_to_paint() {
         ["needle", "First draft", "Second draft"]
     );
 }
+
+#[test]
+fn portable_previews_fit_whole_lines_before_applying_the_parent_clip() {
+    struct Draft(&'static str);
+
+    impl App for Draft {
+        type Action = ();
+
+        fn view(&self, ui: &mut Ui<()>) {
+            let bounds = ui.bounds();
+            ui.with_clip(Rect::new(0., 20., bounds.w, bounds.h), |ui| {
+                ui.editor(1, bounds, self.0, "Write");
+            });
+        }
+
+        fn update(&mut self, _: ()) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    // Each 21.6 point line must fit between the two 16 point insets.
+    for (h, count) in [(28., 0), (53., 0), (54., 1), (75., 1), (76., 2)] {
+        let mut rt = Runtime::new(Draft("One\nTwo\nThree"), 200., h);
+        let frame = rt.draw(NOW);
+        assert_eq!(lines(&frame), ["One", "Two"][..count], "height {h}");
+        if count > 0 {
+            let Command::Text(first) = &frame.commands()[1] else {
+                panic!("expected a line")
+            };
+            assert_eq!((first.bounds.x, first.bounds.y), (20., 16.));
+            assert_eq!(first.clip.y, 20.);
+        }
+    }
+    let mut empty = Runtime::new(Draft(""), 200., 45.);
+    assert!(lines(&empty.draw(NOW)).is_empty());
+    assert_eq!(
+        empty.native_editors().document.unwrap().bounds,
+        Rect::new(0., 20., 200., 25.)
+    );
+}
