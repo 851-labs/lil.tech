@@ -6,11 +6,9 @@ use std::ops::Range;
 use std::path::Path;
 
 use crate::{LiveFilter, MESSAGES};
-use lil_layout::PaneId;
 use lil_macos::Paragraph;
 use lil_macos::window::{self, Edit, TextField};
 use lil_scene::Rect;
-use lil_session::control::Reply;
 
 mod paint;
 #[cfg(test)]
@@ -64,8 +62,13 @@ struct Targets {
     rollback: Option<Rect>,
 }
 
+/// Result of an inbox command. Only the host can request a new frame.
+pub struct Reply {
+    pub json: String,
+    pub redraw: bool,
+}
+
 pub struct Mail {
-    pub pane: PaneId,
     selected: u8,
     letters: [Letter; MESSAGES.len()],
     paragraph: Option<Paragraph>,
@@ -75,9 +78,8 @@ pub struct Mail {
 }
 
 impl Mail {
-    pub fn new(pane: PaneId, source: Option<&Path>) -> Self {
+    pub fn new(source: Option<&Path>) -> Self {
         Self {
-            pane,
             selected: 4,
             letters: Default::default(),
             paragraph: None,
@@ -189,8 +191,7 @@ impl Mail {
 
     pub fn field(&self) -> Option<TextField<'_>> {
         Some(TextField {
-            // ID 1 is the command palette. A different letter gets its own draft.
-            id: NonZeroU32::new(1 + u32::from(self.selected))?,
+            id: NonZeroU32::new(u32::from(self.selected))?,
             bounds: self.targets.reply?,
             initial: &self.letters[self.index()].draft,
             placeholder: "Write a reply…",

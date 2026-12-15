@@ -4,9 +4,6 @@ use lil_macos::Paragraph;
 use lil_macos::access::Control;
 use lil_scene::{Align, Color, Rect, Scene};
 
-#[cfg(test)]
-mod timing;
-
 struct Message {
     name: &'static str,
     initials: &'static str,
@@ -335,7 +332,7 @@ impl Mail {
         let reply = Rect::new(x, bottom - 42., w, 42.);
         let end = reply.y - if large { 44. } else { 8. };
         self.targets.body = Rect::new(x, start, w, (end - start).max(0.));
-        self.body(p, message);
+        self.body(p);
         if large {
             let caption = Rect::new(x, reply.y - 29., w, 25.);
             p.label(caption, "Reply", 12., DIM, true, Align::Left);
@@ -367,7 +364,17 @@ impl Mail {
         }
     }
 
-    fn body(&mut self, p: &mut Paint<'_>, message: &Message) {
+    /// The last layout of the selected message, in local coordinates.
+    pub fn message_layout(&self) -> Option<&Paragraph> {
+        self.paragraph.as_ref()
+    }
+
+    /// Lay out the selected message at a given width without changing the reader.
+    pub fn measure_message(&self, width: f32) -> Option<Paragraph> {
+        Paragraph::new(MESSAGES_UI[self.index()].body, width, SIZE, false, LEADING)
+    }
+
+    fn body(&mut self, p: &mut Paint<'_>) {
         let bounds = self.targets.body;
         if bounds.h <= 0. {
             return;
@@ -377,7 +384,7 @@ impl Mail {
             .as_ref()
             .is_none_or(|v| v.lines()[0].bounds.w != bounds.w)
         {
-            self.paragraph = Paragraph::new(message.body, bounds.w, SIZE, false, LEADING);
+            self.paragraph = self.measure_message(bounds.w);
         }
         let Some(text) = &self.paragraph else { return };
         let i = self.index();

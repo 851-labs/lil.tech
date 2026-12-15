@@ -1,7 +1,8 @@
 //! Compare CPU scene construction at changing and fixed widths.
-//! Run with `cargo test --release -p lil-mail --features pane mail_resize_cost -- --ignored --nocapture`.
+//! Run with `cargo test --release -p lil-app mail_resize_cost -- --ignored --nocapture`.
 
-use super::*;
+use lil_mail::pane::Mail;
+use lil_scene::{Rect, Scene};
 use lil_session::Session;
 use std::time::Duration;
 use std::{hint::black_box, time::Instant};
@@ -25,9 +26,10 @@ fn mail_resize_cost() {
     let mut changes = 0;
     // Use the same pane area the window provides at 1040 × 680 points.
     let mut session = Session::default();
-    session.set_bounds(Rect::default(), Rect::new(6., 42., 1028., 632.));
+    let (bar, area) = crate::viewport::bounds(1040., 680.);
+    session.set_bounds(bar, area);
     let inbox = session.selection().focused_pane;
-    let mut mail = Mail::new(inbox, None);
+    let mut mail = Mail::new(None);
     let frame_time = Duration::from_secs_f64(1. / 120.);
     let bounds = |session: &Session| {
         session.workspace().frame().tabs[0]
@@ -47,10 +49,10 @@ fn mail_resize_cost() {
         scene
     };
     draw(&mut mail, bounds(&session), true);
-    let body = MESSAGES_UI[mail.index()].body;
+    let bytes = mail.message_layout().unwrap().text().len();
+    let width_of = |mail: &Mail| mail.message_layout().unwrap().lines()[0].bounds.w;
     let breaks = |m: &Mail| {
-        m.paragraph
-            .as_ref()
+        m.message_layout()
             .unwrap()
             .lines()
             .iter()
@@ -66,11 +68,11 @@ fn mail_resize_cost() {
             let more = session.advance_to(session.time() + frame_time);
             let rect = bounds(&session);
             let focused = session.selection().focused_pane == inbox;
-            let before = mail.targets.body.w;
+            let before = width_of(&mail);
             let t = Instant::now();
             let scene = black_box(draw(&mut mail, rect, focused));
             let dt = t.elapsed().as_nanos();
-            let width = mail.targets.body.w;
+            let width = width_of(&mail);
             // The second draw reuses the layout from the first at the same instant.
             let t = Instant::now();
             let repeat = black_box(draw(&mut mail, rect, focused));
@@ -119,11 +121,11 @@ fn mail_resize_cost() {
     // Time layout separately using exactly the same sequence of widths.
     for w in widths {
         let t = Instant::now();
-        let text = black_box(Paragraph::new(body, w, SIZE, false, LEADING).unwrap());
+        let text = black_box(mail.measure_message(w).unwrap());
         layout.push(t.elapsed().as_nanos());
         black_box(text);
     }
-    eprintln!("{} bytes, {changes} frames changed wrapping", body.len());
+    eprintln!("{bytes} bytes, {changes} frames changed wrapping");
     stats("Repeat at same width", same);
     stats("Focus only", focus);
     stats("Changed width", reflow);

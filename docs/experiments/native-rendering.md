@@ -41,20 +41,20 @@ The [paragraph test](../../Rust/crates/lil-macos/tests/paragraph.rs) finds the w
 
 When you press the shortcut to shrink the inbox by 48 points, its width changes over 62 frames in our 120 Hz simulation. The line breaks in Dani’s message change on just four of those frames. Moving focus to another pane leaves the width unchanged, so the inbox can reuse the paragraph.
 
-Run the [timing test](../../Rust/examples/lil-mail/src/pane/paint/timing.rs) from `Rust/`.
+Run the [timing test](../../Rust/crates/lil-app/src/mail/timing.rs) from `Rust/`. The desktop supplies the changing widths. The timer covers the inbox alone.
 
 ```sh
-cargo test --release --locked --offline -p lil-mail --features pane mail_resize_cost -- --ignored --nocapture
+cargo test --release --locked --offline -p lil-app mail_resize_cost -- --ignored --nocapture
 ```
 
 The test uses a 1040 × 680 window and a 318-byte message. After one warm-up cycle it resizes, changes focus and zooms ten times. It draws the inbox twice at the same instant and checks that both versions match. It then times paragraph creation separately at the same widths.
 
 | CPU work on an M4 Max, macOS 27.2.1 | Samples | Median | 95th percentile |
 | --- | ---: | ---: | ---: |
-| Prepare the inbox after a width change | 3,040 | 169 µs | 205 µs |
-| Prepare it again at the same width | 3,040 | 0.58 µs | 1.00 µs |
-| Change focus at a fixed width | 1,700 | 0.50 µs | 0.63 µs |
-| Create just the paragraph in a separate pass | 3,040 | 166 µs | 196 µs |
+| Prepare the inbox after a width change | 3,040 | 169 µs | 202 µs |
+| Prepare it again at the same width | 3,040 | 0.63 µs | 1.04 µs |
+| Change focus at a fixed width | 1,700 | 0.54 µs | 0.67 µs |
+| Create just the paragraph in a separate pass | 3,040 | 168 µs | 199 µs |
 
 The line breaks changed 510 times in 3,040 width changes. Reusing the previous layout whenever the line count stays the same would miss the one-point change in the [word selection example](#clicking-a-word-after-a-resize).
 

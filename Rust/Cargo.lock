@@ -37,10 +37,8 @@ dependencies = [
 name = "lil-mail"
 version = "0.0.0"
 dependencies = [
- "lil-layout",
  "lil-macos",
  "lil-scene",
- "lil-session",
 ]
 
 [[package]]

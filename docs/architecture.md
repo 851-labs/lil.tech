@@ -2,7 +2,7 @@
 
 # Crates and modules
 
-The session, layout and springs all run without a window. Layout and the drawing commands share one rectangle type, so the renderer can draw another app without taking a dependency on the multiplexer.
+[lil-session](../Rust/crates/lil-session/src/lib.rs) and [lil-layout](../Rust/crates/lil-layout/src/lib.rs) implement the desktop. They can run without a window so the keyboard, CLI, MCP and tests can all use the same workspace behavior. An app that only needs to draw can use [lil-scene](../Rust/crates/lil-scene/src/lib.rs) and [lil-macos](../Rust/crates/lil-macos/src/lib.rs) on their own.
 
 I’d use **modules** to separate code that changes for different reasons. I’d make a **crate** when another program needs to use that code on its own, or when we want Cargo to enforce which dependencies it can use.
 
@@ -36,6 +36,8 @@ window          input and time     tabs and panes     springs
 The session owns a `Workspace` and decides when to issue each operation. Layout decides what the operation does to the panes. A script can select a tab without caring how fast someone can hold down a key.
 
 The [mail pane](experiments/mail-filter.md) is the first app that draws inside a pane. It keeps its draft and scroll position when you change tabs. [lil-mail](../Rust/examples/lil-mail/src/lib.rs) builds a single edited file on a worker thread. When the result arrives, the window checks that the pane is still open before accepting it.
+
+The [desktop](../Rust/crates/lil-app/src/mail.rs) knows which pane holds the inbox. It passes a rectangle and focus state to Mail and keeps its editor IDs separate from the command palette. [Mail](../Rust/examples/lil-mail/src/pane.rs) owns its messages and returns its own command results. Run `cargo tree -p lil-mail --features pane` on macOS. The full tree has just Mail, macOS, scene and geometry.
 
 The `mail-demo` feature on `lil-app` is enabled by default so `--mail` works in a fresh checkout. Run `cargo tree -p lil-app --no-default-features -e normal` to see what ships in a build without the example.
 

@@ -11,7 +11,7 @@ fn draw(mail: &mut Mail, bounds: Rect) -> Scene {
 }
 
 fn mailbox(w: f32, h: f32) -> (Mail, Rect) {
-    let mut mail = Mail::new(PaneId(1), None);
+    let mut mail = Mail::new(None);
     let bounds = Rect::new(0., 0., w, h);
     draw(&mut mail, bounds);
     (mail, bounds)
