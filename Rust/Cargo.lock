@@ -15,6 +15,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "lil-arrange"
+version = "0.0.0"
+dependencies = [
+ "lil-geometry",
+]
+
+[[package]]
 name = "lil-geometry"
 version = "0.0.0"
 
