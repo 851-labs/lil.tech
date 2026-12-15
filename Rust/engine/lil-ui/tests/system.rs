@@ -1,6 +1,6 @@
 use lil_ui::{
-    App, ButtonFace, Control, Decoration, DrawOptions, Event, Input, Rect, Role, Runtime,
-    SystemStyle, Ui, Widget, scene::Command,
+    Action, App, ButtonFace, Control, Decoration, DrawOptions, Event, Input, Key, KeyPress, Rect,
+    Role, Runtime, SystemStyle, Ui, Widget, scene::Command,
 };
 use std::time::Duration;
 
@@ -8,6 +8,7 @@ struct Form(u32);
 
 impl App for Form {
     type Action = u32;
+    const ACTIONS: &'static [Action<u32>] = &[Action::new("blue", "Choose Blue", 2)];
 
     fn view(&self, ui: &mut Ui<u32>) {
         let row = |y| Rect::new(10., y, 200., 30.);
@@ -25,6 +26,7 @@ impl App for Form {
                 ButtonFace::Push,
             );
         });
+        ui.custom(8, row(225.), Control::button("Custom", 8), |_, _| {});
     }
 
     fn update(&mut self, value: u32) -> Result<(), String> {
@@ -84,4 +86,127 @@ fn reducing_transparency_retires_the_glass_background() {
         ..Default::default()
     }));
     assert!(rt.system_controls().decorations().is_empty());
+}
+
+#[test]
+fn a_hosted_group_has_one_tab_stop_that_follows_the_selection() {
+    let now = Duration::ZERO;
+    let mut rt = Runtime::new(Form(3), 220., 220.);
+    rt.set_system_style(Some(SystemStyle::default()));
+    let tab = |rt: &mut Runtime<Form>, reverse, expected| {
+        let key = KeyPress {
+            shift: reverse,
+            ..KeyPress::new(Key::Tab)
+        };
+        assert!(rt.input(now, Event::Key(key)).handled);
+        assert_eq!(rt.focused(), Some(expected));
+    };
+    tab(&mut rt, false, 1);
+    tab(&mut rt, false, 3);
+    assert!(rt.input(now, Event::Key(KeyPress::new(Key::Space))).handled);
+    assert_eq!(rt.model().0, 3);
+    tab(&mut rt, false, 4);
+    tab(&mut rt, true, 3);
+    tab(&mut rt, true, 1);
+
+    // AppKit sends the new member's ID when the user presses an arrow.
+    assert!(rt.input(now, Event::Input(Input::Activate(3))).handled);
+    rt.command(now, "blue").unwrap();
+    assert_eq!(rt.focused(), Some(2));
+    assert!(rt.input(now, Event::Key(KeyPress::new(Key::Enter))).handled);
+    assert_eq!(rt.model().0, 2);
+    tab(&mut rt, false, 4);
+    tab(&mut rt, true, 2);
+    assert!(rt.input(now, Event::Input(Input::Activate(3))).handled);
+    assert_eq!((rt.focused(), rt.model().0), (Some(3), 3));
+}
+
+#[test]
+fn an_unselected_hosted_group_starts_at_the_first_member_from_either_direction() {
+    let mut rt = Runtime::new(Form(0), 220., 220.);
+    rt.set_system_style(Some(SystemStyle::default()));
+    for (reverse, expected) in [(false, 1), (false, 2), (false, 4), (true, 2)] {
+        rt.input(Duration::ZERO, Event::Input(Input::Tab { reverse }));
+        assert_eq!(rt.focused(), Some(expected));
+        assert_eq!(rt.model().0, 0);
+    }
+    rt.input(Duration::ZERO, Event::Key(KeyPress::new(Key::Space)));
+    assert_eq!(rt.model().0, 2);
+}
+
+#[test]
+fn cancelled_or_rejected_segments_do_not_retarget_the_next_space() {
+    struct Locked;
+    impl App for Locked {
+        type Action = u32;
+        fn view(&self, ui: &mut Ui<u32>) {
+            ui.segmented(ui.bounds(), [(10, "A", 10), (5, "B", 5)], Some(5));
+        }
+        fn update(&mut self, id: u32) -> Result<(), String> {
+            if id == 5 {
+                Ok(())
+            } else {
+                Err("locked".into())
+            }
+        }
+    }
+    let now = Duration::ZERO;
+    let mut rt = Runtime::new(Locked, 200., 30.);
+    rt.set_system_style(Some(SystemStyle::default()));
+    for reverse in [false, false, true] {
+        rt.input(now, Event::Input(Input::Tab { reverse }));
+        assert_eq!(rt.focused(), Some(5));
+    }
+    rt.input(now, Event::Input(Input::Press { x: 10., y: 10. }));
+    assert_eq!(rt.captured(), Some(10));
+    rt.input(now, Event::Input(Input::Cancel));
+    assert_eq!(rt.focused(), Some(5));
+    rt.input(now, Event::Input(Input::Activate(10)));
+    assert_eq!(rt.take_error().as_deref(), Some("locked"));
+    assert_eq!(rt.focused(), Some(5));
+    assert!(rt.input(now, Event::Key(KeyPress::new(Key::Space))).handled);
+    assert_eq!(rt.take_error(), None);
+}
+
+#[test]
+fn portable_and_clipped_choices_keep_individual_tab_stops() {
+    for (width, style) in [(220., None), (130., Some(SystemStyle::default()))] {
+        let mut rt = Runtime::new(Form(3), width, 220.);
+        rt.set_system_style(style);
+        for expected in [1, 2, 3, 4] {
+            rt.input(Duration::ZERO, Event::Input(Input::Tab { reverse: false }));
+            assert_eq!(rt.focused(), Some(expected));
+        }
+    }
+}
+
+#[test]
+fn only_canvas_controls_animate_their_hover_and_press() {
+    let now = Duration::ZERO;
+    let mut rt = Runtime::new(Form(2), 220., 260.);
+    let hover = |y| {
+        Event::Input(Input::Move {
+            x: 20.,
+            y,
+            pressed: false,
+        })
+    };
+    rt.input(now, hover(10.));
+    assert!(rt.is_animating());
+    rt.set_system_style(Some(SystemStyle::default()));
+    assert!(!rt.is_animating(), "mounting must retire the old spring");
+    for y in [10., 45., 80., 115.] {
+        rt.input(now, hover(y));
+        rt.input(now, Event::Input(Input::Press { x: 20., y }));
+        assert!(rt.captured().is_some());
+        rt.draw_hosted(now, DrawOptions::default());
+        assert!(!rt.needs_frame());
+        rt.input(now, Event::Input(Input::Cancel));
+    }
+    for y in [190., 235.] {
+        rt.input(now, hover(y));
+        assert!(rt.is_animating(), "clipped and custom controls still draw");
+        rt.input(now, Event::Input(Input::Cancel));
+        assert!(!rt.is_animating());
+    }
 }

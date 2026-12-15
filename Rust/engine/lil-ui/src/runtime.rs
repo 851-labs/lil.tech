@@ -1,5 +1,6 @@
 use crate::{
-    App, Catalog, Context, DrawOptions, Element, Event, Input, Key, NativeEditors, Rect, Scene, Ui,
+    App, Catalog, Context, DrawOptions, Element, Event, Input, Key, NativeEditors, Rect, Role,
+    Scene, Ui, Widget,
 };
 use lil_input::Buttons;
 use lil_motion::{Animations, SpringParams};
@@ -224,12 +225,43 @@ impl<A: App> Runtime<A> {
             }
         }
         self.ui = next;
+        self.sync_segment_focus();
         self.sync_styles();
         self.dirty = true;
     }
 
+    fn focused_group(&self) -> Option<u32> {
+        match self.ui.controls.widget(self.focused()?) {
+            Some(Widget::Segment(first)) => Some(first),
+            _ => None,
+        }
+    }
+
+    // A hosted group has one focus ring. Space and Return should target its
+    // current selection, even after a script changes it between keystrokes.
+    fn sync_segment_focus(&mut self) {
+        if let Some(first) = self.focused_group()
+            && self.captured().is_none()
+        {
+            let selected = self.ui.elements.iter().find(|el| {
+                el.role == Role::Choice { selected: true }
+                    && self.ui.controls.widget(el.id) == Some(Widget::Segment(first))
+            });
+            let id = selected.map_or(first, |el| el.id);
+            if self.focused() != Some(id) {
+                self.buttons.focus(id);
+            }
+        }
+    }
+
     fn sync_styles(&mut self) {
         for target in &self.ui.targets {
+            // The host draws hover and press feedback. A previously clipped
+            // control may still have a canvas animation when it mounts.
+            if self.ui.controls.widget(target.id).is_some() {
+                self.motion.remove(&target.id);
+                continue;
+            }
             let style = self.buttons.state(target.id);
             let amount = if style.pressed {
                 -0.16
@@ -249,23 +281,48 @@ impl<A: App> Runtime<A> {
     }
 
     fn control(&mut self, event: Input) -> bool {
-        let reply = self.buttons.input(event);
-        if reply.redraw {
-            self.sync_styles();
-            self.dirty = true;
+        // Start traversal at the edge of the current group so the normal
+        // Tab order skips its other members and still wraps at either end.
+        if let Input::Tab { reverse } = event
+            && let Some(first) = self.focused_group()
+        {
+            let edge = if reverse {
+                first
+            } else {
+                self.ui
+                    .targets
+                    .iter()
+                    .rfind(|t| self.ui.controls.widget(t.id) == Some(Widget::Segment(first)))
+                    .map_or(first, |t| t.id)
+            };
+            self.buttons.focus(edge);
         }
+        let reply = self.buttons.input(event);
         if let Some(id) = reply.activated
             && let Some(&action) = self.ui.action_for(id)
+            && self.apply(action)
         {
-            self.apply(action);
+            // A successful action already rebuilt the controls and their styles.
+            return reply.handled;
+        }
+        if reply.redraw {
+            self.sync_segment_focus();
+            self.sync_styles();
+            self.dirty = true;
         }
         reply.handled
     }
 
-    fn apply(&mut self, action: A::Action) {
+    fn apply(&mut self, action: A::Action) -> bool {
         match self.model.update(action) {
-            Ok(()) => self.changed(self.ui.bounds()),
-            Err(err) => self.error = Some(err),
+            Ok(()) => {
+                self.changed(self.ui.bounds());
+                true
+            }
+            Err(err) => {
+                self.error = Some(err);
+                false
+            }
         }
     }
 
