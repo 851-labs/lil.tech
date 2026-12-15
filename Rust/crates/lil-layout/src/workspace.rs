@@ -776,7 +776,7 @@ impl Workspace {
         self.edit(|tab, _, area, _| {
             if let Some(neighbor) = tab.neighbor(direction, area) {
                 tab.zoomed = None;
-                tab.root.swap(tab.focused(), neighbor);
+                tab.root.swap(tab.focused(), neighbor, area);
             }
         });
     }
@@ -1479,6 +1479,63 @@ mod tests {
         let rect = |id: PaneId| panes.iter().find(|pane| pane.id == id).unwrap().rect;
         assert_eq!(rect(PaneId(1)).w, CONTENT.w / 2.0 - 8.0);
         assert_eq!(rect(new).x, CONTENT.x + CONTENT.w / 2.0 + 4.0);
+    }
+
+    #[test]
+    fn a_swap_keeps_both_edges_moving_even_inside_a_resizing_split() {
+        for (open, back) in [
+            (Direction::Right, Direction::Left),
+            (Direction::Down, Direction::Up),
+        ] {
+            for nested in [false, true] {
+                let mut w = workspace();
+                if nested {
+                    w.split(open);
+                    w.finish_animations();
+                    w.resize(back, 80.0);
+                }
+                let old = w.focused_pane();
+                let new = w.split(open);
+                // Measure screen edges immediately before and after the swap.
+                // The velocities can differ slightly over this short interval
+                // because the edge starts accelerating toward a new target.
+                let dt = 0.0001;
+                let edges = |w: &Workspace| {
+                    let shown = drawn(w);
+                    [old, new].map(|id| {
+                        let [x, y, width, height] = shown[&format!("pane {}", id.0)];
+                        [x, y, x + width, y + height]
+                    })
+                };
+                w.tick(0.1 - dt);
+                let preceding = edges(&w);
+                w.tick(dt);
+                let before = drawn(&w);
+                let at = edges(&w);
+                w.swap(back);
+                assert_continuous(&before, &drawn(&w), "swap");
+                let after = edges(&w);
+
+                // Swapping back immediately cancels both velocity corrections.
+                w.swap(open);
+                for tile in w.tabs[0].root.tiles(CONTENT, Mode::Live) {
+                    assert!(tile.pane.offset.iter().all(|s| s.velocity() == 0.0));
+                }
+                w.swap(back);
+                w.tick(dt);
+                let next = edges(&w);
+                for pane in 0..2 {
+                    for edge in 0..4 {
+                        let initial = (at[pane][edge] - preceding[pane][edge]) / dt;
+                        let final_speed = (next[pane][edge] - after[pane][edge]) / dt;
+                        assert!(
+                            (initial - final_speed).abs() < 20.,
+                            "{open:?} nested {nested}, pane {pane}, edge {edge} moved at {initial} then {final_speed} pt/s"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

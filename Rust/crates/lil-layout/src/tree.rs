@@ -177,21 +177,31 @@ impl Child {
         }
     }
 
+    /// The live share is the product of two nonnegative spring values.
+    fn share_velocity(&self) -> f32 {
+        let (weight, presence) = (self.weight.value(), self.presence.value());
+        if weight <= 0.0 || presence <= 0.0 {
+            return 0.0;
+        }
+        self.weight.velocity() * presence + weight * self.presence.velocity()
+    }
+
     fn is_at_rest(&self) -> bool {
         !self.exiting && self.weight.is_settled() && self.presence.is_settled()
     }
 }
 
 impl Split {
-    /// Each child's rectangle inside `rect`.
-    fn child_rects(&self, rect: Rect, mode: Mode) -> Vec<Rect> {
+    /// Shares, their sum and whether the shares are fixed until a child has size.
+    fn shares(&self, mode: Mode) -> (Vec<f32>, f32, bool) {
         let mut shares: Vec<f32> = self
             .children
             .iter()
             .map(|child| child.share(mode))
             .collect();
         let mut total: f32 = shares.iter().sum();
-        if total <= 1e-6 {
+        let fixed = total <= 1e-6;
+        if fixed {
             // Nothing has a size yet. Give the room to the children that are staying.
             let any_staying = self.children.iter().any(|child| !child.exiting);
             for (share, child) in shares.iter_mut().zip(&self.children) {
@@ -203,6 +213,12 @@ impl Split {
             }
             total = shares.iter().sum();
         }
+        (shares, total, fixed)
+    }
+
+    /// Each child's rectangle inside `rect`.
+    fn child_rects(&self, rect: Rect, mode: Mode) -> Vec<Rect> {
+        let (shares, total, _) = self.shares(mode);
         let (start, len) = rect.span(self.axis);
         let mut at = start;
         shares
@@ -450,17 +466,54 @@ impl Node {
         }
     }
 
+    /// Velocity of the layout slot (x, y, width, height), before the pane's own
+    /// offset and zoom. Only swaps need it, so follow just the two affected paths.
+    fn slot_velocity(&self, path: &[usize], mut area: Rect) -> [f32; 4] {
+        let mut node = self;
+        let mut velocity = Rect::default();
+        for &index in path {
+            let Node::Split(split) = node else {
+                unreachable!("a path only goes through splits")
+            };
+            let axis = split.axis;
+            let (shares, total, fixed) = split.shares(Mode::Live);
+            let rate = |c: &Child| if fixed { 0.0 } else { c.share_velocity() };
+            let total_rate: f32 = split.children.iter().map(rate).sum();
+            let length = area.span(axis).1;
+            let (start_rate, length_rate) = velocity.span(axis);
+            // Each length = share × scale, with scale = parent length / total.
+            let scale = length / total;
+            let scale_rate = (length_rate - scale * total_rate) / total;
+            let child_rate = |i: usize| shares[i] * scale_rate + rate(&split.children[i]) * scale;
+            let before: f32 = (0..index).map(child_rate).sum();
+            velocity = velocity.with_span(axis, start_rate + before, child_rate(index));
+            area = area.with_span(axis, 0.0, length * shares[index] / total);
+            node = &split.children[index].node;
+        }
+        velocity.components()
+    }
+
     /// Exchanges two panes' places.
-    pub fn swap(&mut self, a: PaneId, b: PaneId) -> bool {
+    pub fn swap(&mut self, a: PaneId, b: PaneId, area: Rect) -> bool {
         let (Some(path_a), Some(path_b)) = (self.path_to(a), self.path_to(b)) else {
             return false;
         };
-        let Node::Leaf(pane_a) = *self.node_mut(&path_a) else {
+        let Node::Leaf(mut pane_a) = *self.node_mut(&path_a) else {
             return false;
         };
-        let Node::Leaf(pane_b) = *self.node_mut(&path_b) else {
+        let Node::Leaf(mut pane_b) = *self.node_mut(&path_b) else {
             return false;
         };
+        // The offsets travel with the panes. Rebase their velocities on the new
+        // slots so both edges of each pane keep moving at the same speed.
+        let va = self.slot_velocity(&path_a, area);
+        let vb = self.slot_velocity(&path_b, area);
+        for i in 0..4 {
+            let delta = va[i] - vb[i];
+            let (a, b) = (&mut pane_a.offset[i], &mut pane_b.offset[i]);
+            a.set_velocity(a.velocity() + delta);
+            b.set_velocity(b.velocity() - delta);
+        }
         *self.node_mut(&path_a) = Node::Leaf(pane_b);
         *self.node_mut(&path_b) = Node::Leaf(pane_a);
         true

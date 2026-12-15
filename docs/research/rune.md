@@ -194,7 +194,7 @@ fn main() {
 
 ## Swapping two panes while they’re moving
 
-Our tests already check that swapping two panes doesn’t make either one jump. I wanted to check whether they also keep moving at the same speed. I split a 1,000 × 600 point workspace and moved the new pane from right to left 100 ms later. [[8]](#ref-8)
+To check what happens to a moving edge, I split a 1,000 × 600 point workspace and swapped the new pane from right to left 100 ms later. Here’s what the original prototype did. [[8]](#ref-8)
 
 | New pane | Before the swap | After the swap |
 | --- | --- | --- |
@@ -209,7 +209,9 @@ offset = old_screen_x - new_slot_x;
 offset_velocity = old_screen_velocity - new_slot_velocity;
 ```
 
-When the width changes too, the edges can move at different speeds. Rune can choose a single direction for both edges so the pane doesn’t stretch unintentionally. For our layout tests, I’d compare each edge before and after a swap. [[9]](#ref-9)
+When the width changes too, the edges can move at different speeds. Rune can choose a single direction for both edges so the pane doesn’t stretch unintentionally. [[9]](#ref-9)
+
+The [current swap code](../../Rust/crates/lil-layout/src/tree.rs) calculates the velocity of both slots, including any split above them that’s still resizing. Repeating the same measurement, the left edge went from −2,540 to −2,543 pt/s. The width grew at 2,541 pt/s before the swap and 2,537 pt/s after it. Those small differences include acceleration over the sampling interval. The [regression test](../../Rust/crates/lil-layout/src/workspace.rs) measures all four edges of both panes.
 
 <details>
 <summary>Rust example for the pane swap</summary>
