@@ -82,6 +82,46 @@ fn reduced_motion_immediately_displays_the_activated_state() {
 }
 
 #[test]
+fn replacing_a_pressed_control_with_a_label_stops_its_spring() {
+    struct ReadOnly(bool);
+    impl App for ReadOnly {
+        type Action = ();
+        const ACTIONS: &'static [Action<()>] = &[Action::new("lock", "Stop editing", ())];
+
+        fn update(&mut self, (): ()) -> Result<(), String> {
+            self.0 = true;
+            Ok(())
+        }
+
+        fn view(&self, ui: &mut Ui<()>) {
+            if self.0 {
+                ui.label(
+                    1,
+                    ui.bounds(),
+                    "Done",
+                    14.,
+                    lil_ui::Color::rgb(0),
+                    false,
+                    lil_ui::Align::Left,
+                );
+            } else {
+                ui.button(1, ui.bounds(), "Done", (), ButtonStyle::default());
+            }
+        }
+    }
+
+    let mut rt = Runtime::new(ReadOnly(false), 100., 32.);
+    rt.input(ZERO, PRESS);
+    assert!(rt.is_animating());
+    let at = Duration::from_millis(20);
+    rt.command(at, "lock").unwrap();
+    rt.draw(at);
+    assert_eq!(rt.captured(), None);
+    assert_eq!(rt.focused(), None);
+    assert!(!rt.needs_frame());
+}
+
+#[test]
 fn a_custom_unpressed_move_ends_capture() {
     let mut rt = Runtime::new(Probe::default(), 100., 100.);
     rt.input(ZERO, PRESS);

@@ -195,7 +195,7 @@ impl<A: App> Runtime<A> {
             self.buttons.focus(editor.id);
         }
         for target in &self.ui.targets {
-            if !next.has_id(target.id) {
+            if !next.has_target(target.id) {
                 self.motion.remove(&target.id);
             }
         }
@@ -231,7 +231,7 @@ impl<A: App> Runtime<A> {
             self.dirty = true;
         }
         if let Some(id) = reply.activated
-            && let Some(&(_, action)) = self.ui.actions.iter().find(|(k, _)| *k == id)
+            && let Some(&action) = self.ui.action_for(id)
         {
             self.apply(action);
         }

@@ -1,7 +1,7 @@
 use crate::{Align, Color, Control, ControlState, Rect, Scene, scene::TextOverflow};
 use lil_input::{Buttons, Target};
 use lil_motion::Animations;
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 /// Paint a paragraph using the host's text layout. The arguments are the
 /// scene, content bounds, text, font size, ink and line height. All distances
@@ -132,6 +132,14 @@ struct Item {
     paint: Paint,
 }
 
+// Every visible ID has one binding. Keep editors in declaration order for
+// focus and use the binding to locate each one when painting a form.
+enum Binding<A> {
+    Label,
+    Action(A),
+    Editor(usize),
+}
+
 /// Builds the current view in window points, measured from the top left.
 /// Pass `&mut Ui` and a rectangle to a function to draw a component.
 /// Later controls take precedence where controls overlap. Tab follows
@@ -142,11 +150,10 @@ struct Item {
 pub struct Ui<A> {
     bounds: Rect,
     clip: Rect,
-    ids: HashSet<u32>,
+    bindings: HashMap<u32, Binding<A>>,
     items: Vec<Item>,
     pub(crate) elements: Vec<Element>,
     pub(crate) targets: Vec<Target>,
-    pub(crate) actions: Vec<(u32, A)>,
     pub(crate) editors: Vec<Editor>,
 }
 
@@ -155,11 +162,10 @@ impl<A> Ui<A> {
         Self {
             bounds,
             clip: bounds,
-            ids: HashSet::new(),
+            bindings: HashMap::new(),
             items: vec![],
             elements: vec![],
             targets: vec![],
-            actions: vec![],
             editors: vec![],
         }
     }
@@ -168,8 +174,18 @@ impl<A> Ui<A> {
     pub fn bounds(&self) -> Rect {
         self.bounds
     }
-    pub(crate) fn has_id(&self, id: u32) -> bool {
-        self.ids.contains(&id)
+    pub(crate) fn has_target(&self, id: u32) -> bool {
+        matches!(
+            self.bindings.get(&id),
+            Some(Binding::Action(_) | Binding::Editor(_))
+        )
+    }
+
+    pub(crate) fn action_for(&self, id: u32) -> Option<&A> {
+        match self.bindings.get(&id)? {
+            Binding::Action(action) => Some(action),
+            _ => None,
+        }
     }
 
     /// Limit drawing and hit testing to the intersection with the current clip.
@@ -253,7 +269,8 @@ impl<A> Ui<A> {
         bold: bool,
         align: Align,
     ) {
-        if let Some(index) = self.element(id, rect, text.into(), Role::Label, true) {
+        if let Some(index) = self.element(id, rect, text.into(), Role::Label, true, Binding::Label)
+        {
             self.push(
                 rect,
                 Paint::Label(index, size, color, bold, align, TextOverflow::Clip),
@@ -274,7 +291,8 @@ impl<A> Ui<A> {
         bold: bool,
         align: Align,
     ) {
-        if let Some(index) = self.element(id, rect, text.into(), Role::Label, true) {
+        if let Some(index) = self.element(id, rect, text.into(), Role::Label, true, Binding::Label)
+        {
             self.push(
                 rect,
                 Paint::Label(index, size, color, bold, align, TextOverflow::Ellipsis),
@@ -393,8 +411,14 @@ impl<A> Ui<A> {
         control: Control<A>,
         paint: impl FnOnce(usize) -> Paint,
     ) {
-        if let Some(index) = self.element(id, rect, control.label, control.role, control.enabled) {
-            self.actions.push((id, control.action));
+        if let Some(index) = self.element(
+            id,
+            rect,
+            control.label,
+            control.role,
+            control.enabled,
+            Binding::Action(control.action),
+        ) {
             self.push(rect, paint(index));
         }
     }
@@ -484,7 +508,15 @@ impl<A> Ui<A> {
         } else {
             Role::Field
         };
-        if let Some(index) = self.element(editor.id, rect, editor.placeholder.clone(), role, true) {
+        let binding = Binding::Editor(self.editors.len());
+        if let Some(index) = self.element(
+            editor.id,
+            rect,
+            editor.placeholder.clone(),
+            role,
+            true,
+            binding,
+        ) {
             editor.bounds = self.elements[index].bounds;
             self.editors.push(editor);
             self.push(rect, Paint::Control(index, style));
@@ -498,10 +530,11 @@ impl<A> Ui<A> {
         label: String,
         role: Role,
         enabled: bool,
+        binding: Binding<A>,
     ) -> Option<usize> {
         let bounds = rect.intersection(self.clip)?;
         assert!(
-            id != 0 && self.ids.insert(id),
+            id != 0 && self.bindings.insert(id, binding).is_none(),
             "expected a unique, nonzero control id, got {id}"
         );
         if role != Role::Label {
@@ -529,7 +562,10 @@ impl<A> Ui<A> {
     }
 
     pub(crate) fn editor_for(&self, id: u32) -> Option<&Editor> {
-        self.editors.iter().find(|e| e.id == id)
+        match self.bindings.get(&id)? {
+            Binding::Editor(i) => Some(&self.editors[*i]),
+            _ => None,
+        }
     }
 
     // The native host has one scrollable text view. Leave it attached when a
