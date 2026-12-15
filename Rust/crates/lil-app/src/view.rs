@@ -181,13 +181,20 @@ impl View {
     }
 
     pub fn draw(&mut self) -> Scene {
+        self.draw_with(scene::placeholder)
+    }
+
+    pub fn draw_with(
+        &mut self,
+        paint: impl FnMut(&mut Scene, &lil_layout::PaneFrame, f32),
+    ) -> Scene {
         self.frame = self.session.workspace().frame();
         self.overlay.slowness = self.slow.value();
         self.overlay.dragged_divider = self.session.dragged_divider();
         if let Some((x, y)) = self.cursor {
             self.overlay.hover = self.hit(x, y);
         }
-        scene::draw(&self.frame, self.width, self.height, &self.overlay)
+        scene::draw_with(&self.frame, self.width, self.height, &self.overlay, paint)
     }
 }
 

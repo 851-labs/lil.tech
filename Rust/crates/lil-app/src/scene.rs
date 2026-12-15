@@ -114,7 +114,15 @@ pub fn hit_test(frame: &Frame, width: f32, height: f32, x: f32, y: f32) -> Hit {
     }
 }
 
-pub fn draw(frame: &Frame, width: f32, height: f32, overlay: &Overlay) -> Scene {
+/// Content is clipped inside its pane and below the focus ring. The painter
+/// receives the same bounds and opacity as the pane's background.
+pub fn draw_with(
+    frame: &Frame,
+    width: f32,
+    height: f32,
+    overlay: &Overlay,
+    mut paint: impl FnMut(&mut Scene, &PaneFrame, f32),
+) -> Scene {
     let viewport = Rect::new(0.0, 0.0, width, height);
     let mut scene = Scene::new(viewport);
     scene.rect(viewport, theme::WINDOW);
@@ -140,7 +148,12 @@ pub fn draw(frame: &Frame, width: f32, height: f32, overlay: &Overlay) -> Scene 
     let pages = pages(frame);
     for (tab, page) in &pages {
         for pane in panes(page) {
-            draw_pane(&mut scene, pane, pane.opacity * tab.presence);
+            let opacity = pane.opacity * tab.presence;
+            let fill = theme::PANE
+                .mix(theme::PANE_FOCUSED, pane.focus)
+                .opacity(opacity);
+            scene.quad(pane.rect, fill, 10.0, 1.0, theme::BORDER.opacity(opacity));
+            scene.with_clip(pane.rect.inset(1.), |scene| paint(scene, pane, opacity));
         }
         if visible(page.ring) {
             scene.quad(
@@ -213,57 +226,56 @@ fn draw_tab(scene: &mut Scene, tab: &TabFrame, hovered: bool) {
     );
 }
 
-fn draw_pane(scene: &mut Scene, pane: &PaneFrame, opacity: f32) {
+#[cfg(test)]
+fn draw(frame: &Frame, width: f32, height: f32, overlay: &Overlay) -> Scene {
+    draw_with(frame, width, height, overlay, placeholder)
+}
+
+pub fn placeholder(scene: &mut Scene, pane: &PaneFrame, opacity: f32) {
     let rect = pane.rect;
     let id = pane.id.0;
     let color = theme::pane_color(id).opacity(opacity);
     let border = theme::BORDER.opacity(opacity);
-    let fill = theme::PANE
-        .mix(theme::PANE_FOCUSED, pane.focus)
-        .opacity(opacity);
-    scene.quad(rect, fill, 10.0, 1.0, border);
 
     // The title and lines stay put while an opening pane uncovers them.
     let inside = rect.inset(1.0);
-    scene.with_clip(inside, |scene| {
-        let x = inside.x + 14.0;
-        let y = inside.y + 12.0;
-        let title_height = 19.5;
+    let x = inside.x + 14.0;
+    let y = inside.y + 12.0;
+    let title_height = 19.5;
+    scene.quad(
+        Rect::new(x, y + (title_height - 8.0) * 0.5, 8.0, 8.0),
+        color,
+        4.0,
+        0.0,
+        Color::TRANSPARENT,
+    );
+    scene.text(
+        Rect::new(x + 16.0, y, inside.w - 30.0, title_height),
+        format!("pane {id}"),
+        12.0,
+        theme::MUTED.mix(theme::TEXT, pane.focus).opacity(opacity),
+        false,
+        Align::Left,
+    );
+    for line in 0..3 {
+        let w = 44.0 + ((id % 70 * 37 + line * 53) % 70) as f32;
         scene.quad(
-            Rect::new(x, y + (title_height - 8.0) * 0.5, 8.0, 8.0),
-            color,
-            4.0,
+            Rect::new(x, y + title_height + 13.0 + line as f32 * 15.0, w, 6.0),
+            border,
+            3.0,
             0.0,
             Color::TRANSPARENT,
         );
-        scene.text(
-            Rect::new(x + 16.0, y, inside.w - 30.0, title_height),
-            format!("pane {id}"),
-            12.0,
-            theme::MUTED.mix(theme::TEXT, pane.focus).opacity(opacity),
-            false,
-            Align::Left,
-        );
-        for line in 0..3 {
-            let w = 44.0 + ((id % 70 * 37 + line * 53) % 70) as f32;
-            scene.quad(
-                Rect::new(x, y + title_height + 13.0 + line as f32 * 15.0, w, 6.0),
-                border,
-                3.0,
-                0.0,
-                Color::TRANSPARENT,
-            );
-        }
-        let size = (rect.w.min(rect.h) * 0.4).clamp(18.0, 84.0).round();
-        scene.text(
-            rect,
-            id.to_string(),
-            size,
-            color.opacity(0.22 + 0.4 * pane.focus),
-            true,
-            Align::Center,
-        );
-    });
+    }
+    let size = (rect.w.min(rect.h) * 0.4).clamp(18.0, 84.0).round();
+    scene.text(
+        rect,
+        id.to_string(),
+        size,
+        color.opacity(0.22 + 0.4 * pane.focus),
+        true,
+        Align::Center,
+    );
 }
 
 #[cfg(test)]
@@ -284,6 +296,38 @@ mod tests {
 
     fn hit(frame: &Frame, x: f32, y: f32) -> Hit {
         hit_test(frame, W, H, x, y)
+    }
+
+    #[test]
+    fn custom_pane_content_is_clipped_and_stops_accepting_input_on_close() {
+        let mut w = workspace();
+        let first = w.focused_pane();
+        let second = w.split(lil_layout::Direction::Right);
+        w.finish_animations();
+        let frame = w.frame();
+        let mut expected = Vec::new();
+        let ink = Color::rgb(0x773355);
+        let scene = draw_with(&frame, W, H, &Overlay::default(), |scene, pane, _| {
+            expected.push(pane.rect.inset(1.));
+            scene.rect(scene.viewport(), ink);
+        });
+        let clips: Vec<_> = scene
+            .commands()
+            .iter()
+            .filter_map(|command| match command {
+                lil_scene::Command::Quad(q) if q.fill == ink => Some(q.clip),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(clips, expected);
+        assert_eq!(clips.len(), 2);
+        w.close_pane();
+        assert!(!w.contains_pane(second));
+        w.new_tab();
+        assert!(w.contains_pane(first));
+        w.activate_tab(TabId(1));
+        w.close_tab();
+        assert!(!w.contains_pane(first));
     }
 
     #[test]

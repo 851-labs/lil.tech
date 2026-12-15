@@ -471,6 +471,14 @@ impl Workspace {
         self.tabs[self.active_index()].staying(self.content)
     }
 
+    /// An app stays alive on inactive tabs, but a closing pane stops receiving
+    /// commands before it has finished fading away.
+    pub fn contains_pane(&self, id: PaneId) -> bool {
+        self.tabs
+            .iter()
+            .any(|tab| !tab.exiting && tab.focus_order.contains(&id))
+    }
+
     /// Rectangles the active tab will show at rest, in window points.
     /// A script can check a split immediately without waiting for the springs.
     pub fn settled_panes(&self) -> Vec<(PaneId, Rect)> {
