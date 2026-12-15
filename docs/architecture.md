@@ -24,6 +24,9 @@ In the [original experiment](engine-plan.md#testing-the-timing) we selected tab 
 
 Here’s how a workspace operation gets from a window or a test to the springs. Each arrow means “depends on”.
 
+
+Rust/examples/
+└── lil-mail/              Sample messages, editable filter and terminal demo
 ```text
 lil-app  ────►  lil-session  ────►  lil-layout  ────►  lil-motion
 window          input and time     tabs and panes     springs
@@ -35,7 +38,7 @@ window          input and time     tabs and panes     springs
 
 The session owns a `Workspace` and decides when to issue each operation. Layout decides what the operation does to the panes. A script can select a tab without caring how fast someone can hold down a key.
 
-The [mail pane](experiments/mail-filter.md) is the first app that draws inside a pane. It keeps its draft and scroll position when you change tabs. [lil-mail](../Rust/crates/lil-mail/src/lib.rs) builds a single edited file on a worker thread. When the result arrives, the window checks that the pane is still open before accepting it.
+The [mail pane](experiments/mail-filter.md) is the first app that draws inside a pane. It keeps its draft and scroll position when you change tabs. [lil-mail](../Rust/examples/lil-mail/src/lib.rs) builds a single edited file on a worker thread. When the result arrives, the window checks that the pane is still open before accepting it.
 
 ## Where the code goes
 
@@ -78,7 +81,6 @@ Rust/crates/
 │       ├── tree.rs         Split weights, pane sizes and removal
 │       └── workspace.rs    Tabs, focus, pane operations and frame geometry
 ├── lil-macos/             AppKit window, display link, Core Text and Metal
-├── lil-mail/              Sample messages, filter builds and rollback
 ├── lil-geometry/          Rectangles in points, intersections, axes and directions
 ├── lil-scene/             Ordered shapes, text and nested clips for one frame
 └── lil-motion/

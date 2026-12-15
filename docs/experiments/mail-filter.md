@@ -4,7 +4,7 @@
 
 Start a reply to message 4, then change a filter to show all unread messages. The filter runs on four fictional messages. You can keep typing while the edited Rust file compiles.
 
-The work filter returns IDs 1 and 4. The broader filter adds ID 2. The [pane](../../Rust/crates/lil-app/src/mail.rs) owns the draft. It passes the [filter](../../Rust/examples/mail-filter/filter.rs) the unread flag and sender address for each sample.
+The work filter returns IDs 1 and 4. The broader filter adds ID 2. The [pane](../../Rust/crates/lil-app/src/mail.rs) owns the draft. It passes the [filter](../../Rust/examples/lil-mail/filter.rs) the unread flag and sender address for each sample.
 
 **On this page**
 
@@ -26,7 +26,7 @@ To try a live edit, run this from the repository root. It prints the path of a c
 ```sh
 cd Rust
 dir=$(mktemp -d)
-cp examples/mail-filter/filter.rs "$dir/filter.rs"
+cp examples/lil-mail/filter.rs "$dir/filter.rs"
 echo "$dir/filter.rs"
 cargo run --offline --locked -p lil-app -- --mail-filter "$dir/filter.rs"
 ```
@@ -36,7 +36,7 @@ cargo run --offline --locked -p lil-app -- --mail-filter "$dir/filter.rs"
 3. Delete the closing brace and save. The last successful filter remains active. The terminal shows the compiler error.
 4. Press ⇧⌘R to restore the previous result. Your source file still contains the syntax error. Fix it and save, or press ⌘R to retry the current file.
 
-The [watcher](../../Rust/crates/lil-macos/native/watch.m) waits for a 100 ms pause after a save. It also handles an editor renaming a temporary file over the original. If you save again during a build, [the worker](../../Rust/crates/lil-mail/src/live.rs) drops the superseded result and builds the latest file. A compile has 30 seconds. The program has three seconds to answer. A result can be any ordered subset of the four IDs, including an empty list.
+The [watcher](../../Rust/crates/lil-macos/native/watch.m) waits for a 100 ms pause after a save. It also handles an editor renaming a temporary file over the original. If you save again during a build, [the worker](../../Rust/examples/lil-mail/src/live.rs) drops the superseded result and builds the latest file. A compile has 30 seconds. The program has three seconds to answer. A result can be any ordered subset of the four IDs, including an empty list.
 
 The reader keeps the open message even if a new filter hides it from the list. Each message has its own draft, scroll position and highlighted word. AppKit owns the caret, text selection, marked text and undo stack while the field stays mounted. Switching messages or opening a palette replaces that editor.
 
@@ -46,12 +46,12 @@ Run `cargo build -p lil-app && python3 crates/lil-app/tests/mail.py target/debug
 
 **Use only local Rust code you trust.** The compiler and the program run with your account’s permissions. There’s no sandbox.
 
-From the repository root, make a private copy of the example and start the [terminal host](../../Rust/crates/lil-mail/examples/terminal/main.rs). This version waits for an explicit reload and checks the exact message IDs you request.
+From the repository root, make a private copy of the example and start the [terminal host](../../Rust/examples/lil-mail/examples/terminal/main.rs). This version waits for an explicit reload and checks the exact message IDs you request.
 
 ```sh
 cd Rust
 dir=$(mktemp -d)
-cp examples/mail-filter/filter.rs "$dir/filter.rs"
+cp examples/lil-mail/filter.rs "$dir/filter.rs"
 echo "$dir/filter.rs"
 cargo run --offline --locked -p lil-mail --example terminal -- "$dir/filter.rs"
 ```
@@ -62,7 +62,7 @@ cargo run --offline --locked -p lil-mail --example terminal -- "$dir/filter.rs"
 4. Leave the source alone and enter `reload 1,4`. The result fails the check. Revision 2 stays active.
 5. Enter `rollback` to restore revision 1. The draft and the file stay as you left them. Enter `undo` to undo the typing, then `quit`.
 
-[lil-mail](../../Rust/crates/lil-mail/src/lib.rs) copies the source on request, builds it in a fresh directory and runs the candidate once on a background thread. A failed compile, wrong answer or timeout leaves the previous result intact. Run `cargo test --offline --locked -p lil-mail` to exercise those paths with [fixture code](../../Rust/crates/lil-mail/src/tests.rs) and check [typing during a build](../../Rust/crates/lil-mail/examples/terminal/tests.rs).
+[lil-mail](../../Rust/examples/lil-mail/src/lib.rs) copies the source on request, builds it in a fresh directory and runs the candidate once on a background thread. A failed compile, wrong answer or timeout leaves the previous result intact. Run `cargo test --offline --locked -p lil-mail` to exercise those paths with [fixture code](../../Rust/examples/lil-mail/src/tests.rs) and check [typing during a build](../../Rust/examples/lil-mail/examples/terminal/tests.rs).
 
 ## Measurements
 
