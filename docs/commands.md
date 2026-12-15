@@ -73,6 +73,13 @@ python3 check-native.py
 
 The [protocol test](../Rust/crates/lil-app/tests/mcp.py) checks each command against a simulated host. The [window test](../Rust/crates/lil-app/tests/live.py) sends CLI and MCP requests to an invisible window and compares the replies with a fresh headless session. The [inbox test](../Rust/crates/lil-app/tests/mail.py) edits a temporary Rust filter and checks what both clients can see. The [AppKit tests](../Rust/crates/lil-macos/tests/check.sh) run under AddressSanitizer and UndefinedBehaviorSanitizer.
 
+To check the desktop without the sample app, build and test it with the same flag. The protocol test checks all 34 workspace commands and verifies that the binary rejects the Mail options.
+
+```sh
+cargo build --locked --offline -p lil-app --no-default-features
+python3 crates/lil-app/tests/mcp.py target/debug/lil --no-default-features
+```
+
 ## Commands
 
 | Command | Meaning |

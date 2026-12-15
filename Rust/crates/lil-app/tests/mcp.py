@@ -1,4 +1,4 @@
-"""Run `python3 crates/lil-app/tests/mcp.py target/debug/lil` from Rust/ on macOS."""
+"""Pass the path to lil and the same --no-default-features flag used for the build."""
 
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -192,7 +192,19 @@ def mail_tools(path, listener):
         assert result["structuredContent"] == json.loads(result["content"][0]["text"]) == expected
 
 
+def without_mail(path):
+    program = sys.argv[1]
+    help_text = subprocess.check_output([program, "--help"], timeout=5)
+    assert b"mail" not in help_text.lower()
+    for args in (["--mcp", path, "--mail"], ["--mail", "--smoke", "200"], ["--render", "mail"]):
+        result = subprocess.run([program, *args], input=b"", capture_output=True, timeout=5)
+        assert result.returncode == 1 and b"lil --headless" in result.stderr, args
+
+
 if __name__ == "__main__":
+    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--no-default-features"]):
+        sys.exit("usage: mcp.py PATH_TO_LIL [--no-default-features]")
+    with_mail = len(sys.argv) == 2
     with tempfile.TemporaryDirectory(prefix="lil-") as directory:
         path = str(Path(directory) / "socket")
         protocols(path)
@@ -202,5 +214,9 @@ if __name__ == "__main__":
             listener.settimeout(5)
             socket_replies(path, listener)
             calls(path, listener)
-            mail_tools(path, listener)
-    print("MCP discovery, negotiation, all 34 workspace commands and opt-in Mail tools passed.")
+            if with_mail:
+                mail_tools(path, listener)
+            else:
+                without_mail(path)
+    mode = "with opt-in Mail tools" if with_mail else "without Mail"
+    print(f"MCP discovery, negotiation and all 34 workspace commands passed {mode}.")
