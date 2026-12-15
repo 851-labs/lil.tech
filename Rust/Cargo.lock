@@ -76,3 +76,14 @@ version = "0.0.0"
 dependencies = [
  "lil-layout",
 ]
+
+[[package]]
+name = "lil-ui"
+version = "0.0.0"
+dependencies = [
+ "lil-actions",
+ "lil-arrange",
+ "lil-input",
+ "lil-motion",
+ "lil-scene",
+]

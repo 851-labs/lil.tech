@@ -17,6 +17,7 @@ lil-input = { path = "engine/lil-input" }
 lil-macos = { path = "engine/lil-macos" }
 lil-motion = { path = "engine/lil-motion" }
 lil-scene = { path = "engine/lil-scene" }
+lil-ui = { path = "engine/lil-ui" }
 
 lil-mail = { path = "apps/lil-mail" }
 
