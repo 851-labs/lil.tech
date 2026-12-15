@@ -1,0 +1,56 @@
+[Engine notes](README.md) / [Apps and agents](apps.md)
+
+# Controlling a workspace
+
+Start in `Rust/`. This example runs the same workspace code as the window. It uses a 1040 × 680 point viewport and needs no display.
+
+```sh
+cargo build --locked --offline -p lil-app
+printf '%s\n' 'pane split down' layout 'tab new' 'tab move left' 'tab select 1' |
+  target/debug/lil --headless
+```
+
+The first split gives focus to pane 2. The two panes have the same width and height, and pane 2 starts eight points below pane 1. When the second tab moves to the left, tab 1 is on the right. `tab select 1` still takes you back to the split.
+
+## Commands
+
+| Command | Meaning |
+| --- | --- |
+| `status` or `list` | Read the tab IDs in order, the active tab, its panes, focus and zoom. |
+| `layout` | Include the rectangles of the panes that will be visible once motion settles. |
+| `tab new` / `tab close` | Create a tab or close the active tab. |
+| `tab prev` / `tab next` | Cycle through tabs. |
+| `tab select 2` | Select the tab whose ID is 2. |
+| `tab move left` / `tab move right` | Move the active tab one position. |
+| `pane split down` | Split the focused pane. The new pane gets focus. |
+| `pane select 2` | Focus pane 2 in the active tab. |
+| `pane focus prev` / `pane focus next` | Cycle through panes in layout order. |
+| `pane focus left` | Focus a neighbor. |
+| `pane swap left` / `pane move left` | Swap with a neighbor or move the pane to the edge. |
+| `pane resize right` | Move the divider by one resize step. |
+| `pane zoom` / `pane close` | Toggle zoom or close the focused pane. |
+
+The directional pane commands accept `left`, `right`, `up` and `down`. The [command parser](../Rust/crates/lil-session/src/control.rs) checks the whole line before dispatching it.
+
+## Reading the result
+
+`--headless` creates a fresh session, reads a line, applies it, finishes any motion and prints one JSON object. Keep the process open for as many commands as you need. The session ends at EOF.
+
+After `pane split down`, `layout` returns these values. Coordinates start at the top left of the window and increase to the right and down.
+
+```json
+{
+  "ok": true,
+  "tabs": [1],
+  "active_tab": 1,
+  "focused_pane": 2,
+  "panes": [1, 2],
+  "zoomed": false,
+  "layout": [
+    { "id": 1, "x": 10, "y": 46, "width": 1020, "height": 308 },
+    { "id": 2, "x": 10, "y": 362, "width": 1020, "height": 308 }
+  ]
+}
+```
+
+IDs belong to one session. If another edit closed your target, the reply has `ok: false` and the error `tab_gone` or `pane_gone`. Read `status` again before choosing a new target. An accepted operation can leave the layout unchanged, for example when you try to move the leftmost tab further left.

@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod action;
+pub mod control;
 mod pointer;
 
 use std::{fmt, time::Duration};

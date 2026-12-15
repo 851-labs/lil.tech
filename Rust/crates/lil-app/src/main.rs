@@ -1,4 +1,4 @@
-//! Render a multiplexer session with the native backend.
+//! Run the same multiplexer in a window, on standard input or as a replay.
 
 mod commands;
 mod demo;
@@ -9,14 +9,48 @@ mod scene;
 mod theme;
 mod view;
 
-#[cfg(target_os = "macos")]
+const USAGE: &str = "lil [--demo] [--smoke MS]
+lil --render [demo|tabs|hold] [--scale 1|2]
+lil --headless";
+
 fn run() -> Result<(), String> {
-    use lil_macos::Renderer;
-    use std::io::{self, Write};
     let args: Vec<_> = std::env::args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
-    let usage = "usage: lil [--demo] [--smoke MS] | --render [demo|tabs|hold] [--scale 1|2]";
-    let mut args = args.into_iter().peekable();
+    match args.as_slice() {
+        ["--help" | "-h"] => {
+            println!(
+                "{USAGE}\n\nWorkspace commands\n{}",
+                lil_session::control::USAGE
+            );
+            Ok(())
+        }
+        ["--headless"] => {
+            headless(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string())
+        }
+        _ => native(&args),
+    }
+}
+
+fn headless(input: impl std::io::BufRead, mut output: impl std::io::Write) -> std::io::Result<()> {
+    use lil_session::{Session, control};
+    let mut session = Session::default();
+    let (bar, content) = scene::bounds(1040., 680.);
+    session.set_bounds(bar, content);
+    for line in input.lines() {
+        let reply = control::execute(&mut session, std::time::Duration::ZERO, &line?);
+        session.finish_animations();
+        writeln!(output, "{reply}")?;
+        output.flush()?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn native(args: &[&str]) -> Result<(), String> {
+    use lil_macos::Renderer;
+    use std::io::{self, Write};
+    let usage = USAGE;
+    let mut args = args.iter().copied().peekable();
     if args.next_if_eq(&"--render").is_none() {
         let demo = args.next_if_eq(&"--demo").is_some();
         let smoke = if args.next_if_eq(&"--smoke").is_some() {
@@ -60,8 +94,8 @@ fn run() -> Result<(), String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn run() -> Result<(), String> {
-    Err("the native renderer currently needs macOS".into())
+fn native(_args: &[&str]) -> Result<(), String> {
+    Err("the native renderer currently needs macOS. Use --headless for a session on stdin.".into())
 }
 
 fn main() {

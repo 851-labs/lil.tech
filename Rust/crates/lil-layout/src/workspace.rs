@@ -471,6 +471,22 @@ impl Workspace {
         self.tabs[self.active_index()].staying(self.content)
     }
 
+    /// Rectangles the active tab will show at rest, in window points.
+    /// A script can check a split immediately without waiting for the springs.
+    pub fn settled_panes(&self) -> Vec<(PaneId, Rect)> {
+        let tab = &self.tabs[self.active_index()];
+        let inset = self.config.gap / 2.;
+        if let Some(id) = tab.zoomed {
+            return vec![(id, self.content.inset(inset))];
+        }
+        tab.root
+            .tiles(self.content, Mode::Settled)
+            .into_iter()
+            .filter(|tile| !tile.exiting)
+            .map(|tile| (tile.pane.id, tile.rect.inset(inset)))
+            .collect()
+    }
+
     fn active_index(&self) -> usize {
         self.tabs
             .iter()
