@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
 use std::ptr::NonNull;
 use std::time::Duration;
 
@@ -37,6 +38,7 @@ pub enum Input {
     },
     MotionPreference,
     Wake,
+    FileChanged,
     ActivateTab(u32),
     FocusPane(u32),
     ActivateOption(u32),
@@ -170,6 +172,16 @@ pub fn wake() {
     unsafe { lil_window_wake() }
 }
 
+/// Watch one file until this window closes. Call once on the main thread
+/// during [run]. The file may be absent if its directory already exists.
+pub fn watch(path: &Path) -> bool {
+    let Ok(path) = CString::new(path.as_os_str().as_encoded_bytes()) else {
+        return false;
+    };
+    // SAFETY: AppKit copies this NUL-terminated path during the call.
+    unsafe { lil_window_watch(path.as_ptr()) }
+}
+
 struct State<'a> {
     app: &'a mut dyn Window,
     renderer: Renderer,
@@ -266,6 +278,7 @@ impl Event {
                     .into_owned(),
             },
             14 => Input::ActivateOption(self.key),
+            15 => Input::FileChanged,
             _ => return None,
         })
     }
@@ -320,6 +333,7 @@ unsafe extern "C" {
         hint: *const c_char,
     );
     fn lil_window_wake();
+    fn lil_window_watch(path: *const c_char) -> bool;
     fn lil_window_run(
         context: *mut c_void,
         device: *mut c_void,

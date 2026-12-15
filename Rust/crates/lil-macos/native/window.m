@@ -1,6 +1,7 @@
 #import "window.h"
 #import "access.h"
 #import "field.h"
+#import "watch.h"
 #import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalDisplayLink.h>
@@ -14,6 +15,7 @@ API_AVAILABLE(macos(14.0))
     CAMetalDisplayLink *_link;
     BOOL _smoke, _pending, _drewFrame, _reduceMotion;
     LilField *_field;
+    LilFileWatch *_watch;
     uint32_t _fieldID;
 }
 - (uint32_t)send:(uint32_t)kind event:(NSEvent *)event key:(uint32_t)key text:(const char *)text;
@@ -33,6 +35,15 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)mouseDownCanMoveWindow { return NO; }
+
+- (BOOL)watch:(const char *)path {
+    if (_watch) return NO;
+    __weak LilView *view = self;
+    _watch = [[LilFileWatch alloc] initWithPath:path onChange:^{
+        [view send:LilFileChanged event:nil];
+    }];
+    return _watch != nil;
+}
 
 - (void)field:(uint32_t)identifier frame:(NSRect)frame
         value:(const char *)value placeholder:(const char *)placeholder {
@@ -180,6 +191,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
 
 - (void)windowWillClose:(NSNotification *)note {
     activeView = nil;
+    [_watch invalidate];
     [_field close];
     _field = nil;
     [self updateAccessibility:NULL count:0 activeTab:0 focusedPane:0];
@@ -249,6 +261,7 @@ static void fieldEvent(void *context, uint32_t kind, const char *value) {
     [NSApp run];
     // Also tear down on an external stop. No callback can outlive context.
     activeView = nil;
+    [_watch invalidate];
     [_field close];
     [_link invalidate];
     [timeout invalidate];
@@ -302,6 +315,13 @@ void lil_window_wake(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (@available(macOS 14.0, *)) [activeView send:LilCommandsReady event:nil];
     });
+}
+
+bool lil_window_watch(const char *path) {
+    if (@available(macOS 14.0, *)) {
+        return NSThread.isMainThread && [activeView watch:path];
+    }
+    return false;
 }
 
 void lil_window_accessibility(const LilAXItem *items, size_t count,

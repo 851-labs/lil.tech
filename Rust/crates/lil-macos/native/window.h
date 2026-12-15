@@ -6,6 +6,7 @@ enum {
     LilKeyDown = 1, LilMouseDown, LilMouseMoved, LilMouseDragged, LilMouseUp,
     LilCancel, LilResize, LilMotionPreference, LilCommandsReady,
     LilActivateTab, LilFocusPane, LilScroll, LilEdit, LilActivateOption,
+    LilFileChanged = 15,
 };
 enum { LilCommand = 1, LilShift = 2, LilOption = 4, LilControl = 8 };
 enum {
@@ -40,6 +41,9 @@ int lil_window_run(void *context, void *device, float width, float height,
 
 // Any thread may notify the main loop after enqueueing commands.
 void lil_window_wake(void);
+
+// Install once on the main thread. Copies the filesystem path.
+bool lil_window_watch(const char *path);
 
 // A new ID mounts the editor. The same ID only updates geometry. Zero closes it.
 void lil_window_field(uint32_t identifier, float x, float y, float width, float height,
