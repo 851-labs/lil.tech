@@ -25,6 +25,10 @@
 #![forbid(unsafe_code)]
 
 mod headless;
+#[cfg(feature = "mcp")]
+mod mcp;
+#[cfg(feature = "mcp")]
+pub use mcp::MAX_MCP_BYTES;
 
 pub use headless::MAX_LINE_BYTES;
 use std::{collections::HashSet, fmt};
@@ -35,6 +39,8 @@ pub struct Action<K> {
     pub id: &'static str,
     pub description: &'static str,
     pub key: K,
+    /// Only these actions require an explicit string argument.
+    pub takes_text: bool,
 }
 
 impl<K> Action<K> {
@@ -43,6 +49,17 @@ impl<K> Action<K> {
             id,
             description,
             key,
+            takes_text: false,
+        }
+    }
+
+    /// Opt in to a single required text argument. The empty string is valid.
+    pub const fn text(id: &'static str, description: &'static str, key: K) -> Self {
+        Self {
+            id,
+            description,
+            key,
+            takes_text: true,
         }
     }
 }
@@ -69,6 +86,7 @@ impl std::error::Error for CatalogError {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InvokeError<E> {
     UnknownAction,
+    InvalidArguments,
     Rejected(E),
 }
 
@@ -76,6 +94,7 @@ impl<E: fmt::Display> fmt::Display for InvokeError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnknownAction => f.write_str("unknown action"),
+            Self::InvalidArguments => f.write_str("arguments do not match the action"),
             Self::Rejected(error) => error.fmt(f),
         }
     }
@@ -96,7 +115,7 @@ impl<'a, K: Copy> Catalog<'a, K> {
         let mut seen = HashSet::new();
         for action in actions {
             let id = action.id;
-            if id.len() > MAX_LINE_BYTES
+            if id.len() + usize::from(action.takes_text) > MAX_LINE_BYTES
                 || !id.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
                 || !id.split('-').all(|part| {
                     !part.is_empty()
@@ -123,10 +142,21 @@ impl<'a, K: Copy> Catalog<'a, K> {
     }
 
     pub fn resolve(&self, id: &str) -> Option<K> {
-        self.actions
-            .iter()
-            .find(|action| action.id == id)
-            .map(|a| a.key)
+        self.find(id).map(|a| a.key)
+    }
+
+    fn find(&self, id: &str) -> Option<&Action<K>> {
+        self.actions.iter().find(|action| action.id == id)
+    }
+
+    fn require_plain(&self) -> std::io::Result<()> {
+        if self.actions.iter().any(|a| a.takes_text) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "catalog has text actions, use the corresponding _with_text runner",
+            ));
+        }
+        Ok(())
     }
 
     /// Invoke the handler once for a known ID. Preserve its result or rejection.
@@ -135,7 +165,20 @@ impl<'a, K: Copy> Catalog<'a, K> {
         id: &str,
         apply: impl FnOnce(K) -> Result<T, E>,
     ) -> Result<T, InvokeError<E>> {
-        let key = self.resolve(id).ok_or(InvokeError::UnknownAction)?;
-        apply(key).map_err(InvokeError::Rejected)
+        self.invoke_with_text(id, None, |key, _| apply(key))
+    }
+
+    /// Validate argument presence before passing a key and its text to the app.
+    pub fn invoke_with_text<'t, T, E>(
+        &self,
+        id: &str,
+        text: Option<&'t str>,
+        apply: impl FnOnce(K, Option<&'t str>) -> Result<T, E>,
+    ) -> Result<T, InvokeError<E>> {
+        let action = self.find(id).ok_or(InvokeError::UnknownAction)?;
+        if action.takes_text != text.is_some() {
+            return Err(InvokeError::InvalidArguments);
+        }
+        apply(action.key, text).map_err(InvokeError::Rejected)
     }
 }

@@ -199,3 +199,56 @@ fn a_failed_flush_stops_before_the_next_command() {
     assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
     assert_eq!(n, 1);
 }
+
+#[test]
+fn text_is_explicit_and_action_replies_are_independent_of_public_status() {
+    let actions = [
+        Action::text("set", "Set text", true),
+        Action::new("read", "Read text", false),
+    ];
+    let c = Catalog::new(&actions).unwrap();
+    assert_eq!(
+        c.invoke("set", |_| Ok::<_, ()>(())),
+        Err(InvokeError::InvalidArguments)
+    );
+    let err = c
+        .run(
+            &b""[..],
+            io::sink(),
+            &mut (),
+            |_| String::new(),
+            |_, _| Ok::<_, String>(()),
+        )
+        .unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+
+    let mut note = String::new();
+    let mut out = Vec::new();
+    c.run_with_text(
+        &b"list\nset\nread x\nset   private  \r\nstatus\nread\nset \nread\n"[..],
+        &mut out,
+        &mut note,
+        |s| format!("{} bytes", s.len()),
+        |s, set, text| match (set, text) {
+            (true, Some(text)) => {
+                *s = text.into();
+                Ok("saved".into())
+            }
+            (false, None) => Ok(s.clone()),
+            _ => Err("unexpected dispatch"),
+        },
+    )
+    .unwrap();
+    let output = String::from_utf8(out).unwrap();
+    let rows: Vec<_> = output.lines().collect();
+    assert_eq!(rows.len(), 8);
+    assert_eq!(rows[0].matches(r#""argument":"text""#).count(), 1);
+    assert!(rows[1].contains("invalid_arguments"));
+    assert_eq!(rows[1], rows[2]);
+    assert_eq!(rows[3], r#"{"ok":true,"status":"saved"}"#);
+    assert_eq!(rows[4], r#"{"ok":true,"status":"11 bytes"}"#);
+    assert_eq!(rows[5], r#"{"ok":true,"status":"  private  "}"#);
+    assert_eq!(rows[6], rows[3]);
+    assert_eq!(rows[7], r#"{"ok":true,"status":""}"#);
+    assert!(note.is_empty());
+}

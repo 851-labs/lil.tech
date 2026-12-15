@@ -30,34 +30,57 @@ impl<K: Copy> Catalog<'_, K> {
     /// - status and successful actions return the current status as a string.
     /// - Invalid input and rejected actions return an error code and message.
     ///
+    /// Catalogs with text actions must use [Self::run_with_text].
     /// Only I/O failures stop the loop. Status and rejection messages are public
     /// to the caller. The handler owns state changes, including on rejection.
     pub fn run<S, E: Display>(
+        &self,
+        input: impl BufRead,
+        output: impl Write,
+        state: &mut S,
+        status: impl Fn(&S) -> String,
+        mut apply: impl FnMut(&mut S, K) -> Result<(), E>,
+    ) -> io::Result<()> {
+        self.require_plain()?;
+        self.run_with_text(input, output, state, &status, |state, key, _| {
+            apply(state, key).map(|()| status(state))
+        })
+    }
+
+    /// Run [Self::run_with_text] on standard input and output.
+    pub fn stdio_with_text<S, E: Display>(
+        &self,
+        state: &mut S,
+        status: impl Fn(&S) -> String,
+        apply: impl FnMut(&mut S, K, Option<&str>) -> Result<String, E>,
+    ) -> io::Result<()> {
+        self.run_with_text(
+            io::stdin().lock(),
+            io::stdout().lock(),
+            state,
+            status,
+            apply,
+        )
+    }
+
+    /// Like [Self::run], accepting one literal space after a text action ID.
+    /// The rest of the line is its exact argument, including any further spaces.
+    /// No escape processing or embedded line feeds. The entire command must fit
+    /// [MAX_LINE_BYTES] bytes before its LF or CRLF.
+    ///
+    /// Successful actions return the handler's own string in the status field.
+    /// Only the explicit status command calls the separate status function.
+    pub fn run_with_text<S, E: Display>(
         &self,
         mut input: impl BufRead,
         mut output: impl Write,
         state: &mut S,
         status: impl Fn(&S) -> String,
-        mut apply: impl FnMut(&mut S, K) -> Result<(), E>,
+        mut apply: impl FnMut(&mut S, K, Option<&str>) -> Result<String, E>,
     ) -> io::Result<()> {
+        let accepts_text = self.actions().iter().any(|a| a.takes_text);
         let mut bytes = Vec::new();
-        loop {
-            bytes.clear();
-            // Leave room for CRLF and consume the entire tail of an oversized
-            // line so a suffix can never become a second command.
-            let mut line = input.by_ref().take((MAX_LINE_BYTES + 2) as u64);
-            if line.read_until(b'\n', &mut bytes)? == 0 {
-                return Ok(());
-            }
-            let body = if let Some(body) = bytes.strip_suffix(b"\n") {
-                body.strip_suffix(b"\r").unwrap_or(body)
-            } else {
-                if line.limit() == 0 {
-                    input.skip_until(b'\n')?;
-                }
-                bytes.as_slice()
-            };
-
+        while let Some(body) = read_line(&mut input, &mut bytes, MAX_LINE_BYTES)? {
             match std::str::from_utf8(body) {
                 _ if body.len() > MAX_LINE_BYTES => error(
                     &mut output,
@@ -66,18 +89,25 @@ impl<K: Copy> Catalog<'_, K> {
                 )?,
                 Err(_) => error(&mut output, "invalid_utf8", "expected a UTF-8 command")?,
                 Ok("list") => self.list(&mut output)?,
-                Ok(id) => {
-                    let result = if id == "status" {
-                        Ok(())
+                Ok(line) => {
+                    let result = if line == "status" {
+                        Ok(status(state))
                     } else {
-                        self.invoke(id, |key| apply(state, key))
+                        let (id, text) = match line.split_once(' ') {
+                            Some((id, text)) if accepts_text => (id, Some(text)),
+                            _ => (line, None),
+                        };
+                        self.invoke_with_text(id, text, |key, text| apply(state, key, text))
                     };
                     match result {
-                        Ok(()) => {
-                            writeln!(output, r#"{{"ok":true,"status":{}}}"#, Json(&status(state)))?
+                        Ok(reply) => {
+                            writeln!(output, r#"{{"ok":true,"status":{}}}"#, Json(&reply))?
                         }
                         Err(InvokeError::UnknownAction) => {
                             error(&mut output, "unknown_action", "unknown action")?
+                        }
+                        Err(e @ InvokeError::InvalidArguments) => {
+                            error(&mut output, "invalid_arguments", &e.to_string())?
                         }
                         Err(InvokeError::Rejected(e)) => {
                             error(&mut output, "rejected", &e.to_string())?
@@ -87,6 +117,7 @@ impl<K: Copy> Catalog<'_, K> {
             }
             output.flush()?;
         }
+        Ok(())
     }
 
     fn list(&self, output: &mut impl Write) -> io::Result<()> {
@@ -97,9 +128,14 @@ impl<K: Copy> Catalog<'_, K> {
             }
             write!(
                 output,
-                r#"{{"id":{},"description":{}}}"#,
+                r#"{{"id":{},"description":{}{}}}"#,
                 Json(action.id),
-                Json(action.description)
+                Json(action.description),
+                if action.takes_text {
+                    r#","argument":"text""#
+                } else {
+                    ""
+                }
             )?;
         }
         writeln!(output, "]}}")
@@ -115,7 +151,7 @@ fn error(output: &mut impl Write, code: &str, message: &str) -> io::Result<()> {
 }
 
 // Quote application text without interpreting it as JSON or allowing extra lines.
-struct Json<'a>(&'a str);
+pub(crate) struct Json<'a>(pub(crate) &'a str);
 
 impl Display for Json<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -134,4 +170,25 @@ impl Display for Json<'_> {
         }
         f.write_char('"')
     }
+}
+
+// Reserve room for CRLF. Discard the tail of an oversized line so its suffix
+// can never execute as a second command. Callers check the returned length.
+pub(crate) fn read_line<'a>(
+    input: &mut impl BufRead,
+    bytes: &'a mut Vec<u8>,
+    limit: usize,
+) -> io::Result<Option<&'a [u8]>> {
+    bytes.clear();
+    let mut line = input.by_ref().take((limit + 2) as u64);
+    if line.read_until(b'\n', bytes)? == 0 {
+        return Ok(None);
+    }
+    if let Some(body) = bytes.strip_suffix(b"\n") {
+        return Ok(Some(body.strip_suffix(b"\r").unwrap_or(body)));
+    }
+    if line.limit() == 0 {
+        input.skip_until(b'\n')?;
+    }
+    Ok(Some(bytes))
 }
