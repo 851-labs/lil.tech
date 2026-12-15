@@ -300,8 +300,7 @@ fn toolbar(ui: &mut Ui<Command>, b: &Browser, p: &Layout) {
             MUTED.opacity(0.45)
         },
     );
-    ui.label(4, title, &f.title, 20., CLEAR, true, Left);
-    ui.ellipsized_text(title, &f.title, 20., TEXT, true, Left);
+    ui.ellipsized_label(4, title, &f.title, 20., TEXT, true, Left);
     ui.field(SEARCH, search, &f.query, "Search this folder");
     let [name, kind, size] = columns(Rect {
         w: p.list.w,

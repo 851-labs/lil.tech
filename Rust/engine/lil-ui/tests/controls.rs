@@ -8,6 +8,33 @@ const NOW: Duration = Duration::ZERO;
 const LEFT: Rect = Rect::new(0., 0., 90., 40.);
 const RIGHT: Rect = Rect::new(100., 0., 90., 40.);
 
+#[test]
+fn a_truncated_label_has_one_drawing_command_and_its_full_accessible_name() {
+    use lil_ui::{Align, Color, scene::TextOverflow};
+    const NAME: &str = "東京 photos and family albums";
+    struct Title;
+    impl App for Title {
+        type Action = ();
+        fn update(&mut self, _: ()) -> Result<(), String> {
+            Ok(())
+        }
+        fn view(&self, ui: &mut Ui<()>) {
+            ui.ellipsized_label(1, LEFT, NAME, 16., Color::rgb(0), false, Align::Left);
+        }
+    }
+    let mut rt = Runtime::new(Title, 60., 30.);
+    let frame = rt.draw(NOW);
+    let [Command::Text(text)] = frame.commands() else {
+        panic!("expected a single label")
+    };
+    assert_eq!(text.text, NAME);
+    assert_eq!(text.overflow, TextOverflow::Ellipsis);
+    assert_eq!(text.bounds, LEFT);
+    assert_eq!(text.clip, rt.elements()[0].bounds);
+    assert_eq!(rt.elements()[0].label, NAME);
+    assert!(!rt.input(NOW, Event::Input(Input::Activate(1))).handled);
+}
+
 #[derive(Clone, Copy)]
 enum Change {
     Toggle,

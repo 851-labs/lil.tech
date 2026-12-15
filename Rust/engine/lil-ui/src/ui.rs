@@ -89,6 +89,7 @@ pub(crate) struct Editor {
 enum Paint {
     Quad(Color, f32, f32, Color),
     Text(String, f32, Color, bool, Align, TextOverflow),
+    Label(usize, f32, Color, bool, Align, TextOverflow),
     Control(usize, ButtonStyle),
     Custom(usize, Box<PaintControl>),
     Icon(crate::Icon, Color),
@@ -221,12 +222,32 @@ impl<A> Ui<A> {
         bold: bool,
         align: Align,
     ) {
-        let text = text.into();
-        if self
-            .element(id, rect, text.clone(), Role::Label, true)
-            .is_some()
-        {
-            self.text(rect, text, size, color, bold, align);
+        if let Some(index) = self.element(id, rect, text.into(), Role::Label, true) {
+            self.push(
+                rect,
+                Paint::Label(index, size, color, bold, align, TextOverflow::Clip),
+            );
+        }
+    }
+
+    /// Fit a label with an ellipsis when necessary. Assistive technology
+    /// and [crate::Runtime::inspect] still receive the full string.
+    #[allow(clippy::too_many_arguments)]
+    pub fn ellipsized_label(
+        &mut self,
+        id: u32,
+        rect: Rect,
+        text: impl Into<String>,
+        size: f32,
+        color: Color,
+        bold: bool,
+        align: Align,
+    ) {
+        if let Some(index) = self.element(id, rect, text.into(), Role::Label, true) {
+            self.push(
+                rect,
+                Paint::Label(index, size, color, bold, align, TextOverflow::Ellipsis),
+            );
         }
     }
 
@@ -514,6 +535,15 @@ impl<A> Ui<A> {
                 Paint::Text(t, size, c, bold, align, overflow) => {
                     s.text_with_overflow(r, t, *size, *c, *bold, *align, *overflow)
                 }
+                Paint::Label(index, size, c, bold, align, overflow) => s.text_with_overflow(
+                    r,
+                    &self.elements[*index].label,
+                    *size,
+                    *c,
+                    *bold,
+                    *align,
+                    *overflow,
+                ),
                 Paint::Icon(icon, c) => s.icon(*icon, r, *c),
                 Paint::Custom(index, draw) => draw(s, state(*index, r)),
                 Paint::Control(index, style) => {
