@@ -52,6 +52,10 @@ How SwiftUI tracks state, decides which views to update and animates changes to 
 
 A small C layout library that calculates rectangles and returns a list of drawing commands.
 
+### [Pretext](pretext.md)
+
+A JavaScript library that measures text ahead of time so it can wrap a paragraph at many different widths.
+
 ### [Jetpack Compose](jetpack-compose.md)
 
 How Android’s declarative UI framework separates measuring a tab, placing it on screen and drawing it.
