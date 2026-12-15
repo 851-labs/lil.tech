@@ -85,6 +85,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "lil-playground"
+version = "0.0.0"
+dependencies = [
+ "lil-ui",
+]
+
+[[package]]
 name = "lil-scene"
 version = "0.0.0"
 dependencies = [
