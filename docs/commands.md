@@ -30,7 +30,7 @@ target/debug/lil --socket "$socket" layout
 target/debug/lil --socket "$socket" pane select 1
 ```
 
-The [listener](../Rust/crates/lil-app/src/ipc.rs) uses a Unix socket in a private directory owned by your user. Any process running as you that can reach that socket can control this workspace, including closing a tab. The app refuses to overwrite an existing file. Closing the window removes its socket. Run `rmdir "$dir"` afterward to remove the empty directory.
+The [listener](../Rust/crates/lil-app/src/ipc/server.rs) uses a Unix socket in a private directory owned by your user. Any process running as you that can reach that socket can control this workspace, including closing a tab. The app refuses to overwrite an existing file. Closing the window removes its socket. Run `rmdir "$dir"` afterward to remove the empty directory.
 
 One worker waits for requests. It sends each complete line to the UI thread and waits for the reply. A read at rest leaves drawing paused. A change such as a split requests a frame. If the caller times out after sending a change, check `status` before retrying it.
 

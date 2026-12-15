@@ -1,6 +1,8 @@
 //! Run the same multiplexer in a window, on standard input or as a replay.
 
+#[cfg(any(target_os = "macos", test))]
 mod commands;
+#[cfg(any(target_os = "macos", test))]
 mod demo;
 #[cfg(target_os = "macos")]
 mod host;
@@ -9,18 +11,27 @@ mod ipc;
 #[cfg(target_os = "macos")]
 mod mail;
 mod mcp;
+#[cfg(any(target_os = "macos", test))]
 mod menu;
+#[cfg(any(target_os = "macos", test))]
 mod offscreen;
+#[cfg(any(target_os = "macos", test))]
 mod palette;
+#[cfg(any(target_os = "macos", test))]
 mod scene;
+#[cfg(any(target_os = "macos", test))]
 mod theme;
+#[cfg(any(target_os = "macos", test))]
 mod view;
+mod viewport;
+#[cfg(any(target_os = "macos", test))]
 mod workspace_palette;
 
 use std::process::ExitCode;
 
 const COMMAND_LIMIT: u64 = 8 * 1024;
 
+#[cfg(target_os = "macos")]
 const USAGE: &str = "lil [--demo | --mail | --mail-filter PATH] [--palette] [--smoke MS] [--listen PATH]
 lil --socket PATH COMMAND
 lil --mcp PATH [--mail]
@@ -28,6 +39,11 @@ lil --render [demo|tabs|hold|palette|mail] [--scale 1|2]
 lil --headless
 
 --mail opens a sample inbox. --mail-filter runs trusted local Rust on every save without a sandbox.";
+
+#[cfg(all(unix, not(target_os = "macos")))]
+const USAGE: &str = "lil --headless\nlil --socket PATH COMMAND";
+#[cfg(not(unix))]
+const USAGE: &str = "lil --headless";
 
 fn path_arg(value: &str) -> Result<&std::path::Path, String> {
     if value.is_empty() || value.starts_with('-') {
@@ -89,7 +105,7 @@ fn headless(
     use lil_session::{Session, control};
     use std::io::{BufRead, Read};
     let mut session = Session::default();
-    let (bar, content) = scene::bounds(1040., 680.);
+    let (bar, content) = viewport::bounds(1040., 680.);
     session.set_bounds(bar, content);
     let mut bytes = Vec::new();
     loop {

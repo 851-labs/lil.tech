@@ -49,6 +49,7 @@ Rust/crates/
 │       ├── commands.rs     Map shortcuts to actions
 │       ├── host.rs         Handle input, advance time and schedule redraws
 │       ├── ipc.rs          Connect a local client to the open workspace
+│       ├── ipc/server.rs   Queue socket requests and wake the window
 │       ├── menu.rs         Lay out and draw the command palette
 │       ├── palette.rs      Filter and select commands by stable ID
 │       ├── workspace_palette.rs   Combine shortcuts and open tabs
@@ -57,6 +58,7 @@ Rust/crates/
 │       ├── mcp.rs          Pass the operation list and socket client to mcp.m
 │       ├── scene.rs        Draw and hit-test the same pane and tab geometry
 │       ├── view.rs         Translate events, draw a frame and request redraws
+│       ├── viewport.rs     Share window dimensions with headless sessions
 │       ├── theme.rs        Colors, fonts and spacing
 │       ├── demo.rs         Play a scripted sequence of actions
 │       └── offscreen.rs    Render pixels without showing the window

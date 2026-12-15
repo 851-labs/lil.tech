@@ -6,11 +6,7 @@ use lil_layout::{
 use lil_scene::{Align, Color, Rect, Scene};
 
 use crate::theme;
-
-const TITLE_BAR: f32 = 44.0;
-const TABS_LEFT: f32 = 84.0; // Leave room for the window buttons.
-const TABS_RIGHT: f32 = 150.0; // Leave room for the slow motion badge.
-const MARGIN: f32 = 6.0;
+use crate::viewport::{TABS_RIGHT, TITLE_BAR};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Hit {
@@ -30,25 +26,6 @@ pub struct Overlay {
     /// Replays can show a keyboard shortcut and a pointer with its button down or up.
     pub caption: Option<String>,
     pub pointer: Option<(f32, f32, bool)>,
-}
-
-/// The tab strip and pane area passed to the session.
-pub fn bounds(width: f32, height: f32) -> (Rect, Rect) {
-    let top = TITLE_BAR - 2.0;
-    (
-        Rect::new(
-            TABS_LEFT,
-            8.0,
-            (width - TABS_LEFT - TABS_RIGHT).max(0.0),
-            TITLE_BAR - 16.0,
-        ),
-        Rect::new(
-            MARGIN,
-            top,
-            (width - 2.0 * MARGIN).max(0.0),
-            (height - top - MARGIN).max(0.0),
-        ),
-    )
 }
 
 fn visible(rect: Rect) -> bool {
@@ -281,6 +258,7 @@ pub fn placeholder(scene: &mut Scene, pane: &PaneFrame, opacity: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::viewport::bounds;
     use lil_layout::{Direction, Workspace};
     use lil_scene::Command;
 

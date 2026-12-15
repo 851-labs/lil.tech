@@ -40,7 +40,7 @@ pub struct View {
 impl View {
     pub fn new(width: f32, height: f32, demo_after: Option<f32>) -> Self {
         let mut session = Session::default();
-        let (bar, content) = scene::bounds(width, height);
+        let (bar, content) = crate::viewport::bounds(width, height);
         session.set_bounds(bar, content);
         let frame = session.workspace().frame();
         let mut view = Self {
@@ -68,7 +68,7 @@ impl View {
         if (self.width, self.height) != (width, height) {
             self.width = width;
             self.height = height;
-            let (bar, content) = scene::bounds(width, height);
+            let (bar, content) = crate::viewport::bounds(width, height);
             self.session.set_bounds(bar, content);
         }
     }
