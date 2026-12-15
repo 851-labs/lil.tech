@@ -7,6 +7,7 @@ In [Notes](../Rust/apps/lil-notes/src/lib.rs), you can click **New note**, press
 - [One operation, several interfaces](#one-operation-several-interfaces)
 - [Choose a session](#choose-a-session)
 - [Working at the same time](#working-at-the-same-time)
+- [Open a gallery case](#open-a-gallery-case)
 - [Checking the result](#checking-the-result)
 - [Editing an installed app](#editing-an-installed-app)
 - [What Diri does in Odin](#what-diri-does-in-odin)
@@ -63,6 +64,21 @@ printf 'status\nreplace-note 1 0 Hello\nreplace-note 1 0 Later\nread-note\n' |
 The first write advanced the revision. The second used an old revision, so [Notes](../Rust/apps/lil-notes/src/model.rs) kept “Hello”. Read the current document again and reconcile any changes before retrying. Selecting another note also invalidates a write to the previous selection.
 
 In live mode, `status` is available while an input method has uncommitted text. The bridge rejects app actions until composition ends. A successful external replacement is undoable in the mounted editor. AppKit keeps the selection and undo history while the same document stays mounted. Switching documents replaces the editor contents.
+
+## Open a gallery case
+
+[UI Playground](../Rust/apps/lil-ui-playground/src/main.rs) registers navigation commands for the CLI and MCP. From `Rust/`, open the [context menu examples](https://lil.tech/docs/components/context-menu) at **Nested submenus** and print the visible controls and Rust snippet.
+
+```sh
+cargo run --offline --locked -q -p lil-ui-playground -- \
+  --action menus --action 'case Nested submenus' --inspect
+```
+
+The window applies startup actions in order. Keep the case title and `case` in one argument. Omit `--inspect` to open the Mac window at that case.
+
+For a running `--headless` or `--live-cli` session, send `menus` and `case Nested submenus` on separate lines. Use `next-case` and `previous-case` to step through examples, just like Page Down and Page Up in the window. Send `filter Mixed checkmark` to search across components and `clear-filter` to restore the full sidebar.
+
+The [gallery](../Rust/apps/lil-ui-playground/src/view.rs) keeps **Copy code** local to the window, so it has no public script command.
 
 ## Checking the result
 

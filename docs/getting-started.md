@@ -12,7 +12,7 @@ Use the [pinned Rust toolchain](../Rust/rust-toolchain.toml). Opening a native w
 - [How the button works](#how-the-button-works)
 - [Use a Mac button](#use-a-mac-button)
 - [Draw a custom control](#draw-a-custom-control)
-- [Try the five apps](#try-the-five-apps)
+- [Try the standalone apps](#try-the-standalone-apps)
 
 ## Run the counter
 
@@ -120,20 +120,29 @@ The painter receives the original rectangle even when it’s partly clipped. The
 
 For a system glyph, see [how Settings draws a chevron with a portable fallback](macos.md#draw-symbols-and-use-glass). Use `scene.symbol` inside a custom painter and `ui.symbol` in the rest of the view.
 
-## Try the five apps
+## Try the standalone apps
 
-Run each command from `Rust/`. The examples keep changes in memory. Closing Notes discards what you type.
+Run each command from `Rust/`. The examples keep changes in memory. Closing Notes discards what you type. The [example app guide](https://lil.tech/docs/examples) links each UI Playground topic to its component documentation.
 
 | Command | Try this |
 | --- | --- |
+| `cargo run --offline -p lil-ui-playground` | Search for a control with ⌘F. Try a case and use **Copy code** to copy its Rust snippet. |
+| `cargo run --offline -p lil-playground` | In the spring playground, catch the moving puck, throw it back and scrub the replay. |
 | `cargo run --offline -p lil-calculator` | Enter `12 + 3 =`. Press `=` again to repeat the addition. |
 | `cargo run --offline -p lil-settings` | From **General**, choose **Layout** and turn on **Compact spacing**. Open **Changed Settings** to review it. |
 | `cargo run --offline -p lil-files` | Drag a row into Pinned here. Change the sort order and jump back to the pin. |
 | `cargo run --offline -p lil-notes` | Select some text and resize the window until the selection wraps. |
-| `cargo run --offline -p lil-playground` | Catch the moving puck, throw it back and scrub the replay. |
+
+To open [UI Playground](../Rust/apps/lil-ui-playground/) directly to the context menu examples, run this command.
+
+```sh
+cargo run --offline --locked -p lil-ui-playground -- --action menus
+```
+
+Press ⌘F, type `Nested submenus` in the sidebar and press Return. Right-click the example and choose **Color → Warm → Orange**. The target now reads **Warm · Orange**. Scroll to try another example or use Page Up and Page Down to move between them. See the [context menu guide](https://lil.tech/docs/components/context-menu) or [open the same example from a script](apps.md#open-a-gallery-case).
 
 Settings switches to a single searchable form below 620 points wide. Your preferences stay in memory until you close the window. [Try the live CLI](macos.md#try-settings) to change a switch from the terminal.
 
 Files starts with 100,000 generated entries. To browse a real folder read-only, use `cargo run --offline -p lil-files -- --directory ./engine`. Pinning only changes the current session.
 
-Use `-- --help` after any of the five commands for run modes. The [verification guide](experiments/standalone.md) covers snapshots, replay and native checks. To browse the public API locally, run `cargo doc --offline -p lil-ui --open`.
+Append `-- --help` to any command in the table for run modes. The [verification guide](experiments/standalone.md) covers snapshots, replay and native checks. To browse the public API locally, run `cargo doc --offline -p lil-ui --open`.

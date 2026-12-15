@@ -30,12 +30,13 @@ Rust/
 │   ├── lil-scene/        Shapes, icons, text and clips for one frame
 │   └── lil-macos/        AppKit, accessibility, native editing, Core Text and Metal
 ├── apps/
-│   ├── lil-calculator/   Decimal arithmetic, keypad and shortcuts
-│   ├── lil-settings/     Filtering, themes, switches and choices
-│   ├── lil-files/        Folder model, selection, virtual rows and pins
-│   ├── lil-notes/        Document identity, revisions and text editing
-│   ├── lil-playground/   Dragging, retargeting, frame inspection and replay
-│   └── lil-mail/         Earlier experiment with editable source in a pane
+│   ├── lil-calculator/     Decimal arithmetic, keypad and shortcuts
+│   ├── lil-settings/       Filtering, themes, switches and choices
+│   ├── lil-files/          Folder model, selection, virtual rows and pins
+│   ├── lil-notes/          Document identity, revisions and text editing
+│   ├── lil-playground/     Spring motion, dragging, retargeting and replay
+│   ├── lil-ui-playground/  Live component examples and Rust snippets
+│   └── lil-mail/           Earlier experiment with editable source in a pane
 └── multiplexer/
     ├── lil-app/          Desktop executable and workspace commands
     ├── lil-session/      Desktop event timing, command routing and held keys
@@ -43,6 +44,8 @@ Rust/
 ```
 
 For example, [`lil-arrange`](../Rust/engine/lil-arrange/src/lib.rs) distributes space between children. [Files](../Rust/apps/lil-files/src/view.rs) decides how wide a column needs to be to show a size. [`lil-layout`](../Rust/multiplexer/lil-layout/src/workspace.rs) owns the desktop’s rules for splitting a pane. An app can use rows and columns without bringing in those rules.
+
+The [documentation site](https://lil.tech/docs) combines [Markdown guides](site/) with the Rust API reference. Its [build script](../Web/site/docs/build.ts) reads the engine’s rustdoc output and compiles the [interactive spring](../Web/site/spring/) to WebAssembly.
 
 ## From input to a frame
 
@@ -56,7 +59,7 @@ Take a switch in [Settings](../Rust/apps/lil-settings/src/view.rs). The control 
 
 **What happens on hover?** The [UI builder](../Rust/engine/lil-ui/src/ui.rs) keeps the last layout and the painters. Hover and press shading use keyed springs and can redraw that layout without running `view`. A successful app action, resize or changing app animation can rebuild the view. The renderer still draws a whole frame. Files limits the number of rows it constructs, and the Mac renderer caches text.
 
-**Where does animation run?** The CPU samples [springs](../Rust/engine/lil-motion/src/animations.rs) on the window thread. To reverse motion at 65 ms, sample at 65 ms and change the target while preserving position and velocity. Metal draws the result. A slow app callback can still delay the next frame. The [Playground tests](../Rust/apps/lil-playground/src/tests.rs) substitute exact timestamps for a display clock.
+**Where does animation run?** The CPU samples [springs](../Rust/engine/lil-motion/src/animations.rs) on the window thread. To reverse motion at 65 ms, sample at 65 ms and change the target while preserving position and velocity. Metal draws the result. A slow app callback can still delay the next frame. The [spring playground tests](../Rust/apps/lil-playground/src/tests.rs) substitute exact timestamps for a display clock.
 
 ## Platform adapters
 
@@ -69,6 +72,8 @@ A new backend can depend on `lil-ui` with `default-features = false`. Create a `
 | Draw the current content | `draw` or `draw_with`, then `Scene::commands` | [Metal renderer](../Rust/engine/lil-macos/src/metal.rs) |
 | Wrap text with system fonts | `DrawOptions::paragraph` | [Core Text paragraph painter](../Rust/engine/lil-ui/src/window/macos/paragraph.rs) |
 | Manage editing and composition | `native_editors`, `focused`, `Event::Edit` | [Single-line field](../Rust/engine/lil-macos/native/field.m) and [document editor](../Rust/engine/lil-macos/native/editor.m) |
+| Present context menus | `system_controls().menu_entries()` and `activate_menu` | [AppKit menu items](../Rust/engine/lil-macos/native/controls.m) |
+| Copy plain text | `take_clipboard_text` | [Window clipboard handler](../Rust/engine/lil-ui/src/window/macos.rs) |
 | Expose accessible controls | `elements`, `focused` and `Input::Activate(id)` | [Standalone accessibility group](../Rust/engine/lil-macos/src/access.rs) |
 
 For a host with native text widgets, set `DrawOptions::native_editors`. The scene then leaves space for one focused single-line field and one mounted document. The host should synchronize them **after input as well as after drawing**. If a shortcut changes documents and someone immediately types, both events may arrive before the next display refresh. [The rapid typing test](../Rust/tests/rapid.m) covers that case.
@@ -79,9 +84,13 @@ The host has access to actual user text. Use `elements` or `inspect` for routine
 
 Today `Window::run` opens one macOS window. A different OS needs its own event loop, renderer, text system, input method support and accessibility bridge. The app model and portable controls can stay the same. The [checks](experiments/standalone.md) distinguish cross-compilation from running an actual window.
 
-[`Ui::custom`](getting-started.md#draw-a-custom-control) lets an app supply a different appearance for a button, toggle or choice. For interactive graphics, [Playground](../Rust/apps/lil-playground/src/main.rs) receives pointer events and controls its own springs. For complete control over the drawing commands, start with `lil-scene`.
+[`Ui::custom`](getting-started.md#draw-a-custom-control) lets an app supply a different appearance for a button, toggle or choice. For interactive graphics, the [spring playground](../Rust/apps/lil-playground/src/main.rs) receives pointer events and controls its own springs. For complete control over the drawing commands, start with `lil-scene`.
 
-[Mail](experiments/mail-filter.md) is an earlier experiment in the desktop. It recompiles a trusted Rust file and keeps the previous filter running if the edit fails. The five standalone apps have no general hot reload or store. [Apps and agents](apps.md#editing-an-installed-app) describes what remains.
+[UI Playground](../Rust/apps/lil-ui-playground/src/view.rs) pairs live examples with Rust snippets. Sidebar search, Page Up, Page Down and [script commands](apps.md#open-a-gallery-case) all use the same [scroll position](../Rust/apps/lil-ui-playground/src/sections.rs). In [Different menus per trigger](../Rust/apps/lil-ui-playground/src/pages/menus.rs), each target has its own menu owner and commands, so choosing a color leaves the shape unchanged.
+
+**Copy code** queues the selected snippet. An interactive Mac window writes it to the clipboard. A [headless test](../Rust/apps/lil-ui-playground/src/tests.rs) can read the request once with `Runtime::take_clipboard_text`.
+
+[Mail](experiments/mail-filter.md) is an earlier experiment in the desktop. It recompiles a trusted Rust file and keeps the previous filter running if the edit fails. The standalone apps have no general hot reload or store. [Apps and agents](apps.md#editing-an-installed-app) describes what remains.
 
 ## When to split a crate
 
