@@ -1,0 +1,51 @@
+[Engine notes](README.md)
+
+# Building lil.tech
+
+The first thing we want to run is the current tab and pane demo in a native window with **zero third-party dependencies**. The engine can use our Rust crates, the standard library and APIs shipped with the OS. The multiplexer is its first app. A second app should be able to draw a window without knowing what a tab is.
+
+## 1. Make input predictable
+
+- [x] Run the same [session](../Rust/crates/lil-session/src/lib.rs) in the window and in a test with a simulated clock.
+- [x] Hold Next Tab at different refresh rates. Check which tab gets selected after every repeat.
+- [x] Close a pane 65 ms into a split. Focus should move immediately, even as the pane shrinks.
+- [ ] Drag a tab, release it between frames and compare its direction and final position at 60 and 120 Hz.
+- [ ] Turn on Reduce Motion halfway through a split. Everything should settle without advancing the clock.
+
+The [behavior tests](experiments/behavior.md) give us a way to check a new backend before we trust what we're seeing on screen.
+
+## 2. Draw a frame offscreen
+
+- [ ] Share rectangles between layout and drawing. Record a frame as ordered shapes, labels and clips.
+- [ ] Draw the first rectangle into a Metal texture and read back its pixels.
+- [ ] Draw a split with rounded panes, labels, a divider and a focus ring. Check the same frame at 1× and 2×.
+- [ ] Replay the demo, tab drags and held keys. Compare the same moments with the GPUI prototype.
+
+Start by drawing the full frame. If a moving focus ring makes a page of text expensive to draw, measure where the time goes before adding another cache.
+
+## 3. Open our own window
+
+- [ ] Use AppKit for the window and events, Core Text for labels and Metal for rendering. Keep macOS calls behind a small interface.
+- [ ] Advance springs on the CPU on the UI thread. Ask for frames while things move. Check that the window stops drawing at rest and wakes on the next input.
+- [ ] Try the keyboard shortcuts, dragging, resizing, slow motion and the demo. Check a real display for missed frames and latency.
+- [ ] Remove GPUI once the replacement handles the prototype's interactions and replay tools.
+
+Linux and Windows can implement their own window, text and graphics code later. [Crates and modules](architecture.md) explains which code is shared.
+
+## 4. Build controls we can reuse
+
+Try a command palette. It needs a text field, keyboard navigation, focus, scrolling, selection and accessibility. Putting it in a second app will tell us which parts belong in the engine. Check text input with an input method, and click a word after resizing the window enough to rewrap a line.
+
+## 5. Give people and agents the same actions
+
+Start this alongside the window work. Select a tab by ID from a test, a click and the CLI. Reorder the tab and select it again. Close it and check that the command reports the missing tab even while it's still visible. Then expose the same operations through MCP. The [app design](apps.md) covers discovery, permissions and how to check the result.
+
+## 6. Edit an app while it's running
+
+Try the [mail filter experiment](experiments/mail-filter.md) in a real pane. Change a filter while a reply is open. The new results should appear with the draft, caret, selection, scroll position and undo history intact. Break the build and check that the previous version keeps running.
+
+Before distributing apps, work through permissions, isolated builds, source updates, local edits and rollback. A store can then ship the same source a user or agent edits locally.
+
+## How we work
+
+For each change, describe the interaction, turn it into a test and implement it. Inspect pixels when they matter and measure timing in a real window. Run the [local checks](README.md#local-checks), commit a small working change and push it to `main`. Mark a step complete when someone else can reproduce it.

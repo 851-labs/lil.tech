@@ -10,6 +10,7 @@ The prototype still uses [GPUI](research/gpui.md) to open a window, receive even
 
 | Page | What it covers |
 | --- | --- |
+| [Roadmap](roadmap.md) | What we're building, in order, from the first native window to editing a running app. |
 | [Engine plan](engine-plan.md) | How to go from one interaction to a headless test, an offscreen frame and a real window. |
 | [Crates and modules](architecture.md) | Which code belongs in the window, what a headless session owns and how to try a different spring solver. |
 | [Apps and agents](apps.md) | How a button, the CLI and an MCP tool can share an operation, and how to edit an app while it runs. |
