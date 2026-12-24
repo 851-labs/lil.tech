@@ -1,0 +1,11 @@
+{
+  "name": "lil-tech",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.11.2",
+  "devDependencies": {
+    "@effect/platform-node": "4.0.4",
+    "alchemy": "2.0.0-beta.83",
+    "effect": "4.0.4"
+  }
+}

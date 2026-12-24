@@ -1,0 +1,58 @@
+name: deploy site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "public/**"
+      - "alchemy.run.ts"
+      - "package.json"
+      - "pnpm-*.yaml"
+      - ".github/workflows/main.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-deploy
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Deploy and verify staging, then production
+        shell: bash
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DO_NOT_TRACK: "1"
+        run: |
+          set -euo pipefail
+          deploy_site() {
+            local stage=$1 url=$2
+            pnpm exec alchemy deploy --stage "$stage" --yes
+            for attempt in {1..30}; do
+              if curl -fsS --max-time 10 "$url" | cmp -s public/index.html -; then
+                echo "$url serves the new homepage."
+                return 0
+              fi
+              sleep 3
+            done
+            echo "::error::$url didn't serve the new homepage."
+            return 1
+          }
+          deploy_site staging https://staging.lil.tech/
+          deploy_site prod https://lil.tech/

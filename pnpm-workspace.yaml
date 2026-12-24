@@ -1,0 +1,11 @@
+allowBuilds:
+  esbuild: false
+  workerd: false
+
+# Keep Alchemy's adapters on the same release as Effect.
+overrides:
+  "@effect/platform-node-shared": 4.0.4
+  "@effect/sql-d1": 4.0.4
+  "@effect/sql-sqlite-do": 4.0.4
+  # Match the exact peer dependency of Cloudflare's preset.
+  unenv: 2.0.0-rc.24
